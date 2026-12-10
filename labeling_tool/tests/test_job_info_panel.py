@@ -196,7 +196,7 @@ def test_a_narrow_pending_row_keeps_the_whole_delete_label(tmp_path, monkeypatch
     win = _make_window(tmp_path, monkeypatch)
     try:
         metrics = QFontMetrics(win.file_list.font())
-        label = i18n.tr("delete_pending_label")
+        label = i18n.tr("photo_deleting_label")
         label_w = metrics.horizontalAdvance(label)
         name, label_x = ui_builder.layout_pending_row(
             metrics, metrics, "stitched_104.jpg", label, label_w + 12)
