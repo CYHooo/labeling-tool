@@ -59,6 +59,8 @@ class ViewerMainWindow(CoreMainWindow):
         # the photo delete running now (one at a time), and its target
         self._delete_worker = None
         self._delete_target = None
+        # photos deleted on the server in this window (late writes are dropped)
+        self._deleted_files: set[str] = set()
         # After a range fetch: list just those photos until "show all".
         self._focus = focus
         self._show_all = focus is None
@@ -158,6 +160,8 @@ class ViewerMainWindow(CoreMainWindow):
         number = self._list_item_parts(filename)[0]
         if item.text() != number:
             item.setText(number)
+        target = self._delete_target[0] if self._delete_target else None
+        item.setData(DELETE_PENDING_ROLE, filename == target)
         item.setData(SURFACE_ROLE, self._surface_text(entry))
         item.setData(SURFACE_EDITED_ROLE, entry.surface_edit is not None)
         # a photo gone from the server sends nothing: "서버에 없음"
@@ -561,21 +565,32 @@ class ViewerMainWindow(CoreMainWindow):
             self.status.showMessage(self.tr_("photo_delete_busy"))
             return
         is_current = row == self.current_idx
-        edits_lost = is_current and (bool(self._edited.get(filename))
-                                     or bool(self._bbox_edited.get(filename))
-                                     or self._has_unconfirmed_edits())
+        # unsaved edits on screen, or saved edits not uploaded yet (●)
+        edits_lost = (self._list_item_mark(filename) == "pending" or (
+            is_current and (bool(self._edited.get(filename))
+                            or bool(self._bbox_edited.get(filename))
+                            or self._has_unconfirmed_edits())))
         label = self._photo_label(filename)
+        timestamp = int(entry.timestamp)
         if not self._ask_delete_photo(label, edits_lost):
+            return
+        # The question ran its own event loop: a refresh, an upload or a
+        # list rebuild may have happened meanwhile. Check everything again,
+        # by filename -- never trust the row index from before.
+        entry = self._manifest.photos.get(filename)
+        if (entry is None or entry.server_missing or int(entry.timestamp) != timestamp
+                or filename not in self.image_files or not self._can_delete_photos()
+                or getattr(self, "_upload_worker", None) is not None
+                or getattr(self, "_delete_worker", None) is not None):
+            vlog().info("DELETE: %s no longer deletable after the question", filename)
             return
         from labeling_tool.ui.photo_delete_worker import PhotoDeleteWorker
         worker = PhotoDeleteWorker(self._client, session_id=self._ws.session_id,
-                                   timestamp=entry.timestamp, token=self._user.token,
+                                   timestamp=timestamp, token=self._user.token,
                                    parent=self)
         self._delete_worker = worker
         self._delete_target = (filename, label)
-        item = self.file_list.item(row)
-        if item is not None:
-            item.setData(DELETE_PENDING_ROLE, True)
+        self._refresh_list_row(self.image_files.index(filename))   # "삭제 중…"
         self.btn_upload.setEnabled(False)
         self.status.showMessage(self.tr_("photo_deleting_status", photo=label))
         worker.done.connect(self._on_delete_done)
@@ -585,17 +600,17 @@ class ViewerMainWindow(CoreMainWindow):
     def _end_delete(self) -> tuple[str, str]:
         """Forget the running delete; returns (filename, label)."""
         worker = getattr(self, "_delete_worker", None)
-        if worker is not None:
-            worker.wait(5000)
+        if isinstance(worker, _delete_worker_class()):
+            worker.wait(5000)               # run() has emitted: returns at once
+            worker.deleteLater()
         self._delete_worker = None
-        filename, label = getattr(self, "_delete_target", ("", ""))
+        filename, label = self._delete_target or ("", "")
         self._delete_target = None
         self._close_busy_notice()
         if filename in self.image_files:
-            item = self.file_list.item(self.image_files.index(filename))
-            if item is not None:
-                item.setData(DELETE_PENDING_ROLE, False)
-        self.btn_upload.setEnabled(bool(self.image_files))
+            self._refresh_list_row(self.image_files.index(filename))
+        self.btn_upload.setEnabled(bool(self.image_files)
+                                   and getattr(self, "_upload_worker", None) is None)
         return filename, label
 
     def _on_delete_done(self, timestamp: int, confirmed: bool) -> None:
@@ -603,19 +618,42 @@ class ViewerMainWindow(CoreMainWindow):
         if not confirmed:
             QMessageBox.warning(self, self.tr_("photo_delete_failed_title"),
                                 self.tr_("photo_delete_not_confirmed"))
+            self._start_photo_refresh()      # it may be gone all the same
             return
         entry = self._manifest.photos.get(filename)
         if entry is not None and int(entry.timestamp) == int(timestamp):
+            self._deleted_files.add(filename)
             removed = self._ws.remove_photo_files(filename, entry.timestamp)
             vlog().info("DELETE: %s gone on the server; removed %d local files",
                         filename, len(removed))
-            self._manifest.remove(filename)
             self._edited.pop(filename, None)
             self._bbox_edited.pop(filename, None)
-            self._save_manifest()
-            self._drop_photos_from_view([filename])
+            if (self._ws.origin_dir / filename).exists():
+                # the photo file could not be removed (locked?): keep it
+                # listed as gone from the server rather than nameless
+                entry.server_missing = True
+                self._save_manifest()
+                self._refresh_list_colors()
+            else:
+                self._manifest.remove(filename)
+                self._save_manifest()
+                self._drop_photos_from_view([filename])
         self.status.showMessage(self.tr_("photo_deleted_status", photo=label))
         self._start_photo_refresh()          # the server renumbered the rest
+
+    def _on_derived_ready(self, token: str, hi, r15):
+        """A highlight / 15 cm mask finished for a photo deleted meanwhile
+        (saved just before the delete): its files are leftovers."""
+        if token in self._deleted_files:
+            for folder in (self.highlight_dir, self.repair15_dir):
+                if folder is None:
+                    continue
+                try:
+                    (folder / mask_store.mask_name(token)).unlink(missing_ok=True)
+                except OSError as exc:
+                    vlog().warning("could not remove %s leftover: %s", token, exc)
+            return
+        super()._on_derived_ready(token, hi, r15)
 
     def _on_delete_error(self, _timestamp: int, err) -> None:
         self._end_delete()
@@ -626,6 +664,9 @@ class ViewerMainWindow(CoreMainWindow):
             self._delete_revoked = True
             self._enable_photo_delete()
             self._fit_list_columns()
+        elif getattr(err, "http_status", None) != 401:
+            # a timeout or a lost answer: the server may have deleted it
+            self._start_photo_refresh()
 
     def _drop_photos_from_view(self, gone: list[str]) -> None:
         """Take removed photos out of the list (and the range). The current
@@ -1083,6 +1124,11 @@ class ViewerMainWindow(CoreMainWindow):
         self._refresh_list_colors()
         self._refresh_surface_row()
         self.file_list.viewport().update()
+
+
+def _delete_worker_class():
+    from labeling_tool.ui.photo_delete_worker import PhotoDeleteWorker
+    return PhotoDeleteWorker
 
 
 def _joined(text: str, summary: str) -> str:

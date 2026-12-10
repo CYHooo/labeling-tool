@@ -282,10 +282,17 @@ def test_no_delete_during_an_upload(tmp_path, monkeypatch, refreshes):
 
 
 def test_no_upload_and_no_close_while_deleting(tmp_path, monkeypatch, refreshes, close_prompts):
+    from labeling_tool.ui import main_window as mw
+    started = []
+    # a missing guard must fail here, not open a real (modal) box
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: started.append("box"))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: started.append("box"))
+    monkeypatch.setattr(mw, "UploadWorker", lambda *a, **k: started.append("upload"))
     win = _window(tmp_path, monkeypatch, _Client(), _user())
     try:
         win._delete_worker = object()
         win._on_upload()
+        assert started == []
         assert win.status.currentMessage() == i18n.tr("photo_delete_busy")
         win.close()
         assert win.isVisible()
@@ -314,5 +321,178 @@ def test_an_upload_error_shows_plain_text(tmp_path, monkeypatch, refreshes, warn
     try:
         win._on_upload_error(ViewerApiError("UNAUTHORIZED", "bad key", 401))
         assert warnings == [(i18n.tr("vmw_upload_failed"), i18n.tr("err_api_key"))]
+    finally:
+        win.close()
+
+
+def test_a_second_delete_waits_for_the_first(tmp_path, monkeypatch, refreshes):
+    asked = _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        win._delete_worker = object()
+        win._on_delete_clicked(2)
+        assert asked == []
+        assert win.status.currentMessage() == i18n.tr("photo_delete_busy")
+    finally:
+        win._delete_worker = None
+        win.close()
+
+
+def _press_trash(win, row):
+    """A real left press on the trash area of `row`, through the delegate."""
+    from PyQt5.QtCore import QEvent, QPoint, Qt
+    from PyQt5.QtGui import QMouseEvent
+    delegate = win.file_list.itemDelegate()
+    index = win.file_list.model().index(row, 0)
+    option = win.file_list.viewOptions()
+    option.rect = win.file_list.visualRect(index)
+    option.widget = win.file_list
+    pos = QPoint(option.rect.right() - delegate.delete_width // 2, option.rect.center().y())
+    event = QMouseEvent(QEvent.MouseButtonPress, pos, Qt.LeftButton, Qt.LeftButton,
+                        Qt.NoModifier)
+    clicked = []
+    delegate.delete_clicked.connect(clicked.append)
+    try:
+        delegate.editorEvent(event, win.file_list.model(), option, index)
+    finally:
+        delegate.delete_clicked.disconnect(clicked.append)
+    return clicked
+
+
+def test_the_list_trash_works_but_not_on_a_row_gone_from_the_server(
+        tmp_path, monkeypatch, refreshes):
+    _answer(monkeypatch, yes=False)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        assert _press_trash(win, 0) == [0]
+        win._manifest.get("stitched_2.jpg").server_missing = True
+        win._refresh_list_colors()
+        assert _press_trash(win, 1) == []
+    finally:
+        win.close()
+
+
+def test_the_deleted_photo_on_screen_is_never_saved_back(tmp_path, monkeypatch, refreshes):
+    _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        win.file_list.setCurrentRow(1)
+        QApplication.processEvents()
+        win._edited["stitched_2.jpg"] = True          # unsaved edit on screen
+        win._on_delete_clicked(1)
+        _finish(win)
+        from labeling_tool.session import mask_store
+        name = mask_store.mask_name("stitched_2.jpg")
+        for folder in (win.output_dir, win.highlight_dir, win.repair15_dir):
+            assert not (folder / name).exists()
+        assert not (win.output_dir / mask_store.bbox_name("stitched_2.jpg")).exists()
+    finally:
+        win.close()
+
+
+def test_a_late_derived_mask_of_a_deleted_photo_leaves_no_file(
+        tmp_path, monkeypatch, refreshes):
+    _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        win._on_delete_clicked(1)
+        _finish(win)
+        from labeling_tool.session import mask_store
+        name = mask_store.mask_name("stitched_2.jpg")
+        (win.highlight_dir / name).write_bytes(b"late")   # the worker wrote it
+        win._on_derived_ready("stitched_2.jpg", None, None)
+        assert not (win.highlight_dir / name).exists()
+    finally:
+        win.close()
+
+
+def test_rows_changing_during_the_delete_hit_only_the_target(tmp_path, monkeypatch, refreshes):
+    import threading
+    gate = threading.Event()
+
+    class Slow(_Client):
+        def delete_photos(self, **kw):
+            gate.wait(5)
+            return super().delete_photos(**kw)
+
+    _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, Slow(), _user())
+    try:
+        win._on_delete_clicked(1)
+        # meanwhile the first photo goes (e.g. a range change) and the list
+        # is rebuilt: the "deleting" mark must stay on stitched_2
+        win._manifest.remove("stitched_1.jpg")
+        (win._ws.origin_dir / "stitched_1.jpg").unlink()
+        win.file_list.blockSignals(True)
+        win._reload_data()
+        win.file_list.blockSignals(False)
+        win._refresh_list_colors()
+        row = win.image_files.index("stitched_2.jpg")
+        assert win.file_list.item(row).data(ui_builder.DELETE_PENDING_ROLE)
+        assert not win.file_list.item(1 - row).data(ui_builder.DELETE_PENDING_ROLE)
+        gate.set()
+        _finish(win)
+        assert win.image_files == ["stitched_3.jpg"]
+        assert (win._ws.origin_dir / "stitched_3.jpg").exists()
+    finally:
+        gate.set()
+        win.close()
+
+
+def test_a_refresh_while_asking_cancels_a_delete_of_a_vanished_photo(
+        tmp_path, monkeypatch, refreshes):
+    client = _Client()
+
+    def ask(self, label, edits_lost):
+        # the question's event loop: a refresh flags the photo gone meanwhile
+        self._manifest.get("stitched_2.jpg").server_missing = True
+        return True
+    monkeypatch.setattr(ViewerMainWindow, "_ask_delete_photo", ask)
+    win = _window(tmp_path, monkeypatch, client, _user())
+    try:
+        win._on_delete_clicked(1)
+        assert win._delete_worker is None and client.deletes == []
+    finally:
+        win.close()
+
+
+def test_saved_edits_not_uploaded_are_mentioned(tmp_path, monkeypatch, refreshes):
+    asked = _answer(monkeypatch, yes=False)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        monkeypatch.setattr(win, "_list_item_mark",
+                            lambda fn: "pending" if fn == "stitched_3.jpg" else None)
+        win._on_delete_clicked(2)
+        assert asked[-1][1] is True
+    finally:
+        win.close()
+
+
+def test_an_unclear_result_fetches_the_list_again(tmp_path, monkeypatch, refreshes, warnings):
+    import requests
+    _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, _Client(requests.Timeout("lost")), _user())
+    try:
+        before = len(refreshes)
+        win._on_delete_clicked(1)
+        _finish(win)
+        assert len(refreshes) == before + 1
+    finally:
+        win.close()
+
+
+def test_a_locked_photo_file_stays_listed_as_gone(tmp_path, monkeypatch, refreshes):
+    _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        real = win._ws.remove_photo_files
+        monkeypatch.setattr(win._ws, "remove_photo_files",
+                            lambda fn, ts: [])           # nothing could be removed
+        win._on_delete_clicked(1)
+        _finish(win)
+        assert "stitched_2.jpg" in win.image_files
+        assert win._manifest.get("stitched_2.jpg").server_missing is True
+        assert win.file_list.item(1).text() == "45-—"
+        del real
     finally:
         win.close()
