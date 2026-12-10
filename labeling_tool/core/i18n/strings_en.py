@@ -157,6 +157,7 @@ STRINGS = {
     "err_network": "Cannot reach the server. Check the network.",
     "err_server": "The server failed. Try again later; details are in the log.",
     "err_request": "The server could not process the request; details are in the log.",
+    "err_disk": "Could not read or write a file on this PC. Check disk space and permissions; details are in the log.",
     "err_unknown": "Something went wrong; details are in the log.",
     "login_logout": "Log out",
     "login_signed_in_as": "Signed in: {user}",

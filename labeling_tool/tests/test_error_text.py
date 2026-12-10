@@ -24,6 +24,10 @@ def _api(status, reason=None):
     (requests.ConnectionError("x"), et.ACTION_OTHER, "err_network"),
     (requests.Timeout("x"), et.ACTION_DELETE, "err_network"),
     (ValueError("x"), et.ACTION_OTHER, "err_unknown"),
+    (FileNotFoundError("mask.png"), et.ACTION_OTHER, "err_disk"),
+    (PermissionError("x"), et.ACTION_OTHER, "err_disk"),
+    (ConnectionRefusedError("x"), et.ACTION_OTHER, "err_network"),
+    (ViewerApiError("S3_PUT_FAILED", "AccessDenied", 403), et.ACTION_OTHER, "err_server"),
 ])
 def test_each_failure_has_its_text(exc, action, key):
     assert et.error_key(exc, action) == key
@@ -39,6 +43,6 @@ def test_every_key_exists_in_every_language():
     from labeling_tool.core.i18n import TRANSLATIONS
     keys = {"signin_error_server", "err_session_expired", "err_api_key",
             "err_no_tool_permission", "err_no_delete_permission", "err_forbidden",
-            "err_server", "err_request", "err_network", "err_unknown"}
+            "err_server", "err_request", "err_network", "err_unknown", "err_disk"}
     for table in TRANSLATIONS.values():
         assert keys <= set(table)

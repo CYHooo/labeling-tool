@@ -32,6 +32,8 @@ class User:
     token: str | None = field(default=None, repr=False, compare=False)
     # The base URL the token belongs to ("" for the local sign-in).
     server: str = ""
+    # The API key the token was issued with (for the sign-out request).
+    api_key: str = field(default="", repr=False, compare=False)
 
 
 class AuthError(Exception):
@@ -54,9 +56,21 @@ class NoToolPermission(AuthError):
 
 
 class ServerSignInFailed(AuthError):
-    """The server answered with an error other than a refusal."""
+    """The server failed (5xx, or an answer without a token)."""
 
     message_key = "err_server"
+
+
+class ServerSignInRejected(AuthError):
+    """The server turned the request down for another reason (4xx)."""
+
+    message_key = "err_request"
+
+
+class SignInForbidden(AuthError):
+    """A 403 that is not about the labeling-tool permission."""
+
+    message_key = "err_forbidden"
 
 
 class ServerUnreachable(AuthError):
@@ -93,7 +107,8 @@ def _device_name() -> str:
 
 def _default_client(base: str, key: str):
     from labeling_tool.api.client import ViewerApiClient
-    return ViewerApiClient(base_url=base, api_key=key, timeout=15)
+    # (connect, read): a dead server must not freeze the sign-in page long
+    return ViewerApiClient(base_url=base, api_key=key, timeout=(5, 10))
 
 
 class ServerAuthenticator:
@@ -123,18 +138,23 @@ class ServerAuthenticator:
             if e.http_status == 401:
                 raise ServerSignInRefused("refused by the server") from e
             if e.http_status == 403:
-                raise NoToolPermission("no labeling tool permission") from e
-            raise ServerSignInFailed(f"sign-in failed: HTTP {e.http_status}") from e
+                reason = (e.details or {}).get("reason") if isinstance(e.details, dict) else None
+                if reason == "NO_LABELING_TOOL_PERMISSION":
+                    raise NoToolPermission("no labeling tool permission") from e
+                raise SignInForbidden("sign-in forbidden") from e
+            if e.http_status >= 500:
+                raise ServerSignInFailed(f"sign-in failed: HTTP {e.http_status}") from e
+            raise ServerSignInRejected(f"sign-in rejected: HTTP {e.http_status}") from e
         except (requests.RequestException, OSError) as e:
             vlog().warning("sign-in server unreachable (%s): local sign-in", e)
             try:
                 return self._fallback.login(uid, password)
             except AuthError:
                 raise ServerUnreachable("server unreachable") from e
-        return _user_from(data, uid, base)
+        return _user_from(data, uid, base, key)
 
 
-def _user_from(data, uid: str, base: str) -> User:
+def _user_from(data, uid: str, base: str, key: str = "") -> User:
     user = data.get("user") if isinstance(data, dict) else None
     user = user if isinstance(user, dict) else {}
     token = data.get("token") if isinstance(data, dict) else None
@@ -144,13 +164,16 @@ def _user_from(data, uid: str, base: str) -> User:
     name = user.get("name") if isinstance(user.get("name"), str) else ""
     return User(user_id=username or uid, name=name,
                 can_delete_photos=user.get("canDeletePhotos") is True,
-                token=token, server=base)
+                token=token, server=base, api_key=key)
 
 
-def logout(user: User | None, key: str,
+def logout(user: User | None, key: str = "",
            client_factory: Callable[[str, str], object] | None = None) -> None:
     """Drop the user's server token, best effort and off the UI thread: a
-    slow or unreachable server must not hold up the sign-out."""
+    slow or unreachable server must not hold up the sign-out. Uses the key
+    the token was issued with (`key` only when the user has none). Closing
+    the app without logging out leaves the token to expire on its own."""
+    key = (user.api_key if user is not None and user.api_key else key)
     if user is None or not user.token or not user.server or not key:
         return
     import threading

@@ -395,26 +395,26 @@ class LoginDialog(QDialog):
 
     def _on_sign_in(self):
         base, key = self.ed_base.text().strip(), self.ed_key.text().strip()
-        # The server sign-in is one short request: show that it is running.
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            user = self._auth.login(self.ed_user.text(), self.ed_password.text(),
-                                    base=base, key=key)
+            # The server sign-in is one short request: show that it is running.
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                user = self._auth.login(self.ed_user.text(), self.ed_password.text(),
+                                        base=base, key=key)
+            finally:
+                QApplication.restoreOverrideCursor()
         except auth.AuthError as e:
             # Not the typed ID: a password pasted into the wrong field would
             # otherwise land in the log.
-            QApplication.restoreOverrideCursor()
             vlog().info("sign-in refused (%s)", type(e).__name__)
             self._show_sign_in_message(getattr(e, "message_key", "signin_error"))
             self.ed_password.selectAll()
             self.ed_password.setFocus()
             return
         except Exception:                    # never let a slot abort PyQt5
-            QApplication.restoreOverrideCursor()
             vlog().exception("sign-in failed")
             self._show_sign_in_message("err_unknown")
             return
-        QApplication.restoreOverrideCursor()
         self.user = user
         # Remembering the ID and server is a convenience: a read-only or full
         # disk must not crash the first screen (an exception escaping a Qt

@@ -267,6 +267,7 @@ class ViewerMainWindow(CoreMainWindow):
         except (ViewerApiError, requests.RequestException, ValueError) as e:
             key = ("class_add_full" if getattr(e, "code", "") == "CLASS_LIMIT_EXCEEDED"
                    else "class_add_failed")
+            # (the add dialog never sends an empty name)
             QMessageBox.warning(self, self.tr_("class_add_title"),
                                 self.tr_(key, error=user_message(e, self.tr_)))
             return

@@ -300,3 +300,34 @@ def test_logging_out_drops_the_server_token(monkeypatch):
     dlg.btn_sign_in.click()
     dlg.btn_log_out.click()
     assert [(u.token, k) for u, k in dropped] == [("t", "k")]
+
+
+@pytest.mark.parametrize("error", [auth.ServerSignInRefused("x"), RuntimeError("boom")])
+def test_the_wait_cursor_is_always_restored(error):
+    from labeling_tool.core import i18n
+
+    class Server:
+        def login(self, uid, pw, **server):
+            raise error
+
+    dlg = ld.LoginDialog(authenticator=Server())
+    dlg.ed_password.setText("pw")
+    dlg.btn_sign_in.click()
+    assert QApplication.overrideCursor() is None
+    if isinstance(error, RuntimeError):
+        assert dlg.lbl_sign_in_error.text() == i18n.tr("err_unknown")
+
+
+def test_a_shown_server_message_follows_the_language(monkeypatch, tmp_path):
+    from labeling_tool.core import i18n
+    monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path)
+
+    class Server:
+        def login(self, uid, pw, **server):
+            raise auth.NoToolPermission("x")
+
+    dlg = ld.LoginDialog(authenticator=Server())
+    dlg.ed_password.setText("pw")
+    dlg.btn_sign_in.click()
+    i18n.set_language("en")
+    assert dlg.lbl_sign_in_error.text() == i18n.tr("err_no_tool_permission")

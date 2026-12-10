@@ -6,6 +6,8 @@ Message boxes show what happened and what to do, never the raw error
 
 from __future__ import annotations
 
+import socket
+
 import requests
 
 from labeling_tool.api.errors import ViewerApiError
@@ -24,6 +26,10 @@ def error_key(exc: BaseException, action: str = ACTION_OTHER) -> str:
     """The i18n key of the text for `exc`."""
     if isinstance(exc, ViewerApiError):
         status = exc.http_status
+        if str(exc.code or "").startswith("S3_"):
+            # S3 itself refused (e.g. an expired presigned URL answers 403):
+            # not the account's permission
+            return "err_server"
         reason = (exc.details or {}).get("reason") if isinstance(exc.details, dict) else None
         if status == 401:
             if action == ACTION_SIGN_IN:
@@ -40,10 +46,13 @@ def error_key(exc: BaseException, action: str = ACTION_OTHER) -> str:
         if status >= 500:
             return "err_server"
         return "err_request"
-    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+    # requests' errors are OSErrors too: test them before local disk errors
+    if isinstance(exc, requests.RequestException):
         return "err_network"
-    if isinstance(exc, requests.RequestException) or isinstance(exc, OSError):
+    if isinstance(exc, (ConnectionError, TimeoutError, socket.gaierror)):
         return "err_network"
+    if isinstance(exc, OSError):
+        return "err_disk"           # a local file: missing, no permission, disk full
     return "err_unknown"
 
 

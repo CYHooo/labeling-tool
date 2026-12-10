@@ -157,6 +157,7 @@ STRINGS = {
     "err_network": "无法连接服务器，请检查网络。",
     "err_server": "服务器出错，操作失败。请稍后再试，详细信息见日志。",
     "err_request": "服务器未能处理该请求，详细信息见日志。",
+    "err_disk": "无法读写本机文件，请检查磁盘空间和权限，详细信息见日志。",
     "err_unknown": "发生未知错误，操作失败，详细信息见日志。",
     "login_logout": "退出登录",
     "login_signed_in_as": "已登录: {user}",

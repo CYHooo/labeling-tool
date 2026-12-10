@@ -151,7 +151,10 @@ class FetchDialog(QDialog):
         except Exception as e:  # endpoint pending / network error -> manual
             QMessageBox.warning(
                 self, tr("fetch_sessions_failed_title"),
-                tr("fetch_sessions_failed_msg", error=user_message(e, tr)))
+                tr("fetch_sessions_failed_msg",
+                   # 404: a server without the list endpoint -- nothing to explain
+                   error="" if getattr(e, "http_status", None) == 404
+                   else user_message(e, tr)))
             self._manual_job_entry()
             return
         if not sessions:

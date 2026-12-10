@@ -156,3 +156,40 @@ def test_logout_drops_the_server_token_in_the_background():
 
 def test_logout_of_a_local_account_asks_nothing():
     auth.logout(auth.User("admin"), "k", client_factory=lambda *a: 1 / 0)
+
+
+def test_a_403_for_another_reason_is_not_the_tool_permission():
+    with pytest.raises(auth.SignInForbidden) as ei:
+        _login(_api_error(403))
+    assert ei.value.message_key == "err_forbidden"
+
+
+def test_a_4xx_is_a_rejection_not_a_server_failure():
+    with pytest.raises(auth.ServerSignInRejected) as ei:
+        _login(_api_error(429))
+    assert ei.value.message_key == "err_request"
+
+
+def test_logout_uses_the_key_the_token_was_issued_with():
+    import threading
+    done = threading.Event()
+    seen = []
+
+    class Out:
+        def __init__(self, base, key):
+            seen.append(key)
+
+        def viewer_logout(self, token):
+            done.set()
+    user, _ = _login(_ok(), key="issued-key")
+    auth.logout(user, "typed-later", client_factory=Out)
+    assert done.wait(5) and seen == ["issued-key"]
+
+
+def test_the_token_stays_out_of_the_log(caplog):
+    import logging
+    caplog.set_level(logging.DEBUG)
+    _login(_ok())
+    with pytest.raises(auth.ServerSignInRefused):
+        _login(_api_error(401))
+    assert "t0k" not in caplog.text and "pw" not in caplog.text.split()
