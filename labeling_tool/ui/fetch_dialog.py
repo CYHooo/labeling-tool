@@ -323,7 +323,8 @@ class FetchDialog(QDialog):
             # outside this range take the server's current numbers too (and
             # ones the server no longer has are flagged), so no two rows show
             # the same "<job>-<number>".
-            apply_photo_refresh(manifest, all_photos, full_list=True)
+            apply_photo_refresh(manifest, all_photos,
+                                full_list=getattr(all_photos, "complete", False))
         if (from_num, to_num) != (0, 0):
             # remembered so the job reopens on these photos (see focus.py)
             set_focus_range(manifest, from_num, to_num,

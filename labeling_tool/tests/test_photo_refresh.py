@@ -215,3 +215,52 @@ def test_an_already_missing_photo_reports_no_change():
     m.get("stitched_2.jpg").server_missing = True
     assert E.apply_photo_refresh(m, [{"timestamp": 1, "reportPhotoNum": 1}],
                                  full_list=True) is False
+
+
+# ------------------------------------------- is the list the whole job?
+class _Pages:
+    """A server answering pages of `size` (it may cap the limit)."""
+
+    def __init__(self, photos, size=100, total="len"):
+        self.photos, self.size = photos, size
+        self.total = len(photos) if total == "len" else total
+
+    def list_photos(self, session_id, *, offset=0, limit=100, **_kw):
+        page = {"photos": self.photos[offset:offset + min(limit, self.size)]}
+        if self.total is not None:
+            page["total"] = self.total
+        return page
+
+
+def test_a_whole_list_is_complete():
+    from labeling_tool.api.photos import fetch_all_photos
+    photos = [{"timestamp": n} for n in range(250)]
+    got = fetch_all_photos(_Pages(photos), 45)
+    assert got == photos and got.complete is True
+
+
+def test_a_server_capping_the_page_size_loses_no_photo():
+    from labeling_tool.api.photos import fetch_all_photos
+    photos = [{"timestamp": n} for n in range(150)]
+    got = fetch_all_photos(_Pages(photos, size=50), 45)
+    assert got == photos and got.complete is True
+
+
+def test_no_total_is_not_complete():
+    from labeling_tool.api.photos import fetch_all_photos
+    got = fetch_all_photos(_Pages([{"timestamp": 1}], total=None), 45)
+    assert got.complete is False
+
+
+def test_a_repeated_photo_is_not_complete():
+    # a photo deleted between two page reads shifts the later pages: one
+    # photo is skipped and another read twice
+    from labeling_tool.api.photos import fetch_all_photos
+    photos = [{"timestamp": 1}, {"timestamp": 2}, {"timestamp": 2}]
+    assert fetch_all_photos(_Pages(photos), 45).complete is False
+
+
+def test_fewer_photos_than_the_total_is_not_complete():
+    from labeling_tool.api.photos import fetch_all_photos
+    got = fetch_all_photos(_Pages([{"timestamp": 1}], total=3), 45)
+    assert got.complete is False

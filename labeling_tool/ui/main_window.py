@@ -840,8 +840,9 @@ class ViewerMainWindow(CoreMainWindow):
         if photos is None:
             self.status.showMessage(self.tr_("photo_refresh_failed"))
             return
-        # fetch_all_photos read every page: photos it lacks are gone
-        if not apply_photo_refresh(self._manifest, photos, full_list=True):
+        # only a list proven whole may mark the photos it lacks as gone
+        if not apply_photo_refresh(self._manifest, photos,
+                                   full_list=getattr(photos, "complete", False)):
             return
         self._save_manifest()
         for row, fn in enumerate(self.image_files):

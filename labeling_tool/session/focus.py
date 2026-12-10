@@ -19,14 +19,19 @@ def set_focus_range(manifest, from_num: int, to_num: int,
                     timestamps=None) -> None:
     """Remember a range on the manifest: its numbers (the label) and the
     photos it holds now -- `timestamps` when the caller knows them (a fetch),
-    else the manifest's photos numbered from_num..to_num."""
+    else the manifest's photos numbered from_num..to_num (a photo gone from
+    the server keeps a stale number and is left out). When no photo matches,
+    the range stays kept by number (focus_timestamps None), so it can still
+    match once the photos are there."""
     manifest.focus_from, manifest.focus_to = from_num, to_num
     if timestamps is None:
         timestamps = [
             e.timestamp for e in manifest.photos.values()
-            if e.report_photo_num >= from_num
+            if not getattr(e, "server_missing", False)
+            and e.report_photo_num >= from_num
             and (not to_num or e.report_photo_num <= to_num)]
-    manifest.focus_timestamps = sorted(int(t) for t in timestamps)
+    stamps = sorted(int(t) for t in timestamps)
+    manifest.focus_timestamps = stamps or None
 
 
 def focus_for_range(manifest, from_num: int, to_num: int) -> PhotoFocus | None:
@@ -83,14 +88,15 @@ def restore_range_from_log(manifest, session_dir) -> bool:
 
 
 def pin_focus_photos(manifest) -> bool:
-    """A range kept by number only (0.2.22) names its photos now, while the
-    local numbers are still those it was fetched with -- before a refresh
-    renumbers them. True when the manifest changed (the caller saves it)."""
+    """A range kept by number only (0.2.22) names its photos now, before
+    this version's refresh renumbers them. The local numbers are the best
+    record left (0.2.22 refreshed them only after an upload). True when the
+    manifest changed (the caller saves it)."""
     if getattr(manifest, "focus_from", None) is None or \
             getattr(manifest, "focus_timestamps", None) is not None:
         return False
     set_focus_range(manifest, manifest.focus_from, manifest.focus_to or 0)
-    return True
+    return manifest.focus_timestamps is not None
 
 
 def focus_from_manifest(manifest) -> PhotoFocus | None:

@@ -2626,8 +2626,11 @@ def test_a_photo_the_server_no_longer_lists_shows_no_number(tmp_path, monkeypatc
     # deleted one must not keep "45-2" beside the new "45-2".
     win = _three(tmp_path, monkeypatch)
     try:
-        win._on_photo_refresh_done([{"timestamp": 1, "reportPhotoNum": 1},
-                                    {"timestamp": 3, "reportPhotoNum": 2}])
+        from labeling_tool.api.photos import PhotoList
+        whole = PhotoList([{"timestamp": 1, "reportPhotoNum": 1},
+                           {"timestamp": 3, "reportPhotoNum": 2}])
+        whole.complete = True
+        win._on_photo_refresh_done(whole)
         texts = [win.file_list.item(r).text() for r in range(3)]
         assert texts == ["45-1", "45-—", "45-2"]
         assert win._manifest.get(_THREE[1]).server_missing is True
@@ -2659,3 +2662,13 @@ def _init_with_client(client):
     def init(self, ws, manifest, _client, focus=None):
         real(self, ws, manifest, client, focus=focus)
     return init
+
+
+def test_a_list_not_proven_whole_flags_nothing_missing(tmp_path, monkeypatch):
+    win = _three(tmp_path, monkeypatch)
+    try:
+        win._on_photo_refresh_done([{"timestamp": 1, "reportPhotoNum": 1}])
+        assert not any(e.server_missing for e in win._manifest.photos.values())
+        assert win.file_list.item(1).text() == "45-2"
+    finally:
+        win.close()

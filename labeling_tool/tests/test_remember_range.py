@@ -376,9 +376,12 @@ def test_a_range_refetch_renumbers_the_kept_photos_outside_it(monkeypatch, tmp_p
     server = [{"timestamp": 1000 + n, "photoId": n,
                "reportPhotoNum": n if n < 2 else n - 1, "pxPerCm": 1.0}
               for n in range(1, 11) if n != 2]
+    from labeling_tool.api.photos import PhotoList
     from labeling_tool.ui import fetch_dialog as fd
+    whole = PhotoList(server)
+    whole.complete = True
     monkeypatch.setattr(fd.FetchDialog, "_fetch_all_photos",
-                        staticmethod(lambda c, sid: server))
+                        staticmethod(lambda c, sid: whole))
     monkeypatch.setattr(d, "_ask_existing", lambda sid: "refetch")
     try:
         d.rb_range.setChecked(True)
@@ -419,3 +422,19 @@ def test_opening_a_local_job_pins_a_numbers_only_range(monkeypatch, tmp_path):
         assert Manifest.load(path).focus_timestamps == [1004, 1005, 1006]
     finally:
         dlg.close()
+
+
+def test_a_range_never_pins_a_photo_gone_from_the_server():
+    from labeling_tool.session.focus import set_focus_range
+    mf = _manifest([1, 2, 3])
+    mf.get(naming.stitched_filename(1002)).server_missing = True   # stale "2"
+    set_focus_range(mf, 2, 3)
+    assert mf.focus_timestamps == [1003]
+
+
+def test_a_range_matching_nothing_stays_kept_by_number():
+    from labeling_tool.session.focus import pin_focus_photos, set_focus_range
+    mf = _manifest([1, 2])
+    set_focus_range(mf, 50, 60)
+    assert mf.focus_timestamps is None
+    assert pin_focus_photos(mf) is False
