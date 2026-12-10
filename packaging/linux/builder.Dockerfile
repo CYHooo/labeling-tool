@@ -16,6 +16,16 @@ ARG PYTHON_URL=https://github.com/actions/python-versions/releases/download/3.12
 ARG PYTHON_SHA256=f8e0109b3eeb6cb0a246725d16595793f5f3c882df77bd4acf195fbab64819ac
 ENV DEBIAN_FRONTEND=noninteractive
 
+# snapshot.ubuntu.com has outages where it answers a share of requests
+# with 500 / 503 (v0.2.23: four runs failed on it). apt retries such
+# transient errors with backoff when asked to; this changes only how the
+# packages are fetched, not which ones, so the runtime id stays put.
+RUN printf '%s\n' \
+      'Acquire::Retries "30";' \
+      'Acquire::http::Timeout "60";' \
+      'Acquire::https::Timeout "60";' \
+      > /etc/apt/apt.conf.d/80-retries
+
 # Every package comes from the snapshot -- the live archive is never
 # touched, or a live openssl update could drag in a newer libssl3 than the
 # snapshot's and move the runtime id. The snapshot service is https-only and
