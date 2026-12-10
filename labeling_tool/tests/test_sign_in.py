@@ -99,7 +99,7 @@ def test_log_out_returns_to_sign_in_and_forgets_the_password():
 
 def test_the_authenticator_is_replaceable():
     class Server:
-        def login(self, uid, pw):
+        def login(self, uid, pw, **_server):
             if (uid, pw) == ("kim", "pw1"):
                 return auth.User("kim")
             raise auth.AuthError("no")
@@ -263,3 +263,71 @@ def test_the_dialog_buttons_carry_icons():
     for btn in (dlg.btn_new_job, dlg.btn_open_job, dlg.btn_log_out, dlg.btn_check_update,
                 dlg.btn_sign_in, dlg.btn_fewshot):
         assert not btn.icon().isNull(), btn.text()
+
+
+@pytest.mark.parametrize("error,key", [
+    (auth.ServerSignInRefused("x"), "signin_error_server"),
+    (auth.NoToolPermission("x"), "err_no_tool_permission"),
+    (auth.ServerUnreachable("x"), "err_network"),
+])
+def test_a_server_refusal_shows_plain_text(error, key):
+    from labeling_tool.core import i18n
+
+    class Server:
+        def login(self, uid, pw, **server):
+            self.server = server
+            raise error
+
+    srv = Server()
+    dlg = ld.LoginDialog(authenticator=srv)
+    dlg.ed_password.setText("pw")
+    dlg.btn_sign_in.click()
+    assert dlg.user is None
+    assert dlg.lbl_sign_in_error.text() == i18n.tr(key)
+    assert srv.server == {"base": "https://a", "key": "k"}
+
+
+def test_logging_out_drops_the_server_token(monkeypatch):
+    dropped = []
+    monkeypatch.setattr(auth, "logout", lambda user, key: dropped.append((user, key)))
+
+    class Server:
+        def login(self, uid, pw, **server):
+            return auth.User("kim", token="t", server="https://a")
+
+    dlg = ld.LoginDialog(authenticator=Server())
+    dlg.ed_password.setText("pw")
+    dlg.btn_sign_in.click()
+    dlg.btn_log_out.click()
+    assert [(u.token, k) for u, k in dropped] == [("t", "k")]
+
+
+@pytest.mark.parametrize("error", [auth.ServerSignInRefused("x"), RuntimeError("boom")])
+def test_the_wait_cursor_is_always_restored(error):
+    from labeling_tool.core import i18n
+
+    class Server:
+        def login(self, uid, pw, **server):
+            raise error
+
+    dlg = ld.LoginDialog(authenticator=Server())
+    dlg.ed_password.setText("pw")
+    dlg.btn_sign_in.click()
+    assert QApplication.overrideCursor() is None
+    if isinstance(error, RuntimeError):
+        assert dlg.lbl_sign_in_error.text() == i18n.tr("err_unknown")
+
+
+def test_a_shown_server_message_follows_the_language(monkeypatch, tmp_path):
+    from labeling_tool.core import i18n
+    monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path)
+
+    class Server:
+        def login(self, uid, pw, **server):
+            raise auth.NoToolPermission("x")
+
+    dlg = ld.LoginDialog(authenticator=Server())
+    dlg.ed_password.setText("pw")
+    dlg.btn_sign_in.click()
+    i18n.set_language("en")
+    assert dlg.lbl_sign_in_error.text() == i18n.tr("err_no_tool_permission")

@@ -93,3 +93,24 @@ def close_prompts(monkeypatch):
             w._upload_worker = None
             w._close_after_upload = False
             w.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_server_sign_in(monkeypatch):
+    """The sign-in asks the typed server's account API: in tests no request
+    may leave the machine, so the server "cannot be reached" and the local
+    account applies. Tests of the server sign-in pass their own client."""
+    import requests
+    from labeling_tool import auth
+
+    class _Offline:
+        def __init__(self, *a, **k):
+            pass
+
+        def viewer_login(self, *a, **k):
+            raise requests.ConnectionError("tests never reach a server")
+
+        def viewer_logout(self, *a, **k):
+            raise requests.ConnectionError("tests never reach a server")
+
+    monkeypatch.setattr(auth, "_default_client", _Offline)

@@ -32,6 +32,7 @@ from labeling_tool.session.photo_edits import (
 )
 from labeling_tool.api.client import ViewerApiClient
 from labeling_tool.api.edit_fields import normalize_surface
+from labeling_tool.api.error_text import user_message
 from labeling_tool.ui.upload_worker import UploadWorker
 from labeling_tool.logging_setup import vlog
 
@@ -43,10 +44,14 @@ _SURFACE_TEXT_KEYS = {"floor": "surface_floor", "wall": "surface_wall",
 
 class ViewerMainWindow(CoreMainWindow):
     def __init__(self, workspace: Workspace, manifest: Manifest,
-                 client: ViewerApiClient | None, focus: PhotoFocus | None = None):
+                 client: ViewerApiClient | None, focus: PhotoFocus | None = None,
+                 user=None):
         self._ws = workspace
         self._manifest = manifest
         self._client = client
+        # The signed-in user (labeling_tool.auth.User): a server account's
+        # token and delete permission decide whether photos can be deleted.
+        self._user = user
         # After a range fetch: list just those photos until "show all".
         self._focus = focus
         self._show_all = focus is None
@@ -262,8 +267,9 @@ class ViewerMainWindow(CoreMainWindow):
         except (ViewerApiError, requests.RequestException, ValueError) as e:
             key = ("class_add_full" if getattr(e, "code", "") == "CLASS_LIMIT_EXCEEDED"
                    else "class_add_failed")
+            # (the add dialog never sends an empty name)
             QMessageBox.warning(self, self.tr_("class_add_title"),
-                                self.tr_(key, error=str(e)))
+                                self.tr_(key, error=user_message(e, self.tr_)))
             return
         self._added_class_ids.add(cls.class_id)
         self._apply_class_registry(registry, self._class_sync_status)
@@ -664,7 +670,7 @@ class ViewerMainWindow(CoreMainWindow):
             # and are asked about anew
             QTimer.singleShot(0, self.close)
 
-    def _on_upload_error(self, msg):
+    def _on_upload_error(self, err):
         self._close_after_upload = False      # a failed upload never closes
         self._close_busy_notice()
         self._saved_during_upload = None
@@ -672,6 +678,8 @@ class ViewerMainWindow(CoreMainWindow):
         self.btn_upload.setEnabled(True)
         self._upload_worker = None
         self.status.showMessage(self.tr_("vmw_upload_failed"))
+        msg = (user_message(err, self.tr_) if isinstance(err, BaseException)
+               else str(err))
         QMessageBox.critical(self, self.tr_("vmw_upload_failed"), msg)
 
     def _finish_upload(self, result):

@@ -1,29 +1,87 @@
 """Who is using the tool: the sign-in step in front of the labeling screens.
 
-The login dialog only talks to an `Authenticator`. Until the server has an
-account system, `DevAuthenticator` accepts the single development account
-admin / admin -- a placeholder written into the client, NOT security. When
-the server gains accounts, add an Authenticator that asks it and return it
-from default_authenticator(); the dialog does not change.
+The login dialog only talks to an `Authenticator`. `ServerAuthenticator`
+asks the server's account sign-in (API v1.0.17, V-L1) with the server typed
+on the same page; the account says whether it may delete photos. A server
+without accounts (404), no server typed, or a server that cannot be reached
+falls back to `DevAuthenticator`: the single development account
+admin / admin -- a placeholder written into the client, NOT security, and
+never allowed to delete photos.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Protocol
+import socket
+from dataclasses import dataclass, field
+from typing import Callable, Protocol
+
+import requests
+
+from labeling_tool.api.errors import ViewerApiError
+from labeling_tool.logging_setup import vlog
 
 
 @dataclass(frozen=True)
 class User:
     user_id: str
+    name: str = ""
+    can_delete_photos: bool = False
+    # The server account's token: kept in memory only (never written to
+    # config.json / ui-settings.json), and out of repr() so it never lands
+    # in a log line.
+    token: str | None = field(default=None, repr=False, compare=False)
+    # The base URL the token belongs to ("" for the local sign-in).
+    server: str = ""
+    # The API key the token was issued with (for the sign-out request).
+    api_key: str = field(default="", repr=False, compare=False)
 
 
 class AuthError(Exception):
-    """Wrong ID or password (the message never says which)."""
+    """Sign-in refused. `message_key` is the i18n text the dialog shows; the
+    message never says whether the ID or the password was wrong."""
+
+    message_key = "signin_error"
+
+
+class ServerSignInRefused(AuthError):
+    """The server refused the ID / password, or the API key."""
+
+    message_key = "signin_error_server"
+
+
+class NoToolPermission(AuthError):
+    """The account exists but may not use the labeling tool."""
+
+    message_key = "err_no_tool_permission"
+
+
+class ServerSignInFailed(AuthError):
+    """The server failed (5xx, or an answer without a token)."""
+
+    message_key = "err_server"
+
+
+class ServerSignInRejected(AuthError):
+    """The server turned the request down for another reason (4xx)."""
+
+    message_key = "err_request"
+
+
+class SignInForbidden(AuthError):
+    """A 403 that is not about the labeling-tool permission."""
+
+    message_key = "err_forbidden"
+
+
+class ServerUnreachable(AuthError):
+    """No answer from the server, and the local account did not match."""
+
+    message_key = "err_network"
 
 
 class Authenticator(Protocol):
-    def login(self, user_id: str, password: str) -> User:
+    def login(self, user_id: str, password: str, *,
+              base: str = "", key: str = "") -> User:
         """The signed-in user, or AuthError."""
 
 
@@ -32,12 +90,102 @@ class DevAuthenticator:
 
     ACCOUNTS = {"admin": "admin"}
 
-    def login(self, user_id: str, password: str) -> User:
+    def login(self, user_id: str, password: str, *,
+              base: str = "", key: str = "") -> User:
         uid = (user_id or "").strip()
         if not uid or self.ACCOUNTS.get(uid) != password:
             raise AuthError("incorrect ID or password")
         return User(uid)
 
 
+def _device_name() -> str:
+    try:
+        return socket.gethostname()[:100]
+    except OSError:
+        return ""
+
+
+def _default_client(base: str, key: str):
+    from labeling_tool.api.client import ViewerApiClient
+    # (connect, read): a dead server must not freeze the sign-in page long
+    return ViewerApiClient(base_url=base, api_key=key, timeout=(5, 10))
+
+
+class ServerAuthenticator:
+    """Server accounts first, the local account where the server has none."""
+
+    def __init__(self, fallback: Authenticator | None = None,
+                 client_factory: Callable[[str, str], object] | None = None):
+        self._fallback = fallback or DevAuthenticator()
+        self._client_factory = client_factory or _default_client
+
+    def login(self, user_id: str, password: str, *,
+              base: str = "", key: str = "") -> User:
+        uid = (user_id or "").strip()
+        base, key = (base or "").strip().rstrip("/"), (key or "").strip()
+        if not uid or not password:
+            raise AuthError("ID and password are required")
+        if not (base and key):
+            return self._fallback.login(uid, password)
+        try:
+            data = self._client_factory(base, key).viewer_login(
+                uid, password, device=_device_name())
+        except ViewerApiError as e:
+            if e.http_status in (404, 405, 501):
+                vlog().info("server has no account sign-in (%s): local sign-in",
+                            e.http_status)
+                return self._fallback.login(uid, password)
+            if e.http_status == 401:
+                raise ServerSignInRefused("refused by the server") from e
+            if e.http_status == 403:
+                reason = (e.details or {}).get("reason") if isinstance(e.details, dict) else None
+                if reason == "NO_LABELING_TOOL_PERMISSION":
+                    raise NoToolPermission("no labeling tool permission") from e
+                raise SignInForbidden("sign-in forbidden") from e
+            if e.http_status >= 500:
+                raise ServerSignInFailed(f"sign-in failed: HTTP {e.http_status}") from e
+            raise ServerSignInRejected(f"sign-in rejected: HTTP {e.http_status}") from e
+        except (requests.RequestException, OSError) as e:
+            vlog().warning("sign-in server unreachable (%s): local sign-in", e)
+            try:
+                return self._fallback.login(uid, password)
+            except AuthError:
+                raise ServerUnreachable("server unreachable") from e
+        return _user_from(data, uid, base, key)
+
+
+def _user_from(data, uid: str, base: str, key: str = "") -> User:
+    user = data.get("user") if isinstance(data, dict) else None
+    user = user if isinstance(user, dict) else {}
+    token = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token:
+        raise ServerSignInFailed("sign-in answer without a token")
+    username = user.get("username") if isinstance(user.get("username"), str) else uid
+    name = user.get("name") if isinstance(user.get("name"), str) else ""
+    return User(user_id=username or uid, name=name,
+                can_delete_photos=user.get("canDeletePhotos") is True,
+                token=token, server=base, api_key=key)
+
+
+def logout(user: User | None, key: str = "",
+           client_factory: Callable[[str, str], object] | None = None) -> None:
+    """Drop the user's server token, best effort and off the UI thread: a
+    slow or unreachable server must not hold up the sign-out. Uses the key
+    the token was issued with (`key` only when the user has none). Closing
+    the app without logging out leaves the token to expire on its own."""
+    key = (user.api_key if user is not None and user.api_key else key)
+    if user is None or not user.token or not user.server or not key:
+        return
+    import threading
+    factory = client_factory or _default_client
+
+    def run():
+        try:
+            factory(user.server, key).viewer_logout(user.token)
+        except Exception as e:  # noqa: BLE001 - best effort only
+            vlog().info("server sign-out skipped: %s", type(e).__name__)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def default_authenticator() -> Authenticator:
-    return DevAuthenticator()
+    return ServerAuthenticator()

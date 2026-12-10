@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
 
     alog().info("labeling window: job %s (%d photos, %s)", workspace.session_id,
                 len(manifest.photos), "online" if client is not None else "offline")
-    win = ViewerMainWindow(workspace, manifest, client, focus=focus)
+    win = ViewerMainWindow(workspace, manifest, client, focus=focus, user=user)
     win.show()
     code = app.exec_()
     alog().info("labeling window closed")

@@ -185,7 +185,7 @@ def test_a_range_fetch_opens_the_window_on_those_photos(monkeypatch):
             return 1
 
     class _Window:
-        def __init__(self, workspace, manifest, client, focus=None):
+        def __init__(self, workspace, manifest, client, focus=None, user=None):
             made.append(focus)
 
         def show(self):
