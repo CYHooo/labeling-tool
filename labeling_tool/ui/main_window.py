@@ -92,6 +92,9 @@ class ViewerMainWindow(CoreMainWindow):
         self._enable_surface()
         self._fit_list_columns()
         self._refresh_list_colors()
+        # The server renumbers photos when one is deleted (often by hand on
+        # the server): take its numbers now, not only after an upload.
+        self._start_photo_refresh()
 
     # ------------------------------------------------------------ surface
     def _enable_surface(self) -> None:
@@ -412,12 +415,16 @@ class ViewerMainWindow(CoreMainWindow):
                 self.status.showMessage(str(exc))
 
     def _list_item_parts(self, filename: str) -> tuple[str, str]:
-        """"<job id>-<photo number>" then the file name; a file the manifest
-        does not know (should not happen) is listed by name alone."""
+        """"<job id>-<photo number>" then the file name; a photo gone from
+        the server shows no number ("<job id>-—"); a file the manifest does
+        not know (should not happen) is listed by name alone."""
         entry = (self._manifest.photos.get(filename)
                  if self._manifest is not None else None)
         if entry is None:
             return filename, ""
+        if entry.server_missing:
+            # its number is stale and may belong to another photo by now
+            return f"{self._ws.session_id}-—", filename
         return f"{self._ws.session_id}-{entry.report_photo_num}", filename
 
     # ------------------------------------------------------------ i18n
@@ -800,8 +807,9 @@ class ViewerMainWindow(CoreMainWindow):
         return count
 
     def _start_photo_refresh(self) -> None:
-        """Fetch the job's photo list again in the background: the server
-        may adjust surfaces and photo numbers."""
+        """Fetch the job's photo list again in the background (on opening
+        the job and after an upload): the server may adjust surfaces and
+        renumber photos after a deletion."""
         if self._client is None:
             return
         from PyQt5.QtCore import QThreadPool
@@ -832,7 +840,8 @@ class ViewerMainWindow(CoreMainWindow):
         if photos is None:
             self.status.showMessage(self.tr_("photo_refresh_failed"))
             return
-        if not apply_photo_refresh(self._manifest, photos):
+        # fetch_all_photos read every page: photos it lacks are gone
+        if not apply_photo_refresh(self._manifest, photos, full_list=True):
             return
         self._save_manifest()
         for row, fn in enumerate(self.image_files):

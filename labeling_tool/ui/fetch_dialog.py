@@ -20,9 +20,11 @@ from labeling_tool.api.photos import fetch_all_photos
 from labeling_tool.ui.dialog_helpers import save_config
 from labeling_tool.session.workspace import Workspace
 from labeling_tool.session.manifest import Manifest, PhotoEntry
+from labeling_tool.session.photo_edits import apply_photo_refresh
 from labeling_tool.session import naming
 from labeling_tool.session.focus import (
-    PhotoFocus, focus_from_manifest, restore_range_from_log)
+    PhotoFocus, focus_from_manifest, pin_focus_photos, restore_range_from_log,
+    set_focus_range)
 from labeling_tool.logging_setup import attach_session_log, vlog
 
 
@@ -253,10 +255,11 @@ class FetchDialog(QDialog):
                 # A range typed here applies (and is remembered) without a
                 # download; 사진 전체 keeps the range the job already has.
                 if (from_num, to_num) != (0, 0):
-                    previous.focus_from, previous.focus_to = from_num, to_num
+                    set_focus_range(previous, from_num, to_num)
                     changed = True
                 else:
                     changed = restore_range_from_log(previous, ws.session_dir)
+                changed = pin_focus_photos(previous) or changed
                 if changed:
                     try:
                         previous.save(ws.manifest_path)
@@ -316,9 +319,15 @@ class FetchDialog(QDialog):
 
         if previous is not None:
             manifest.keep_from(previous)
+            # all_photos is the job's whole list: photos kept from before but
+            # outside this range take the server's current numbers too (and
+            # ones the server no longer has are flagged), so no two rows show
+            # the same "<job>-<number>".
+            apply_photo_refresh(manifest, all_photos, full_list=True)
         if (from_num, to_num) != (0, 0):
             # remembered so the job reopens on these photos (see focus.py)
-            manifest.focus_from, manifest.focus_to = from_num, to_num
+            set_focus_range(manifest, from_num, to_num,
+                            timestamps=[int(p["timestamp"]) for p in photos])
         manifest.save(ws.manifest_path)
         save_config(self.base, self.key)
 

@@ -2618,3 +2618,44 @@ def test_the_refresh_clears_the_missing_mark(tmp_path, monkeypatch):
         assert win.file_list.item(1).toolTip() == _THREE[1]
     finally:
         win.close()
+
+
+# ---------------------------------------------------------------- photo numbers follow the server
+def test_a_photo_the_server_no_longer_lists_shows_no_number(tmp_path, monkeypatch):
+    # job 72: photo 2 deleted on the server, photo 3 renumbered to 2. The
+    # deleted one must not keep "45-2" beside the new "45-2".
+    win = _three(tmp_path, monkeypatch)
+    try:
+        win._on_photo_refresh_done([{"timestamp": 1, "reportPhotoNum": 1},
+                                    {"timestamp": 3, "reportPhotoNum": 2}])
+        texts = [win.file_list.item(r).text() for r in range(3)]
+        assert texts == ["45-1", "45-—", "45-2"]
+        assert win._manifest.get(_THREE[1]).server_missing is True
+        assert win.file_list.item(1).data(ui_builder.SERVER_MISSING_ROLE)
+        assert Manifest.load(win._ws.manifest_path).get(_THREE[1]).server_missing
+    finally:
+        win.close()
+
+
+def test_opening_a_job_online_refreshes_the_numbers(tmp_path, monkeypatch):
+    from labeling_tool.ui.main_window import ViewerMainWindow
+    started = []
+    monkeypatch.setattr(ViewerMainWindow, "_start_photo_refresh",
+                        lambda self: started.append(self._client))
+    monkeypatch.setattr(ViewerMainWindow, "_start_class_sync", lambda self: None)
+    client = object()
+    monkeypatch.setattr(ViewerMainWindow, "__init__", _init_with_client(client))
+    win = _three(tmp_path / "online", monkeypatch)
+    try:
+        assert started == [client]
+    finally:
+        win.close()
+
+
+def _init_with_client(client):
+    from labeling_tool.ui.main_window import ViewerMainWindow
+    real = ViewerMainWindow.__init__
+
+    def init(self, ws, manifest, _client, focus=None):
+        real(self, ws, manifest, client, focus=focus)
+    return init

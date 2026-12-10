@@ -66,12 +66,19 @@ def deletes(entries) -> list[dict]:
 _REFRESH_KEYS = {"surface": "surface", "tilt_deg": "tiltDeg", "tilt_source": "tiltSource"}
 
 
-def apply_photo_refresh(manifest, photos: list[dict]) -> bool:
+def apply_photo_refresh(manifest, photos: list[dict], *,
+                        full_list: bool = False) -> bool:
     """Take the server's photo numbers and surface fields for the photos the
-    manifest has (matched by timestamp). Photos the server did not list stay
-    as they are (never removed here), and local edits are left alone. Surface
+    manifest has (matched by timestamp). Local edits are left alone. Surface
     fields the entry does not carry are kept. A listed photo is on the
     server, so its server_missing flag is cleared.
+
+    Photos the server did not list are never removed here. With full_list
+    (photos is the job's WHOLE list, every page) they are flagged
+    server_missing: the server renumbers the photos after a deletion, so a
+    deleted photo that kept its old number would show the same
+    "<job>-<number>" as the photo that took that number. A partial list (a
+    range) or an empty one flags nothing.
     True if anything changed."""
     by_ts = {}
     for p in photos or []:
@@ -81,9 +88,13 @@ def apply_photo_refresh(manifest, photos: list[dict]) -> bool:
         if isinstance(ts, int) and not isinstance(ts, bool):
             by_ts[ts] = p
     changed = False
+    flag_missing = full_list and bool(by_ts)
     for entry in manifest.photos.values():
         p = by_ts.get(int(entry.timestamp))
         if p is None:
+            if flag_missing and not getattr(entry, "server_missing", False):
+                entry.server_missing = True
+                changed = True
             continue
         # A surface field is taken only when the server sent its key (null
         # included): the live server does not send them yet, and a missing

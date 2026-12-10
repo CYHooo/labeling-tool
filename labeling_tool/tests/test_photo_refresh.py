@@ -179,3 +179,39 @@ def test_missing_photos_send_no_edits():
     entries = list(m.photos.values())
     assert E.surface_updates(entries) == [{"timestamp": 1, "surface": "wall"}]
     assert E.deletes(entries) == []
+
+
+# ------------------------------------------- full list: photos gone from the server
+def test_a_full_list_flags_the_photos_it_does_not_list_as_missing():
+    # job 72 on a real PC: photo 5 deleted on the server, photo 6 renumbered
+    # to 5 -- the deleted one must not keep "72-5" beside the new 5.
+    m = _manifest(4, 5, 6)
+    changed = E.apply_photo_refresh(
+        m, [{"timestamp": 4, "reportPhotoNum": 4},
+            {"timestamp": 6, "reportPhotoNum": 5}], full_list=True)
+    assert changed is True
+    assert m.get("stitched_5.jpg").server_missing is True
+    assert m.get("stitched_6.jpg").report_photo_num == 5
+    assert m.get("stitched_4.jpg").server_missing is False
+    assert len(m.photos) == 3                   # local files are never dropped here
+
+
+def test_a_partial_list_never_flags_photos_missing():
+    m = _manifest(1, 2)
+    E.apply_photo_refresh(m, [{"timestamp": 1, "reportPhotoNum": 1}])
+    assert m.get("stitched_2.jpg").server_missing is False
+
+
+def test_an_empty_full_list_flags_nothing():
+    # a job the server lists with no photos is more likely a server hiccup
+    # than every photo deleted: keep the job as it is
+    m = _manifest(1, 2)
+    assert E.apply_photo_refresh(m, [], full_list=True) is False
+    assert not any(e.server_missing for e in m.photos.values())
+
+
+def test_an_already_missing_photo_reports_no_change():
+    m = _manifest(1, 2)
+    m.get("stitched_2.jpg").server_missing = True
+    assert E.apply_photo_refresh(m, [{"timestamp": 1, "reportPhotoNum": 1}],
+                                 full_list=True) is False
