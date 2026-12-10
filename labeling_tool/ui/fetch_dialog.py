@@ -14,6 +14,7 @@ from labeling_tool.core.i18n import tr
 from labeling_tool.ui import icons
 from labeling_tool.api.client import ViewerApiClient
 from labeling_tool.api.errors import ViewerApiError
+from labeling_tool.api.error_text import user_message
 from labeling_tool.api.edit_fields import photo_fields
 from labeling_tool.api.downloader import download_photos
 from labeling_tool.api.photos import fetch_all_photos
@@ -150,7 +151,7 @@ class FetchDialog(QDialog):
         except Exception as e:  # endpoint pending / network error -> manual
             QMessageBox.warning(
                 self, tr("fetch_sessions_failed_title"),
-                tr("fetch_sessions_failed_msg", error=e))
+                tr("fetch_sessions_failed_msg", error=user_message(e, tr)))
             self._manual_job_entry()
             return
         if not sessions:
@@ -285,7 +286,7 @@ class FetchDialog(QDialog):
             # OSError covers every requests error (unresolvable or retired
             # domain, refused, timeout): escaping this slot would abort the app.
             vlog().warning("session %s fetch failed: %s", sid, e)
-            QMessageBox.critical(self, tr("fetch_failed_title"), str(e))
+            QMessageBox.critical(self, tr("fetch_failed_title"), user_message(e, tr))
             return
         photos = filter_photos_by_range(all_photos, from_num, to_num)
         vlog().info("fetch: %d photos in session, %d selected (fromNum=%s toNum=%s)",

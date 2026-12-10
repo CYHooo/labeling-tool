@@ -394,31 +394,43 @@ class LoginDialog(QDialog):
             self.ed_password.setFocus()
 
     def _on_sign_in(self):
+        base, key = self.ed_base.text().strip(), self.ed_key.text().strip()
+        # The server sign-in is one short request: show that it is running.
+        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            user = self._auth.login(self.ed_user.text(), self.ed_password.text())
-        except auth.AuthError:
+            user = self._auth.login(self.ed_user.text(), self.ed_password.text(),
+                                    base=base, key=key)
+        except auth.AuthError as e:
             # Not the typed ID: a password pasted into the wrong field would
             # otherwise land in the log.
-            vlog().info("sign-in refused")
-            self._show_sign_in_message("signin_error")
+            QApplication.restoreOverrideCursor()
+            vlog().info("sign-in refused (%s)", type(e).__name__)
+            self._show_sign_in_message(getattr(e, "message_key", "signin_error"))
             self.ed_password.selectAll()
             self.ed_password.setFocus()
             return
+        except Exception:                    # never let a slot abort PyQt5
+            QApplication.restoreOverrideCursor()
+            vlog().exception("sign-in failed")
+            self._show_sign_in_message("err_unknown")
+            return
+        QApplication.restoreOverrideCursor()
         self.user = user
         # Remembering the ID and server is a convenience: a read-only or full
         # disk must not crash the first screen (an exception escaping a Qt
         # slot aborts PyQt5).
-        base, key = self.ed_base.text().strip(), self.ed_key.text().strip()
         self._save_settings(save_user_id, user.user_id)
         if base and key:
             self._save_settings(save_config, base, key)
-        vlog().info("signed in as %s", user.user_id)
+        vlog().info("signed in as %s (%s, delete=%s)", user.user_id,
+                    "server" if user.token else "local", user.can_delete_photos)
         self._show_sign_in_message(None)
         self.pages.setCurrentIndex(PAGE_WORK)
         self.retranslate()
 
     def _on_log_out(self, keep_password: bool = False):
         vlog().info("signed out (%s)", self.user.user_id if self.user else "-")
+        auth.logout(self.user, self.ed_key.text().strip())
         self.user = None
         if not keep_password:
             self.ed_password.clear()

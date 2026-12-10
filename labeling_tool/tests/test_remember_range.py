@@ -285,7 +285,7 @@ def test_a_local_job_opens_the_window_with_the_login_focus(monkeypatch):
             return 1
 
     class _Window:
-        def __init__(self, workspace, manifest, client, focus=None):
+        def __init__(self, workspace, manifest, client, focus=None, user=None):
             made.append(focus)
 
         def show(self):

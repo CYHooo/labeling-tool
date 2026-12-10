@@ -106,7 +106,8 @@ class ViewerApiClient:
     def register_annotations(self, *, edit_batch_id: str, session_id: int,
                              items: list[dict],
                              surface_updates: list[dict] | None = None,
-                             deletes: list[dict] | None = None) -> dict:
+                             deletes: list[dict] | None = None,
+                             bearer_token: str | None = None) -> dict:
         url = f"{self.base_url}/api/viewer/register-annotations/"
         payload = {
             "editBatchId": edit_batch_id,
@@ -119,16 +120,20 @@ class ViewerApiClient:
             payload[SURFACE_UPDATES_KEY] = surface_updates
         if deletes:
             payload[DELETES_KEY] = deletes
+        # The account token goes only on requests that need it (deletes,
+        # v1.0.17); every other upload stays exactly as before.
+        extra = ({"headers": {"Authorization": f"Bearer {bearer_token}"}}
+                 if bearer_token else {})
         t = time.perf_counter()
         try:
-            resp = self._s.post(url, json=payload, timeout=REGISTER_TIMEOUT)
+            resp = self._s.post(url, json=payload, timeout=REGISTER_TIMEOUT, **extra)
         except requests.exceptions.ReadTimeout:
             # register is idempotent (same editBatchId -> 200, no reprocessing),
             # so a slow/lost first response is safe to retry once instead of
             # reporting a false failure for a batch the server may have committed.
             vlog().warning("register read timeout; retrying once "
                            "(idempotent editBatchId=%s)", edit_batch_id)
-            resp = self._s.post(url, json=payload, timeout=REGISTER_TIMEOUT)
+            resp = self._s.post(url, json=payload, timeout=REGISTER_TIMEOUT, **extra)
         self._raise_for_error(resp)
         data = resp.json()
         # Log updatedPhotoCount (what the server actually persisted), not just
@@ -139,6 +144,35 @@ class ViewerApiClient:
                     data.get("updatedPhotoCount"),
                     (time.perf_counter() - t) * 1000)
         return data
+
+    def delete_photos(self, *, session_id: int, timestamps: list[int],
+                      edit_batch_id: str, bearer_token: str) -> dict:
+        """Delete photos on the server for good (V4 `deletes`, v1.0.17: the
+        DB rows and the S3 files). Needs a token of an account allowed to
+        delete; 401 / 403 come back as ViewerApiError."""
+        return self.register_annotations(
+            edit_batch_id=edit_batch_id, session_id=session_id, items=[],
+            deletes=[{"timestamp": int(t)} for t in timestamps],
+            bearer_token=bearer_token)
+
+    # ---- viewer accounts (v1.0.17 proposal) -----------------------
+    def viewer_login(self, username: str, password: str, device: str = "") -> dict:
+        """V-L1: an account sign-in -> {token, expiresAt, user{...}}. A
+        server without accounts answers 404 (ViewerApiError)."""
+        url = f"{self.base_url}/api/viewer/login/"
+        body = {"username": username, "password": password}
+        if device:
+            body["device"] = device[:100]
+        resp = self._s.post(url, json=body, timeout=self.timeout)
+        self._raise_for_error(resp)
+        return resp.json()
+
+    def viewer_logout(self, token: str) -> None:
+        """V-L2: drop the token on the server (best effort for the caller)."""
+        url = f"{self.base_url}/api/viewer/logout/"
+        resp = self._s.post(url, headers={"Authorization": f"Bearer {token}"},
+                            timeout=self.timeout)
+        self._raise_for_error(resp)
 
     # ---- session list (endpoint PENDING: assumed contract) --------
     def list_sessions(self) -> list[dict]:

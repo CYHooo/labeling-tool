@@ -32,7 +32,7 @@ from labeling_tool.logging_setup import vlog
 class UploadWorker(QThread):
     progress = pyqtSignal(int, int, str)   # (done, total, phase: 'prepare'|'upload')
     done = pyqtSignal(dict)                # upload result (+ 'timestamps')
-    error = pyqtSignal(str)
+    error = pyqtSignal(object)             # the exception (shown as plain text)
 
     def __init__(self, client, *, session_id: int, specs: list,
                  labeling_dir: str, edit_batch_id: str,
@@ -162,7 +162,7 @@ class UploadWorker(QThread):
             self.done.emit(result)
         except Exception as e:  # noqa: BLE001 - surface to UI, never crash thread
             vlog().exception("upload worker error: %s", e)
-            self.error.emit(str(e))
+            self.error.emit(e)
 
     def _verify_upload(self, items, result):
         """Read back the server state, write a CSV report, and let the read-back
