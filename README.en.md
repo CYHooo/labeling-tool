@@ -76,6 +76,8 @@ The top of the right panel shows the job ID, inspection name and photo count; "?
 | **SAM segment** | Left-click to include and right-click to exclude; the region is found automatically. "Confirm" records it as the chosen (area) category; Enter also confirms. Ctrl+Z undoes the last point and Esc clears all unconfirmed points. Pressing S or moving to another photo confirms an unconfirmed selection automatically. |
 | **Highlight / 15cm zone** | Preview the highlight around cracks and the 15 cm boundary around repair areas. |
 | **Surface** | "Display · Scale" shows the photo's surface (Floor / Wall / Ceiling) and the shooting angle; if the surface is wrong, fix it with the buttons. The server decides the surface; with no value it shows "Unknown". The image list shows it in the "Side" column, with corrected values in amber. An upload sends only the surface, not the images again. |
+| **Delete photo** | Signed in with a server account allowed to delete photos, each row of the image list ends in a trash button. After you confirm, the original photo and its labels are deleted on the server at once, for good. Only a delete the server confirms removes the photo from this PC; the photo numbers are then fetched again. Photos cannot be deleted while an upload runs. |
+| **Photo numbers** | Opening a job takes the server's current photo numbers. A photo deleted on the server shows "Not on server" and no number (`<job id>-—`). |
 
 Your work is saved automatically when you move to another image; "Save" (S) saves it on demand.
 

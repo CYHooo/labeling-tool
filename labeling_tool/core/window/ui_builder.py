@@ -59,12 +59,11 @@ MARK_ROLE = Qt.UserRole + 2
 _MARKS = {"uploaded": ("✓", QColor(92, 200, 122)),
           "pending": ("●", QColor(240, 181, 74))}
 # Item data roles for the Viewer window's surface column and the delegate's
-# generic delete button (drawn only when surface_width / delete_width are
-# set): the surface text shown in the "면" column (e.g. "벽"), whether that
-# value was changed here (amber), and whether the photo is marked for
-# deletion (struck-through red file name + "삭제 예정", red trash icon).
-# The Viewer keeps delete_width at 0 and never sets DELETE_PENDING_ROLE:
-# deleting photos was taken out of the tool (2026-10-15).
+# delete button (drawn only when surface_width / delete_width are set): the
+# surface text shown in the "면" column (e.g. "벽"), whether that value was
+# changed here (amber), and whether the photo is being deleted on the server
+# right now (struck-through red file name + "삭제 중…", red trash icon).
+# The Viewer turns delete_width on only for an account allowed to delete.
 SURFACE_ROLE = Qt.UserRole + 3
 SURFACE_EDITED_ROLE = Qt.UserRole + 4
 DELETE_PENDING_ROLE = Qt.UserRole + 5
@@ -91,7 +90,7 @@ def elide_file_name(metrics: QFontMetrics, name: str, width: int) -> str:
 def layout_pending_row(name_metrics: QFontMetrics, label_metrics: QFontMetrics,
                        name: str, label: str, width: int) -> tuple[str, int]:
     """(name to draw, x of the label text) for a row with a label after its
-    name: delete_pending_label (marked for deletion) or server_missing_label. The label always wins: when the name has no room for more
+    name: photo_deleting_label (being deleted) or server_missing_label. The label always wins: when the name has no room for more
     than "…" it is left out, so the label never slides under the trash
     button."""
     room = width - label_metrics.horizontalAdvance(label) - _PART_GAP
@@ -120,7 +119,8 @@ class TwoPartItemDelegate(QStyledItemDelegate):
     Optional columns, each off while its width is 0 (the default):
       mark_width     MARK_ROLE (✓ / ●) before the id
       surface_width  SURFACE_ROLE after the id (amber when SURFACE_EDITED_ROLE)
-      delete_width   a trash button at the row's right end; a left press on
+      delete_width   a trash button at the row's right end (none on a
+                     SERVER_MISSING_ROLE row); a left press on
                      it emits delete_clicked(row) and is swallowed, so the
                      current row does not change. Every press counts, the
                      second press of a double-click too (it arrives as
@@ -128,8 +128,8 @@ class TwoPartItemDelegate(QStyledItemDelegate):
                      Until that button is released, mouse moves and the
                      release are swallowed as well: otherwise a shaky click
                      starts a drag-selection that switches the photo.
-                     DELETE_PENDING_ROLE rows are drawn red with the file
-                     name struck through; SERVER_MISSING_ROLE rows show a
+                     DELETE_PENDING_ROLE rows (being deleted) are drawn red
+                     with the file name struck through; SERVER_MISSING_ROLE rows show a
                      grey server_missing_label in that label's place
                      (and are never drawn as pending)."""
 
@@ -173,6 +173,7 @@ class TwoPartItemDelegate(QStyledItemDelegate):
 
     def editorEvent(self, event, model, option, index):
         if (self.delete_width > 0 and index.isValid()
+                and not index.data(SERVER_MISSING_ROLE)
                 and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick)
                 and event.button() == Qt.LeftButton
                 and self._delete_rect(option.rect).contains(event.pos())):
@@ -204,9 +205,10 @@ class TwoPartItemDelegate(QStyledItemDelegate):
 
     def helpEvent(self, event, view, option, index):
         if (self.delete_width > 0 and index.isValid()
+                and not index.data(SERVER_MISSING_ROLE)
                 and event.type() == QEvent.ToolTip
                 and self._delete_rect(option.rect).contains(event.pos())):
-            QToolTip.showText(event.globalPos(), i18n.tr("delete_toggle_tip"), view)
+            QToolTip.showText(event.globalPos(), i18n.tr("photo_delete_tip"), view)
             return True
         return super().helpEvent(event, view, option, index)
 
@@ -293,7 +295,7 @@ class TwoPartItemDelegate(QStyledItemDelegate):
         else:                                   # pixel-sized font
             small.setPixelSize(max(option.font.pixelSize() - 2, 8))
         if pending or missing:
-            label = i18n.tr("delete_pending_label" if pending else "server_missing_label")
+            label = i18n.tr("photo_deleting_label" if pending else "server_missing_label")
             name_font = QFont(small)
             name_font.setStrikeOut(pending)
             painter.setFont(name_font)
@@ -317,7 +319,7 @@ class TwoPartItemDelegate(QStyledItemDelegate):
             elided = elide_file_name(painter.fontMetrics(), secondary, rest.width())
             painter.drawText(rest, Qt.AlignLeft | Qt.AlignVCenter, elided)
 
-        if self.delete_width:
+        if self.delete_width and not missing:      # nothing left to delete
             box = self._delete_rect(option.rect)
             side = min(16, box.width(), box.height())
             pixmap = icons.icon("trash-2").pixmap(side, side)

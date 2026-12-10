@@ -7,6 +7,7 @@ single "Upload to EC2" action that uploads edited photos.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 
 from PyQt5 import sip
 from PyQt5.QtCore import Qt, QTimer
@@ -17,7 +18,8 @@ from PyQt5.QtWidgets import (
 from labeling_tool.ui import icons
 from labeling_tool.core.i18n import TRANSLATIONS
 from labeling_tool.core.window.ui_builder import (
-    MARK_ROLE, SERVER_MISSING_ROLE, SURFACE_EDITED_ROLE, SURFACE_ROLE,
+    DELETE_PENDING_ROLE, MARK_ROLE, SERVER_MISSING_ROLE, SURFACE_EDITED_ROLE,
+    SURFACE_ROLE,
 )
 from labeling_tool.core.window.main_window import MainWindow as CoreMainWindow
 from labeling_tool.core.bbox import load_scale_info
@@ -32,7 +34,9 @@ from labeling_tool.session.photo_edits import (
 )
 from labeling_tool.api.client import ViewerApiClient
 from labeling_tool.api.edit_fields import normalize_surface
-from labeling_tool.api.error_text import user_message
+from labeling_tool.api.error_text import (
+    ACTION_DELETE, is_permission_refusal, user_message,
+)
 from labeling_tool.ui.upload_worker import UploadWorker
 from labeling_tool.logging_setup import vlog
 
@@ -52,6 +56,11 @@ class ViewerMainWindow(CoreMainWindow):
         # The signed-in user (labeling_tool.auth.User): a server account's
         # token and delete permission decide whether photos can be deleted.
         self._user = user
+        # the photo delete running now (one at a time), and its target
+        self._delete_worker = None
+        self._delete_target = None
+        # photos deleted on the server in this window (late writes are dropped)
+        self._deleted_files: set[str] = set()
         # After a range fetch: list just those photos until "show all".
         self._focus = focus
         self._show_all = focus is None
@@ -95,6 +104,7 @@ class ViewerMainWindow(CoreMainWindow):
         # upload marks (✓ / ●) in their own column before the id
         self.file_list.itemDelegate().mark_width = 20
         self._enable_surface()
+        self._enable_photo_delete()
         self._fit_list_columns()
         self._refresh_list_colors()
         # The server renumbers photos when one is deleted (often by hand on
@@ -104,8 +114,8 @@ class ViewerMainWindow(CoreMainWindow):
     # ------------------------------------------------------------ surface
     def _enable_surface(self) -> None:
         """Turn on what only this window has: the list's surface column and
-        the surface row in the display group. Deleting photos was taken out
-        (2026-10-15): the delegate's trash column stays off (delete_width 0)."""
+        the surface row in the display group. The trash column is
+        _enable_photo_delete's (an account allowed to delete only)."""
         self._surface_row.surfaceChosen.connect(self._on_surface_chosen)
         self._surface_row.setVisible(True)
         self._surface_ui_on = True
@@ -146,6 +156,12 @@ class ViewerMainWindow(CoreMainWindow):
                  if self._manifest is not None else None)
         if entry is None:
             return
+        # the number: "<job>-—" once the photo is gone from the server
+        number = self._list_item_parts(filename)[0]
+        if item.text() != number:
+            item.setText(number)
+        target = self._delete_target[0] if self._delete_target else None
+        item.setData(DELETE_PENDING_ROLE, filename == target)
         item.setData(SURFACE_ROLE, self._surface_text(entry))
         item.setData(SURFACE_EDITED_ROLE, entry.surface_edit is not None)
         # a photo gone from the server sends nothing: "서버에 없음"
@@ -493,6 +509,245 @@ class ViewerMainWindow(CoreMainWindow):
                 out.append(fn)
         return out
 
+    # ------------------------------------------------------------ deleting photos
+    _DELETE_COLUMN_WIDTH = 24
+
+    def _can_delete_photos(self) -> bool:
+        """A server account allowed to delete, signed in on THIS job's
+        server (its token means nothing to another one), and online."""
+        user = self._user
+        if (self._client is None or user is None or not getattr(user, "token", None)
+                or not getattr(user, "can_delete_photos", False)
+                or getattr(self, "_delete_revoked", False)):
+            return False
+        return (user.server or "").rstrip("/") == self._client.base_url.rstrip("/")
+
+    def _enable_photo_delete(self) -> None:
+        """The trash column at the end of each list row, only for an account
+        that may delete (turned off again when the server refuses it)."""
+        delegate = self.file_list.itemDelegate()
+        allowed = self._can_delete_photos()
+        delegate.delete_width = self._DELETE_COLUMN_WIDTH if allowed else 0
+        if allowed and not getattr(self, "_delete_connected", False):
+            delegate.delete_clicked.connect(self._on_delete_clicked)
+            self._delete_connected = True
+        self.file_list.viewport().update()
+
+    def _photo_label(self, filename: str) -> str:
+        number, name = self._list_item_parts(filename)
+        return f"{number} {name}".strip()
+
+    def _ask_delete_photo(self, label: str, edits_lost: bool) -> bool:
+        """Delete (destructive) or cancel -- cancel is the default and Esc."""
+        text = self.tr_("photo_delete_msg", photo=label)
+        if edits_lost:
+            text += "\n\n" + self.tr_("photo_delete_edits_lost")
+        box = QMessageBox(QMessageBox.Warning, self.tr_("photo_delete_title"),
+                          text, parent=self)
+        delete = box.addButton(self.tr_("photo_delete_btn"), QMessageBox.DestructiveRole)
+        cancel = box.addButton(self.tr_("photo_delete_btn_cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec_()
+        return box.clickedButton() is delete
+
+    def _on_delete_clicked(self, row: int) -> None:
+        """The trash button of a row: ask, then delete that photo on the
+        server at once. One delete at a time, never during an upload."""
+        if not self._can_delete_photos() or not 0 <= row < len(self.image_files):
+            return
+        filename = self.image_files[row]
+        entry = self._manifest.photos.get(filename)
+        if entry is None or entry.server_missing:
+            return
+        if (getattr(self, "_upload_worker", None) is not None
+                or getattr(self, "_delete_worker", None) is not None):
+            self.status.showMessage(self.tr_("photo_delete_busy"))
+            return
+        is_current = row == self.current_idx
+        # unsaved edits on screen, or saved edits not uploaded yet (●)
+        edits_lost = (self._list_item_mark(filename) == "pending" or (
+            is_current and (bool(self._edited.get(filename))
+                            or bool(self._bbox_edited.get(filename))
+                            or self._has_unconfirmed_edits())))
+        label = self._photo_label(filename)
+        timestamp = int(entry.timestamp)
+        if not self._ask_delete_photo(label, edits_lost):
+            return
+        # The question ran its own event loop: a refresh, an upload or a
+        # list rebuild may have happened meanwhile. Check everything again,
+        # by filename -- never trust the row index from before.
+        entry = self._manifest.photos.get(filename)
+        if (entry is None or entry.server_missing or int(entry.timestamp) != timestamp
+                or filename not in self.image_files or not self._can_delete_photos()
+                or getattr(self, "_upload_worker", None) is not None
+                or getattr(self, "_delete_worker", None) is not None):
+            vlog().info("DELETE: %s no longer deletable after the question", filename)
+            return
+        from labeling_tool.ui.photo_delete_worker import PhotoDeleteWorker
+        worker = PhotoDeleteWorker(self._client, session_id=self._ws.session_id,
+                                   timestamp=timestamp, token=self._user.token,
+                                   parent=self)
+        self._delete_worker = worker
+        self._delete_target = (filename, label)
+        self._refresh_list_row(self.image_files.index(filename))   # "삭제 중…"
+        self.btn_upload.setEnabled(False)
+        self.status.showMessage(self.tr_("photo_deleting_status", photo=label))
+        worker.done.connect(self._on_delete_done)
+        worker.error.connect(self._on_delete_error)
+        worker.start()
+
+    def _end_delete(self) -> tuple[str, str]:
+        """Forget the running delete; returns (filename, label)."""
+        worker = getattr(self, "_delete_worker", None)
+        if isinstance(worker, _delete_worker_class()):
+            worker.wait(5000)               # run() has emitted: returns at once
+            worker.deleteLater()
+        self._delete_worker = None
+        filename, label = self._delete_target or ("", "")
+        self._delete_target = None
+        self._close_busy_notice()
+        if filename in self.image_files:
+            self._refresh_list_row(self.image_files.index(filename))
+        self.btn_upload.setEnabled(bool(self.image_files)
+                                   and getattr(self, "_upload_worker", None) is None)
+        return filename, label
+
+    def _on_delete_done(self, timestamp: int, confirmed: bool) -> None:
+        filename, label = self._end_delete()
+        if not confirmed:
+            QMessageBox.warning(self, self.tr_("photo_delete_failed_title"),
+                                self.tr_("photo_delete_not_confirmed"))
+            self._start_photo_refresh()      # it may be gone all the same
+            return
+        entry = self._manifest.photos.get(filename)
+        if entry is not None and int(entry.timestamp) == int(timestamp):
+            self._deleted_files.add(filename)
+            removed = self._ws.remove_photo_files(filename, entry.timestamp)
+            vlog().info("DELETE: %s gone on the server; removed %d local files",
+                        filename, len(removed))
+            self._edited.pop(filename, None)
+            self._bbox_edited.pop(filename, None)
+            if (self._ws.origin_dir / filename).exists():
+                # the photo file could not be removed (locked?): keep it
+                # listed as gone from the server rather than nameless
+                entry.server_missing = True
+                self._save_manifest()
+                self._refresh_list_colors()
+            else:
+                self._manifest.remove(filename)
+                self._save_manifest()
+                self._drop_photos_from_view([filename])
+        self.status.showMessage(self.tr_("photo_deleted_status", photo=label))
+        self._start_photo_refresh()          # the server renumbered the rest
+
+    def _on_derived_ready(self, token: str, hi, r15):
+        """A highlight / 15 cm mask finished for a photo deleted meanwhile
+        (saved just before the delete): its files are leftovers."""
+        if token in self._deleted_files:
+            for folder in (self.highlight_dir, self.repair15_dir):
+                if folder is None:
+                    continue
+                try:
+                    (folder / mask_store.mask_name(token)).unlink(missing_ok=True)
+                except OSError as exc:
+                    vlog().warning("could not remove %s leftover: %s", token, exc)
+            return
+        super()._on_derived_ready(token, hi, r15)
+
+    def _on_delete_error(self, _timestamp: int, err) -> None:
+        self._end_delete()
+        QMessageBox.warning(self, self.tr_("photo_delete_failed_title"),
+                            user_message(err, self.tr_, ACTION_DELETE))
+        if is_permission_refusal(err):
+            # the account lost the right (or never had it): no more buttons
+            self._delete_revoked = True
+            self._enable_photo_delete()
+            self._fit_list_columns()
+        elif getattr(err, "http_status", None) != 401:
+            # a timeout or a lost answer: the server may have deleted it
+            self._start_photo_refresh()
+
+    def _drop_photos_from_view(self, gone: list[str]) -> None:
+        """Take removed photos out of the list (and the range). The current
+        photo stays on screen untouched; if it was removed, the photo that
+        took its place is shown (else the one before, else nothing)."""
+        gone_set = set(gone)
+        old = list(self.image_files)
+        current = (old[self.current_idx]
+                   if 0 <= self.current_idx < len(old) else None)
+        if self._focus is not None:
+            self._focus = replace(self._focus, filenames=tuple(
+                fn for fn in self._focus.filenames if fn not in gone_set))
+            if not self._range_files():
+                # Nothing of the range is left: show every photo of the job.
+                self._focus = None
+                self._show_all = True
+                self._range_bar.setVisible(False)
+        files = self._build_image_list()
+        if current in gone_set or current is None:
+            target = self._neighbour_of(current, old, files)
+        else:
+            target = current
+        if files == [fn for fn in old if fn not in gone_set]:
+            self._remove_list_rows(gone_set)
+            if target is not None and target == current:
+                self.current_idx = self.image_files.index(current)
+                self.file_list.blockSignals(True)
+                self.file_list.setCurrentRow(self.current_idx)
+                self.file_list.blockSignals(False)
+            else:
+                self.current_idx = -1            # never save a removed photo
+                if target is not None:
+                    self._show_image(self.image_files.index(target))
+            self._refresh_list_colors()
+            self._fit_list_columns()
+            self._refresh_job_info()
+        else:
+            if current is not None and current not in gone_set:
+                self._save_all_artifacts(silent=True, only_if_edited=True)
+            self.current_idx = -1
+            self.file_list.blockSignals(True)
+            try:
+                self._reload_data()
+            finally:
+                self.file_list.blockSignals(False)
+            if target is not None and target in self.image_files:
+                self.current_idx = -1
+                self._show_image(self.image_files.index(target))
+        if not self.image_files:
+            self.current_idx = -1
+            self.canvas.clear()
+            self.btn_upload.setEnabled(False)    # nothing left to upload
+        self._refresh_surface_row()
+        self._refresh_range_bar()
+        self.file_list.viewport().update()
+
+    @staticmethod
+    def _neighbour_of(current, old: list[str], files: list[str]):
+        """The photo shown instead of a removed one: the next listed photo,
+        else the previous one, else the first left (or None)."""
+        listed = set(files)
+        if current in old:
+            pos = old.index(current)
+            for fn in old[pos + 1:]:
+                if fn in listed:
+                    return fn
+            for fn in reversed(old[:pos]):
+                if fn in listed:
+                    return fn
+        return files[0] if files else None
+
+    def _remove_list_rows(self, gone_set: set[str]) -> None:
+        self.file_list.blockSignals(True)
+        try:
+            for row in reversed(range(len(self.image_files))):
+                if self.image_files[row] in gone_set:
+                    self.file_list.takeItem(row)
+                    del self.image_files[row]
+        finally:
+            self.file_list.blockSignals(False)
+
     # ------------------------------------------------------------ closing
     def closeEvent(self, event):
         """Closing with photos still ● asks first: upload and close / close /
@@ -501,6 +756,11 @@ class ViewerMainWindow(CoreMainWindow):
         if getattr(self, "_upload_worker", None) is not None:
             event.ignore()
             self._tell_upload_running()
+            return
+        if getattr(self, "_delete_worker", None) is not None:
+            event.ignore()
+            self._tell_upload_running("close_delete_running_title",
+                                      "close_delete_running_msg")
             return
         # Save the photo on screen before asking: a repair-area change counts
         # only once saved (that re-opens an uploaded photo), and nothing
@@ -555,15 +815,15 @@ class ViewerMainWindow(CoreMainWindow):
             return "upload"
         return "close" if clicked is close else "cancel"
 
-    def _tell_upload_running(self) -> None:
+    def _tell_upload_running(self, title_key: str = "close_upload_running_title",
+                             msg_key: str = "close_upload_running_msg") -> None:
         """Not modal: a modal box would run a nested event loop inside the
         refused close, and an upload finishing in it could not close the
         window ("upload and close"). One box at a time; it goes when the
         upload ends."""
         self._close_busy_notice()
-        box = QMessageBox(QMessageBox.Information,
-                          self.tr_("close_upload_running_title"),
-                          self.tr_("close_upload_running_msg"), parent=self)
+        box = QMessageBox(QMessageBox.Information, self.tr_(title_key),
+                          self.tr_(msg_key), parent=self)
         box.setAttribute(Qt.WA_DeleteOnClose)
         self._busy_notice = box
         box.open()
@@ -575,6 +835,9 @@ class ViewerMainWindow(CoreMainWindow):
             box.close()
 
     def _on_upload(self):
+        if getattr(self, "_delete_worker", None) is not None:
+            self.status.showMessage(self.tr_("photo_delete_busy"))
+            return
         if self._client is None:
             QMessageBox.warning(self, self.tr_("vmw_offline_title"),
                                 self.tr_("vmw_offline_msg"))
@@ -861,6 +1124,11 @@ class ViewerMainWindow(CoreMainWindow):
         self._refresh_list_colors()
         self._refresh_surface_row()
         self.file_list.viewport().update()
+
+
+def _delete_worker_class():
+    from labeling_tool.ui.photo_delete_worker import PhotoDeleteWorker
+    return PhotoDeleteWorker
 
 
 def _joined(text: str, summary: str) -> str:

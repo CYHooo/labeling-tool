@@ -167,8 +167,8 @@ def test_the_surface_row_is_built_but_hidden_in_the_base_window(tmp_path, monkey
 
 
 def test_the_viewer_window_shows_the_surface_column_and_row_but_no_trash(tmp_path, monkeypatch):
-    # Deleting photos was taken out (2026-10-15): no trash column, nothing
-    # listens for a trash click.
+    # Without a server account allowed to delete (here: no user, offline) there
+    # is no trash column and nothing listens for a trash click.
     win = _make_window(tmp_path, monkeypatch)
     try:
         delegate = win.file_list.itemDelegate()
@@ -179,7 +179,6 @@ def test_the_viewer_window_shows_the_surface_column_and_row_but_no_trash(tmp_pat
         assert win._list_header.surface_label() == i18n.tr("list_col_surface")
         number, file = win._list_header.labels()
         assert (number, file) == (i18n.tr("list_col_number"), i18n.tr("list_col_file"))
-        assert not hasattr(win, "_on_delete_clicked")
     finally:
         win.close()
 
