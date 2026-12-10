@@ -1,0 +1,122 @@
+# Prepare the Linux build environment ahead of releases, so a tag never
+# builds it.
+#
+# release.yml builds the Linux app inside the pinned image
+# packaging/linux/builder.Dockerfile. It used to build that image on every
+# tag: ~150 packages from snapshot.ubuntu.com plus the ~3 GB torch/CUDA pip
+# download, because GitHub's caches written on one tag cannot be read by the
+# next tag. v0.2.23 failed four times on a snapshot.ubuntu.com outage.
+#
+# This workflow runs on main instead:
+#   * builds the image once per Dockerfile content and pushes it to GHCR as
+#     ghcr.io/<owner>/lt-linux-builder:<hash> (packaging/ci/builder-image-ref.sh);
+#     an image that already exists is not rebuilt. release.yml pulls it.
+#   * fills the builder's pip cache on main, where every tag can read it
+#     (same key as release.yml's "Restore the pip cache for the builder").
+# The weekly run keeps that cache alive: GitHub evicts caches unused for
+# 7 days.
+name: builder
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packaging/linux/builder.Dockerfile
+      - packaging/deb.py
+      - packaging/layers.py
+      - packaging/build-lock-linux.txt
+      - packaging/build-constraints.txt
+      - requirements.txt
+      - requirements-dev.txt
+      - packaging/ci/linux-build.sh
+      - packaging/ci/builder-image-ref.sh
+      - .github/workflows/builder.yml
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: builder
+  cancel-in-progress: false
+
+jobs:
+  builder:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # Same as release.yml: the torch + CUDA wheels need the room.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Image name
+        id: image
+        run: echo "ref=$(bash packaging/ci/builder-image-ref.sh)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Is the image already in the registry?
+        id: exists
+        run: |
+          if docker manifest inspect "${{ steps.image.outputs.ref }}" > /dev/null 2>&1; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "already built: ${{ steps.image.outputs.ref }}"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.exists.outputs.hit != 'true'
+
+      - name: Build and push the builder image
+        if: steps.exists.outputs.hit != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packaging/linux/builder.Dockerfile
+          tags: ${{ steps.image.outputs.ref }}
+          push: true
+          cache-from: type=gha,scope=linux-builder
+          cache-to: type=gha,mode=max,scope=linux-builder
+
+      - name: Pull the builder image
+        run: |
+          docker pull "${{ steps.image.outputs.ref }}"
+          docker tag "${{ steps.image.outputs.ref }}" lt-linux-builder
+
+      # The key must stay identical to release.yml's (a test checks it).
+      - name: Restore the pip cache for the builder
+        id: pipcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/lt-builder-pip
+          key: builder-pip-${{ hashFiles('packaging/build-lock-linux.txt', 'packaging/build-constraints.txt', 'requirements.txt', 'requirements-dev.txt', 'packaging/linux/builder.Dockerfile') }}
+          restore-keys: builder-pip-
+
+      - name: Fill the pip cache (dependency install only)
+        if: steps.pipcache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.cache/lt-builder-pip
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e USER=builder -e LOGNAME=builder \
+            -e LT_VERSION=0.0.0-builder -e LT_COMMIT="${GITHUB_SHA:0:7}" -e LT_INSTALL_ONLY=1 \
+            -e PIP_CACHE_DIR=/pipcache \
+            -v "${PWD}:/w" -v "${HOME}/.cache/lt-builder-pip:/pipcache" -w /w \
+            lt-linux-builder bash packaging/ci/linux-build.sh
