@@ -298,3 +298,143 @@ def test_a_local_job_opens_the_window_with_the_login_focus(monkeypatch):
     monkeypatch.setattr(update_ui, "prompt_pending_update", lambda: None)
     app_module.main([])
     assert made == [focus]
+
+
+# ---- the range is kept as photos, not numbers ----------------------------------
+# The server renumbers a job's photos after a deletion, so "278~639" names other
+# photos a week later (job 95: 347 photos deleted on the server, the rest shifted
+# by up to a few hundred). The range keeps the photos it was fetched with.
+
+def test_the_range_photos_survive_a_renumbering():
+    from labeling_tool.session.focus import set_focus_range
+    mf = _manifest([1, 2, 3, 4, 5])
+    set_focus_range(mf, 3, 4)
+    # photos 1 and 2 were deleted on the server: 3..5 became 1..3
+    for n, new in ((3, 1), (4, 2), (5, 3)):
+        mf.get(naming.stitched_filename(1000 + n)).report_photo_num = new
+    f = focus_from_manifest(mf)
+    assert list(f.filenames) == _names([3, 4])
+    assert (f.from_num, f.to_num) == (3, 4)        # the label: the range as fetched
+
+
+def test_the_range_photos_are_saved_and_loaded(tmp_path):
+    from labeling_tool.session.focus import set_focus_range
+    path = tmp_path / "manifest.json"
+    mf = _manifest([1, 2, 3])
+    set_focus_range(mf, 2, 0)
+    mf.save(path)
+    back = Manifest.load(path)
+    assert back.focus_timestamps == [1002, 1003]
+    assert list(focus_from_manifest(back).filenames) == _names([2, 3])
+
+
+def test_a_range_saved_without_photos_still_works_by_number(tmp_path):
+    path = tmp_path / "manifest.json"
+    _manifest([1, 2, 3], focus=(2, 3)).save(path)      # 0.2.22: numbers only
+    data = json.loads(path.read_text())
+    data["focusRange"].pop("timestamps", None)
+    path.write_text(json.dumps(data))
+    back = Manifest.load(path)
+    assert back.focus_timestamps is None
+    assert list(focus_from_manifest(back).filenames) == _names([2, 3])
+
+
+def test_a_range_whose_photos_are_all_gone_gives_no_focus():
+    from labeling_tool.session.focus import set_focus_range
+    mf = _manifest([1, 2, 3])
+    set_focus_range(mf, 2, 3)
+    mf.remove(naming.stitched_filename(1002))
+    mf.remove(naming.stitched_filename(1003))
+    assert focus_from_manifest(mf) is None
+
+
+def test_the_log_range_is_kept_as_photos(tmp_path):
+    from labeling_tool.session.focus import restore_range_from_log
+    (tmp_path / "vapi.log").write_text(_LOG, encoding="utf-8")
+    mf = _manifest(range(270, 650), legacy=True)
+    assert restore_range_from_log(mf, tmp_path) is True
+    assert len(mf.focus_timestamps) == 639 - 278 + 1
+
+
+def test_a_range_fetch_keeps_the_fetched_photos(monkeypatch, tmp_path):
+    d = _fetch_dialog(monkeypatch, tmp_path)
+    try:
+        d.rb_range.setChecked(True)
+        d.sp_from.setValue(5)
+        d.sp_to.setValue(7)
+        d._on_fetch()
+        assert sorted(_saved(tmp_path).focus_timestamps) == [1005, 1006, 1007]
+    finally:
+        d.close()
+
+
+def test_a_range_refetch_renumbers_the_kept_photos_outside_it(monkeypatch, tmp_path):
+    # on this PC: photos 1..10. On the server photo 2 was deleted, so 3..10
+    # are now 2..9. Refetching 5~6 must not leave 7..10 on their old numbers.
+    _manifest(range(1, 11)).save(tmp_path / "data" / "session_95" / "manifest.json")
+    d = _fetch_dialog(monkeypatch, tmp_path, nums=())
+    server = [{"timestamp": 1000 + n, "photoId": n,
+               "reportPhotoNum": n if n < 2 else n - 1, "pxPerCm": 1.0}
+              for n in range(1, 11) if n != 2]
+    from labeling_tool.api.photos import PhotoList
+    from labeling_tool.ui import fetch_dialog as fd
+    whole = PhotoList(server)
+    whole.complete = True
+    monkeypatch.setattr(fd.FetchDialog, "_fetch_all_photos",
+                        staticmethod(lambda c, sid: whole))
+    monkeypatch.setattr(d, "_ask_existing", lambda sid: "refetch")
+    try:
+        d.rb_range.setChecked(True)
+        d.sp_from.setValue(5)
+        d.sp_to.setValue(6)
+        d._on_fetch()
+        saved = _saved(tmp_path)
+        nums = {e.timestamp - 1000: e.report_photo_num for e in saved.photos.values()}
+        assert nums[10] == 9 and nums[3] == 2
+        assert saved.get(naming.stitched_filename(1002)).server_missing is True
+    finally:
+        d.close()
+
+
+def test_a_numbers_only_range_is_pinned_to_its_photos_before_a_refresh():
+    from labeling_tool.session.focus import pin_focus_photos
+    mf = _manifest([1, 2, 3, 4], focus=(2, 3))
+    assert mf.focus_timestamps is None
+    assert pin_focus_photos(mf) is True
+    assert mf.focus_timestamps == [1002, 1003]
+    assert pin_focus_photos(mf) is False               # once
+    assert pin_focus_photos(_manifest([1, 2])) is False  # whole job
+
+
+def test_opening_a_local_job_pins_a_numbers_only_range(monkeypatch, tmp_path):
+    from labeling_tool.ui import login_dialog as ld
+    monkeypatch.setattr(ld, "load_config", lambda: {"apiKey": "k"})
+    monkeypatch.setattr(ld, "save_config", lambda base, key: None)
+    monkeypatch.setattr(ld, "DEFAULT_DATA_ROOT", tmp_path)
+    monkeypatch.setattr(ld, "attach_session_log", lambda *a: None)
+    path = tmp_path / "session_95" / "manifest.json"
+    _manifest(range(1, 11), focus=(4, 6)).save(path)       # as 0.2.22 wrote it
+    assert "timestamps" not in json.loads(path.read_text())["focusRange"]
+    dlg = ld.LoginDialog()
+    try:
+        dlg.tbl_jobs.selectRow(0)
+        dlg.btn_open_job.click()
+        assert Manifest.load(path).focus_timestamps == [1004, 1005, 1006]
+    finally:
+        dlg.close()
+
+
+def test_a_range_never_pins_a_photo_gone_from_the_server():
+    from labeling_tool.session.focus import set_focus_range
+    mf = _manifest([1, 2, 3])
+    mf.get(naming.stitched_filename(1002)).server_missing = True   # stale "2"
+    set_focus_range(mf, 2, 3)
+    assert mf.focus_timestamps == [1003]
+
+
+def test_a_range_matching_nothing_stays_kept_by_number():
+    from labeling_tool.session.focus import pin_focus_photos, set_focus_range
+    mf = _manifest([1, 2])
+    set_focus_range(mf, 50, 60)
+    assert mf.focus_timestamps is None
+    assert pin_focus_photos(mf) is False

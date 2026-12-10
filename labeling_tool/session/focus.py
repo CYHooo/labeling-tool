@@ -15,6 +15,25 @@ class PhotoFocus:
     filenames: tuple[str, ...]
 
 
+def set_focus_range(manifest, from_num: int, to_num: int,
+                    timestamps=None) -> None:
+    """Remember a range on the manifest: its numbers (the label) and the
+    photos it holds now -- `timestamps` when the caller knows them (a fetch),
+    else the manifest's photos numbered from_num..to_num (a photo gone from
+    the server keeps a stale number and is left out). When no photo matches,
+    the range stays kept by number (focus_timestamps None), so it can still
+    match once the photos are there."""
+    manifest.focus_from, manifest.focus_to = from_num, to_num
+    if timestamps is None:
+        timestamps = [
+            e.timestamp for e in manifest.photos.values()
+            if not getattr(e, "server_missing", False)
+            and e.report_photo_num >= from_num
+            and (not to_num or e.report_photo_num <= to_num)]
+    stamps = sorted(int(t) for t in timestamps)
+    manifest.focus_timestamps = stamps or None
+
+
 def focus_for_range(manifest, from_num: int, to_num: int) -> PhotoFocus | None:
     """The manifest's photos numbered from_num..to_num (to 0 = to the last),
     in photo-number order; None when no photo falls in the range."""
@@ -63,13 +82,34 @@ def restore_range_from_log(manifest, session_dir) -> bool:
     last = _last_completed_fetch(text)
     if last is None or last == (0, 0):
         return False
-    manifest.focus_from, manifest.focus_to = last
+    set_focus_range(manifest, *last)
     manifest.focus_recorded = True
     return True
+
+
+def pin_focus_photos(manifest) -> bool:
+    """A range kept by number only (0.2.22) names its photos now, before
+    this version's refresh renumbers them. The local numbers are the best
+    record left (0.2.22 refreshed them only after an upload). True when the
+    manifest changed (the caller saves it)."""
+    if getattr(manifest, "focus_from", None) is None or \
+            getattr(manifest, "focus_timestamps", None) is not None:
+        return False
+    set_focus_range(manifest, manifest.focus_from, manifest.focus_to or 0)
+    return manifest.focus_timestamps is not None
 
 
 def focus_from_manifest(manifest) -> PhotoFocus | None:
     """The range the job was last fetched with, or None for a whole job."""
     if getattr(manifest, "focus_from", None) is None:
         return None
-    return focus_for_range(manifest, manifest.focus_from, manifest.focus_to or 0)
+    from_num, to_num = manifest.focus_from, manifest.focus_to or 0
+    stamps = getattr(manifest, "focus_timestamps", None)
+    if stamps is None:                  # kept by number only (0.2.22)
+        return focus_for_range(manifest, from_num, to_num)
+    wanted = {int(t) for t in stamps}
+    names = tuple(
+        e.filename for e in sorted(manifest.photos.values(),
+                                   key=lambda e: (e.report_photo_num, e.timestamp))
+        if int(e.timestamp) in wanted)
+    return PhotoFocus(from_num, to_num, names) if names else None

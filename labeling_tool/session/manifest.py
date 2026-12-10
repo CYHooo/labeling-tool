@@ -48,6 +48,11 @@ class Manifest:
     # (and for manifests written before the range was kept).
     focus_from: int | None = None
     focus_to: int | None = None
+    # The photos (timestamps) that range held when it was set. The server
+    # renumbers photos after a deletion, so the numbers above are only the
+    # label; these say which photos the range is. None = kept by number
+    # only (a manifest from 0.2.22).
+    focus_timestamps: list[int] | None = None
     # True when the range above is known: a manifest this version wrote
     # (save always writes focusRange, null for a whole job) or one built by a
     # fetch. False only for manifests from before ranges were kept -- the
@@ -102,6 +107,14 @@ class Manifest:
                 changed.append(fn)
         return changed
 
+    def _focus_range_payload(self) -> dict | None:
+        if self.focus_from is None:
+            return None
+        rng = {"fromNum": self.focus_from, "toNum": self.focus_to or 0}
+        if self.focus_timestamps is not None:
+            rng["timestamps"] = [int(t) for t in self.focus_timestamps]
+        return rng
+
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -109,8 +122,7 @@ class Manifest:
             "base": self.base,
             "fetchedAt": self.fetched_at,
             "inspectionName": self.inspection_name,
-            "focusRange": ({"fromNum": self.focus_from, "toNum": self.focus_to or 0}
-                           if self.focus_from is not None else None),
+            "focusRange": self._focus_range_payload(),
             "photos": {fn: asdict(e) for fn, e in self.photos.items()},
         }
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -129,6 +141,10 @@ class Manifest:
         if isinstance(rng, dict) and isinstance(rng.get("fromNum"), int):
             mf.focus_from = rng["fromNum"]
             mf.focus_to = rng.get("toNum") if isinstance(rng.get("toNum"), int) else 0
+            stamps = rng.get("timestamps")
+            if isinstance(stamps, list) and all(
+                    isinstance(t, int) and not isinstance(t, bool) for t in stamps):
+                mf.focus_timestamps = list(stamps)
         for fn, d in data.get("photos", {}).items():
             mf.photos[fn] = PhotoEntry(**d)
         return mf

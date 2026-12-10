@@ -40,7 +40,7 @@ from labeling_tool.session.workspace import Workspace, DEFAULT_DATA_ROOT
 from labeling_tool.session.local_jobs import LocalJob, list_local_jobs
 from labeling_tool.session.manifest import Manifest
 from labeling_tool.session.focus import (
-    PhotoFocus, focus_from_manifest, restore_range_from_log)
+    PhotoFocus, focus_from_manifest, pin_focus_photos, restore_range_from_log)
 from labeling_tool.logging_setup import attach_session_log, vlog
 from labeling_tool.update.ui import check_for_updates
 from labeling_tool.update.version import read_build_info
@@ -692,7 +692,8 @@ class LoginDialog(QDialog):
             self.base, self.key = target, key
         # A job fetched as a range reopens on that range; one fetched before
         # ranges were kept takes it from its log once (saved for next time).
-        if restore_range_from_log(manifest, ws.session_dir):
+        restored = restore_range_from_log(manifest, ws.session_dir)
+        if pin_focus_photos(manifest) or restored:
             try:
                 manifest.save(ws.manifest_path)
             except OSError as exc:
