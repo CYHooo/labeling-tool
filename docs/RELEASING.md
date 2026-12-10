@@ -158,6 +158,26 @@ runtime id 是对运行时层每个文件的「路径 + 大小」做哈希。以
 `COPY` 进镜像的 `deb.py`（`RUNTIME_DEPENDS` / `BUNDLED_LIBS`）和 `layers.py`。改这些时也按“计划内的运行时变更”对待。
 镜像里所有 apt 包都只从快照安装，从不访问实时仓库（证书也从快照装），所以镜像缓存失效后重建，结果仍然相同。
 
+### 构建镜像预先在 main 上准备好（不在发布时搭建）
+
+打 tag 时 CI **不再构建**这个镜像：`.github/workflows/builder.yml` 在 `main` 上预先构建好镜像并推送到
+GHCR（`ghcr.io/cyhooo/lt-linux-builder:<哈希>`），发布时 `release.yml` 直接 `docker pull`。
+
+- **镜像标识：** 哈希由 `packaging/ci/builder-image-ref.sh` 计算，内容是 `builder.Dockerfile` 加上它
+  `COPY` 进镜像的所有文件（`deb.py`、`layers.py`）。这些文件不变，镜像就一直复用；改了其中任何一个，
+  推到 `main` 后 builder 工作流会构建新镜像（已存在的哈希不会重复构建）。
+- **pip 缓存：** builder 工作流同时在 `main` 上预热构建用的 pip 缓存（只安装依赖，`LT_INSTALL_ONLY=1`），
+  key 与 `release.yml` 完全一致（有测试检查）。在 tag 上写的缓存，下一个 tag 读不到；在 `main` 上写的
+  缓存所有 tag 都能读到。
+- **触发：** 推送到 `main` 且改动了镜像或依赖相关文件时自动运行；每周一定时运行一次，防止 pip 缓存
+  7 天未使用被 GitHub 清除；也可以手动运行（`gh workflow run builder.yml`）。
+- **兜底：** 发布时如果找不到对应镜像（例如改了 Dockerfile 后还没在 `main` 上跑过 builder），
+  `release.yml` 会照旧现场构建，并推送到 GHCR 供下次使用，同时在日志里给出警告。
+  所以**改了 `builder.Dockerfile` / `deb.py` / `layers.py` 或锁文件后，先确认 builder 工作流在 `main` 上
+  跑绿，再打 tag。**
+- **原因：** v0.2.23 发布时 snapshot.ubuntu.com 出现故障（大量 500/503），现场构建镜像连续失败 4 次。
+  镜像里的 apt 现在也会自动重试失败的下载（`/etc/apt/apt.conf.d/80-retries`），但不依赖发布当时快照服务可用才是根本解决。
+
 ## 升级依赖
 
 修改 `build-lock.txt` 就是修改运行时层，下一个版本一定是完整安装。按以下步骤重新生成：

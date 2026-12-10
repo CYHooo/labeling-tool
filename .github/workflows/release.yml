@@ -313,6 +313,9 @@ jobs:
     # Ubuntu releases on purpose, never ubuntu-latest.
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write    # pull the prebuilt builder image (push only as a fallback)
     env:
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
     steps:
@@ -403,17 +406,53 @@ jobs:
       # Linux user onto a 1.7 GB full update. The image pins the base digest,
       # the apt snapshot date and Python, so only a deliberate edit of the
       # Dockerfile moves the runtime id.
-      - uses: docker/setup-buildx-action@v3
+      #
+      # The image is prebuilt on main by .github/workflows/builder.yml and
+      # pulled here, tagged by the hash of everything that goes into it
+      # (packaging/ci/builder-image-ref.sh). Building it on the tag fetched
+      # ~150 packages from snapshot.ubuntu.com every release, and v0.2.23
+      # failed four times on an outage there. Only when no image matches
+      # (builder.yml has not run for this Dockerfile yet) is it built here,
+      # and then pushed so the next release finds it.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build the pinned builder image
+      - name: Pull the prebuilt builder image
+        id: builder
+        run: |
+          ref=$(bash packaging/ci/builder-image-ref.sh)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          if docker pull "$ref"; then
+            docker tag "$ref" lt-linux-builder
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::no prebuilt builder image $ref (run the builder workflow on main); building it here"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.builder.outputs.hit != 'true'
+
+      - name: Build the pinned builder image (fallback)
+        if: steps.builder.outputs.hit != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: packaging/linux/builder.Dockerfile
-          tags: lt-linux-builder
+          tags: |
+            lt-linux-builder
+            ${{ steps.builder.outputs.ref }}
           load: true
           cache-from: type=gha,scope=linux-builder
           cache-to: type=gha,mode=max,scope=linux-builder
+
+      - name: Push the fallback image for the next release
+        if: steps.builder.outputs.hit != 'true'
+        continue-on-error: true
+        run: docker push "${{ steps.builder.outputs.ref }}"
 
       - name: Restore the pip cache for the builder
         uses: actions/cache@v4
@@ -421,6 +460,9 @@ jobs:
           path: ~/.cache/lt-builder-pip
           key: builder-pip-${{ hashFiles('packaging/build-lock-linux.txt', 'packaging/build-constraints.txt', 'requirements.txt', 'requirements-dev.txt', 'packaging/linux/builder.Dockerfile') }}
           # A lock change still reuses the ~3 GB of torch/CUDA wheels it did not touch.
+          # builder.yml fills this cache on main (same key -- a test checks
+          # it), where tags can read it; a cache written on a tag cannot be
+          # read by the next tag.
           restore-keys: builder-pip-
 
       - name: Build, selftest and stage the app in the pinned image

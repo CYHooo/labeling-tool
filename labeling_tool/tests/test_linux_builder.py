@@ -90,3 +90,48 @@ def test_local_build_runs_only_in_the_pinned_image():
     assert "lt-linux-builder bash packaging/ci/local-build.sh" in text
     assert "/opt/hostedtoolcache/Python/3.12.10/x64/bin/python3.12" in text
     assert "deadsnakes" not in text
+
+
+# ---- the image is prebuilt on main, never on a tag -------------------------
+# Building it on each tag fetched ~150 packages from snapshot.ubuntu.com, and
+# v0.2.23 failed four times on an outage there. builder.yml builds it once per
+# content hash and fills the pip cache where tags can read it.
+BUILDER_WF = REPO / ".github" / "workflows" / "builder.yml"
+REF_SH = REPO / "packaging" / "ci" / "builder-image-ref.sh"
+
+
+def _pip_cache_key(text: str) -> str:
+    keys = re.findall(r"key: (builder-pip-\$\{\{ hashFiles\([^)]*\) \}\})", text)
+    assert len(keys) == 1, keys
+    return keys[0]
+
+
+def test_the_image_tag_hashes_everything_that_goes_into_the_image():
+    copied = set()
+    for line in DOCKERFILE.read_text(encoding="utf-8").splitlines():
+        if line.startswith(("COPY ", "ADD ")):
+            copied.update(line.split()[1:-1])
+    hashed = re.search(r"files=\(([^)]*)\)", REF_SH.read_text(encoding="utf-8")).group(1).split()
+    assert set(hashed) == copied | {"packaging/linux/builder.Dockerfile"}
+
+
+def test_a_release_pulls_the_prebuilt_image_and_builds_only_as_a_fallback():
+    job = _linux_job()
+    assert "bash packaging/ci/builder-image-ref.sh" in job
+    assert 'docker pull "$ref"' in job
+    build = job[job.index("- name: Build the pinned builder image (fallback)"):]
+    build = build[:build.index("\n      - ")]
+    assert "if: steps.builder.outputs.hit != 'true'" in build
+
+
+def test_main_prepares_what_a_release_reads():
+    builder = BUILDER_WF.read_text(encoding="utf-8")
+    assert _pip_cache_key(builder) == _pip_cache_key(_linux_job())
+    assert "bash packaging/ci/builder-image-ref.sh" in builder
+    assert "LT_INSTALL_ONLY=1" in builder and "push: true" in builder
+    # every file that changes the image or the pip cache retriggers it on main
+    hashed = set(re.search(r"files=\(([^)]*)\)", REF_SH.read_text(encoding="utf-8")).group(1).split())
+    pip_files = set(re.findall(r"'([^']+)'", _pip_cache_key(builder)))
+    paths = set(re.findall(r"^      - (\S+)$", builder.split("schedule:")[0], re.M))
+    assert hashed | pip_files <= paths
+    assert "branches: [main]" in builder and "schedule:" in builder
