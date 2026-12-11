@@ -161,6 +161,8 @@ STRINGS = {
     "signin_button": "登录",
     "signin_error": "ID 或密码不正确。",
     "signin_error_server": "ID、密码或 API 密钥不正确。",
+    "signin_first_login": "请先在网页上完成首次登录（修改密码、同意条款）。",
+    "signin_locked": "登录失败次数过多，已暂时锁定，请 15 分钟后再试。",
     # plain-language text for failed server requests (api/error_text.py)
     "err_no_tool_permission": "该账号没有使用标注工具的权限，请联系管理员。",
     "err_no_delete_permission": "该账号没有删除照片的权限，请联系管理员。",

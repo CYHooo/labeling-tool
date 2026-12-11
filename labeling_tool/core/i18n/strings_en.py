@@ -161,6 +161,8 @@ STRINGS = {
     "signin_button": "Log in",
     "signin_error": "Incorrect ID or password.",
     "signin_error_server": "Incorrect ID, password or API key.",
+    "signin_first_login": "Finish the first sign-in on the web first (change the password, accept the terms).",
+    "signin_locked": "Too many failed sign-ins; try again in 15 minutes.",
     # plain-language text for failed server requests (api/error_text.py)
     "err_no_tool_permission": "This account may not use the labeling tool. Ask an administrator.",
     "err_no_delete_permission": "This account may not delete photos. Ask an administrator.",

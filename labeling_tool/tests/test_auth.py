@@ -166,7 +166,7 @@ def test_a_403_for_another_reason_is_not_the_tool_permission():
 
 def test_a_4xx_is_a_rejection_not_a_server_failure():
     with pytest.raises(auth.ServerSignInRejected) as ei:
-        _login(_api_error(429))
+        _login(_api_error(400))
     assert ei.value.message_key == "err_request"
 
 
@@ -193,3 +193,17 @@ def test_the_token_stays_out_of_the_log(caplog):
     with pytest.raises(auth.ServerSignInRefused):
         _login(_api_error(401))
     assert "t0k" not in caplog.text and "pw" not in caplog.text.split()
+
+
+def test_an_account_before_its_first_web_sign_in_is_told_so():
+    err = ViewerApiError("FIRST_LOGIN_REQUIRED", "m", 403, {"reason": "FIRST_LOGIN_REQUIRED"})
+    with pytest.raises(auth.FirstLoginRequired) as ei:
+        _login(err)
+    assert ei.value.message_key == "signin_first_login"
+
+
+def test_a_locked_id_is_told_to_wait():
+    err = ViewerApiError("TOO_MANY_ATTEMPTS", "m", 429, {"reason": "TOO_MANY_ATTEMPTS"})
+    with pytest.raises(auth.TooManyAttempts) as ei:
+        _login(err)
+    assert ei.value.message_key == "signin_locked"
