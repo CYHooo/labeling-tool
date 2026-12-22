@@ -181,6 +181,12 @@ class ViewerMainWindow(CoreMainWindow):
         for row in range(len(self.image_files)):
             self._refresh_list_row(row)
 
+    def _is_read_only(self, filename: str) -> bool:
+        """A photo the server no longer has: changes could never be sent."""
+        entry = (self._manifest.photos.get(filename)
+                 if self._manifest is not None else None)
+        return entry is not None and bool(entry.server_missing)
+
     def _current_entry(self):
         if self._manifest is None or not 0 <= self.current_idx < len(self.image_files):
             return None
@@ -194,7 +200,7 @@ class ViewerMainWindow(CoreMainWindow):
             self._surface_row.set_value(None, False, None, None)
             self._surface_row.setEnabled(False)
             return
-        self._surface_row.setEnabled(True)
+        self._surface_row.setEnabled(not entry.server_missing)
         self._surface_row.set_value(shown_surface(entry), entry.surface_edit is not None,
                                     entry.tilt_deg, entry.tilt_source)
 
@@ -220,7 +226,8 @@ class ViewerMainWindow(CoreMainWindow):
         """A surface button: change the current photo's surface; choosing the
         server's value takes the change back."""
         entry = self._current_entry()
-        if entry is not None and set_surface(entry, value):
+        if (entry is not None and not entry.server_missing
+                and set_surface(entry, value)):
             self._save_manifest()
         self._refresh_surface_row()
         if entry is not None:
@@ -1065,8 +1072,10 @@ class ViewerMainWindow(CoreMainWindow):
         stay. Returns how many photos were skipped."""
         timestamps = [int(t) for t in timestamps]
         if timestamps and self._manifest.mark_server_missing(timestamps):
+            self._apply_read_only()          # one of them may be on screen
             self._save_manifest()
             self._refresh_list_colors()
+            self._refresh_surface_row()
             self.file_list.viewport().update()
         return len(timestamps)
 
@@ -1131,6 +1140,7 @@ class ViewerMainWindow(CoreMainWindow):
         if not apply_photo_refresh(self._manifest, photos,
                                    full_list=getattr(photos, "complete", False)):
             return
+        self._apply_read_only()          # gone, or back on the server
         self._save_manifest()
         for row, fn in enumerate(self.image_files):
             item = self.file_list.item(row)

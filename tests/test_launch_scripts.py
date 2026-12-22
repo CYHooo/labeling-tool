@@ -9,6 +9,7 @@ import importlib.util
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -74,7 +75,10 @@ def test_sh_launcher_runs_from_another_directory(tmp_path):
     # The login dialog blocks, so give it a moment, then stop it: still running
     # (timeout) means the package resolved and the GUI started.
     # keep the launched app's app.log out of the repo
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
+    # Without a .venv run.sh takes the first python3 on PATH: make that the
+    # one running the tests, which has the app's packages.
+    path = os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PATH=path,
                LM_LABELING_LOG_DIR=str(tmp_path / "logs"))
     with pytest.raises(subprocess.TimeoutExpired):
         subprocess.run([str(ROOT / "run.sh")], cwd=tmp_path, env=env,
