@@ -67,8 +67,10 @@ hiddenimports = collect_submodules("labeling_tool", filter=_not_tests_or_scripts
 # The plugin is loaded by path (core/sam/gpu.py), so nothing links to it.
 binaries = collect_dynamic_libs("onnxruntime_ep_webgpu")
 if sys.platform == "win32":
-    # A current VC runtime at the bundle's root, loaded before PyQt5's own
-    # copy from 2019 (labeling_tool/core/vc_runtime.py).
+    # A current VC runtime at the bundle's root, and below in the place of
+    # PyQt5's own copies from 2019: whichever loads first serves the whole
+    # process, and onnxruntime crashes on the old one.
+    vc_runtime = {}
     for _name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
                   "msvcp140_1.dll"):
         _found = [p for p in (os.path.join(sys.prefix, _name),
@@ -77,6 +79,7 @@ if sys.platform == "win32":
         if not _found:
             raise SystemExit(f"{_name} not found: install msvc-runtime")
         binaries.append((_found[0], "."))
+        vc_runtime[_name] = _found[0]
 
 # Extra EXE arguments; empty off macOS, so that call is unchanged there.
 MAC_EXE = {"target_arch": MAC_ARCH} if IS_MAC else {}
@@ -94,6 +97,9 @@ a = Analysis(
     # of unchanged third-party bytecode.
     noarchive=True,
 )
+if sys.platform == "win32":
+    a.binaries = [(dest, vc_runtime.get(dest.replace("\\", "/").rpartition("/")[2].lower(), src), kind)
+                  for dest, src, kind in a.binaries]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

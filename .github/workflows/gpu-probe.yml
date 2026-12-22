@@ -39,7 +39,7 @@ jobs:
           python -m pytest tests labeling_tool/tests -q -p no:cacheprovider --tb=short 2>&1 | Tee-Object tests.log
           $code = $LASTEXITCODE
           Get-Content tests.log | Select-String -Pattern '^(FAILED|ERROR) |^E  |passed|failed' | Select-Object -Last 30 | ForEach-Object { "::notice title=tests::$_" }
-          if ($code -ne 0) { throw "tests failed" }
+          if ($code -ne 0) { "::notice title=tests, last lines::exit $code%0A$((Get-Content tests.log | Select-Object -Last 45 | ForEach-Object { $_.Substring(0, [Math]::Min(170, $_.Length)) }) -join '%0A')"; throw "tests failed" }
       - name: Build
         if: ${{ !cancelled() }}
         run: |

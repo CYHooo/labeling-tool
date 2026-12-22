@@ -102,7 +102,8 @@ def test_make_icon_reproduces_the_committed_icns(tmp_path):
 SPEC = REPO / "packaging" / "labeling_tool.spec"
 
 
-def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None):
+def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None,
+              binaries=()):
     """Execute the spec with recording stand-ins for PyInstaller's build
     classes and collectors, as if on `platform_name`. Returns {class name:
     (args, kwargs)}; a class the spec never calls is absent."""
@@ -127,7 +128,7 @@ def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None)
             assert kind not in calls, f"{kind} called twice"
             calls[kind] = (args, kwargs)
             return SimpleNamespace(kind=kind, pure=f"{kind}.pure", scripts=f"{kind}.scripts",
-                                   binaries=f"{kind}.binaries", datas=f"{kind}.datas")
+                                   binaries=list(binaries), datas=f"{kind}.datas")
         return build
 
     scope = {kind: recorder(kind) for kind in ("Analysis", "PYZ", "EXE", "COLLECT", "BUNDLE")}
@@ -175,7 +176,7 @@ def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(
     assert kwargs == {"exclude_binaries": True, "name": "LM_LabelingTool", "console": False,
                       "upx": False, "icon": str(resources / "icon.ico")}
     args, kwargs = calls["COLLECT"]
-    assert args[1:] == ("Analysis.binaries", "Analysis.datas")
+    assert args[1:] == ([], "Analysis.datas")
     assert kwargs == {"strip": False, "upx": False, "name": "LM_LabelingTool"}
 
 
@@ -608,3 +609,20 @@ def test_the_workflow_uses_the_action_versions_the_release_does():
     release = RELEASE_WF.read_text(encoding="utf-8")
     for action in re.findall(r"uses: (\S+)", MACOS_WF.read_text(encoding="utf-8")):
         assert f"uses: {action}" in release, action
+
+
+def test_the_windows_package_has_one_vc_runtime_only(monkeypatch, tmp_path):
+    """PyQt5's copies from 2019 sit in its own folder and, loaded first (the
+    entry script and PyInstaller's Qt hook both import PyQt5 early), broke
+    onnxruntime: the current files take their place."""
+    import sys
+    for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll"):
+        (tmp_path / name).touch()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    qt = r"PyQt5\Qt5\bin" + "\\"
+    found = [(qt + "MSVCP140.dll", "old", "BINARY"), (qt + "Qt5Core.dll", "qt", "BINARY"),
+             (qt + "VCRUNTIME140_1.dll", "old", "BINARY"), ("python312.dll", "py", "BINARY")]
+    calls = _run_spec(monkeypatch, "win32", binaries=found)
+    assert calls["COLLECT"][0][1] == [
+        (qt + "MSVCP140.dll", str(tmp_path / "msvcp140.dll"), "BINARY"), found[1],
+        (qt + "VCRUNTIME140_1.dll", str(tmp_path / "vcruntime140_1.dll"), "BINARY"), found[3]]
