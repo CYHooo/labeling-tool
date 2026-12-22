@@ -893,7 +893,8 @@ def test_a_quit_request_while_waiting_does_not_freeze_the_window(monkeypatch, tm
         # QEventLoop.exec() return at once; QApplication.exec_() clears it.
         QTimer.singleShot(0, QCoreApplication.quit)
         QApplication.exec_()
-    assert len(late_ticks) >= 5
+    # one round of the wait takes up to 70 ms, so about 4; frozen gives none
+    assert len(late_ticks) >= 2
 
 
 def test_linux_apply_unexpected_error_is_reported_not_raised(monkeypatch, tmp_path, no_restart):

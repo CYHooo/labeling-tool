@@ -440,6 +440,8 @@ def test_fewshot_tab_frozen_description_says_sam21_only(monkeypatch):
 
 
 def test_fewshot_tab_frozen_hint_points_to_full_build(monkeypatch):
+    from labeling_tool.update import checker
+    monkeypatch.setattr(checker, "current_platform", lambda: checker.WINDOWS)
     monkeypatch.setattr(ld, "fewshot_available", lambda: False)
     import labeling_tool.core.app_paths as app_paths
     monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
