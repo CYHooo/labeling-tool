@@ -180,6 +180,14 @@ STYLESHEET_TEMPLATE = """
         QLabel#toolTitle { color: #e0e0e0; font-weight: 600; }
         QLabel#toolHint { color: #9ea3aa; }
         QFrame#toolRule { color: #3a4048; }
+        QToolButton#addClassButton {
+            background-color: #2d333d;
+            border: 1px solid #3a4048;
+            border-radius: 4px;
+            padding: 2px;
+        }
+        QToolButton#addClassButton:hover { background-color: #3a4048; }
+        QToolButton#addClassButton:disabled { background-color: #232830; }
         QPushButton#compactButton { padding: 2px 10px; min-height: 18px; }
         QPushButton#navIconButton { padding: 6px 8px; }
         QFrame#listStrip { background-color: #1f2329; border: none; }

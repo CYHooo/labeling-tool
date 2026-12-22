@@ -236,3 +236,18 @@ def test_the_canvas_zooms_gently_on_a_trackpad(tmp_path, monkeypatch):
         assert canvas.viewport.scale == before
     finally:
         win.close()
+
+
+def test_the_add_category_button_follows_the_dark_theme():
+    """Without a rule of its own it was drawn white on the dark panel."""
+    from PyQt5.QtWidgets import QApplication
+    from labeling_tool.core.window.class_picker import ClassPicker
+    from labeling_tool.core.window.styles import STYLESHEET
+    assert QApplication.instance() is not None
+    picker = ClassPicker("Category")
+    picker.setStyleSheet(STYLESHEET)
+    for enabled in (True, False):
+        picker.set_add_enabled(enabled, "")
+        img = picker.add_button.grab().toImage()
+        assert img.pixelColor(img.width() // 2, 4).lightness() < 90, enabled
+    picker.deleteLater()

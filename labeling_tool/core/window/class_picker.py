@@ -42,6 +42,7 @@ class ClassPicker(QWidget):
         self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.combo.setMinimumContentsLength(8)
         self.add_button = QToolButton()
+        self.add_button.setObjectName("addClassButton")
         self.add_button.setIcon(icons.icon("plus"))
         lay.addWidget(self.label)
         lay.addWidget(self.combo, 1)
