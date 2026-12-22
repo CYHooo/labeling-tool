@@ -132,3 +132,19 @@ def test_a_failed_manifest_save_keeps_the_old_one(tmp_path, monkeypatch):
         m.save(path)
     assert path.read_text(encoding="utf-8") == before
     assert [p.name for p in tmp_path.iterdir()] == ["manifest.json"]
+
+
+@responses.activate
+def test_an_empty_text_number_reads_as_missing(dlg):
+    responses.add(responses.GET, URL, status=200, body=json.dumps(
+        {"total": 1, "photos": [_photo(pxPerCm="")]}))
+    dlg._on_fetch()
+    assert dlg.shown == [] and dlg.result() == dlg.Accepted
+
+
+@pytest.mark.parametrize("count", ["many", [1], {}, True, None])
+def test_a_job_list_with_a_bad_photo_count_still_lists_the_job(dlg, count):
+    dlg.client.list_sessions = lambda: [{"sessionId": 7, "photoCount": count}]
+    dlg._load_sessions()                       # runs from showEvent: must not raise
+    assert dlg.cb_session.itemData(0) == 7
+    assert dlg._session_counts == {}

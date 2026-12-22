@@ -34,13 +34,14 @@ def _is_number(value, convert) -> bool:
 
 def _photo_problem(photo) -> str | None:
     """What is wrong with one photo-list entry, or None. Only the numbers the
-    tool computes with are checked; all but the timestamp may be null."""
+    tool computes with are checked; all but the timestamp may be null or ""
+    (both read as missing)."""
     if not isinstance(photo, dict):
         return f"photo is {type(photo).__name__}, not an object"
     if not _is_number(photo.get("timestamp"), int):
         return f"bad timestamp {photo.get('timestamp')!r}"
     for key, convert in (("photoId", int), ("reportPhotoNum", int), ("pxPerCm", float)):
-        if photo.get(key) is not None and not _is_number(photo[key], convert):
+        if photo.get(key) not in (None, "") and not _is_number(photo[key], convert):
             return f"bad {key} {photo[key]!r}"
     return None
 

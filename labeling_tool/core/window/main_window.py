@@ -509,10 +509,9 @@ class MainWindow(QMainWindow):
             snap = {c: m.copy() for c, m in layers.items()}
             scale = self.current_scale or 0.0
             if async_derived:
-                # The new 15cm contour re-fits the bboxes when the mask changed,
-                # and fits them when there are none; this photo is being saved,
-                # so that fit is saved too (unlike one made for viewing).
-                if mask_dirty or not self.canvas.bbox_interaction.boxes:
+                # Offer to re-fit bboxes from the new 15cm contour only when the
+                # mask actually changed and bboxes already exist.
+                if mask_dirty and self.canvas.bbox_interaction.boxes:
                     self._offer_refit_for = filename
                 self._dispatch_derived(filename, snap, scale)
             else:
@@ -664,9 +663,10 @@ class MainWindow(QMainWindow):
         none, and (on a mask-edit regeneration) silently re-fit all from the new
         15cm. Plain loads/switches keep the saved bboxes untouched.
 
-        Only a fit that follows a save counts as an edit. One made because the
-        photo is merely shown must not: it would write the AI mask into
-        Labeling/ and mark a photo nobody touched for upload."""
+        The fit counts as an edit only for a photo with a saved mask: its
+        boxes must reach the JSON an upload reads. For an untouched photo it
+        is display only -- saving it would write the AI mask into Labeling/
+        and mark a photo nobody edited for upload."""
         if self.current_idx < 0 or token != self.image_files[self.current_idx]:
             return
         contours = self.canvas.repair15_contours
@@ -676,14 +676,13 @@ class MainWindow(QMainWindow):
         new_boxes = bboxes_from_contours(contours)
         if not new_boxes:
             return
-        # No bboxes yet -> fit. Photo was just saved (flag set) -> refit all.
+        # No bboxes yet -> fit. Mask was just edited (flag set) -> refit all.
         # Otherwise (plain load) leave the existing bboxes as they are.
-        after_save = self._offer_refit_for == token
-        if self.canvas.bbox_interaction.boxes and not after_save:
+        if self.canvas.bbox_interaction.boxes and self._offer_refit_for != token:
             return
         self._offer_refit_for = None
         self.canvas.bbox_interaction.boxes = new_boxes
-        if after_save:
+        if self._has_labeling_file(token):
             self._mark_bbox_edited()
         self.canvas.update()
 

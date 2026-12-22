@@ -165,12 +165,15 @@ class FetchDialog(QDialog):
             name = s.get("inspectionName")
             if name:
                 self._session_names[int(sid)] = name
-            if s.get("photoCount"):
-                self._session_counts[int(sid)] = int(s["photoCount"])
+            count = s.get("photoCount")
+            if not isinstance(count, int) or isinstance(count, bool):
+                count = None            # unknown: the job itself is still usable
+            if count:
+                self._session_counts[int(sid)] = count
             label = (tr("fetch_session_item", sid=sid) if not name
                      else tr("fetch_session_item_named", sid=sid, name=name))
-            if s.get("photoCount") is not None:
-                label += "  " + tr("fetch_photo_count", count=s["photoCount"])
+            if count is not None:
+                label += "  " + tr("fetch_photo_count", count=count)
             self.cb_session.addItem(label, sid)
 
     def _manual_job_entry(self) -> None:
