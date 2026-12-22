@@ -184,6 +184,9 @@ STYLESHEET_TEMPLATE = """
            with fonts wider than usual */
         QPushButton#navIconButton { padding: 6px 4px; }
         QWidget#navRow QPushButton#primaryAction { padding: 6px 8px; }
+        QWidget#navRow QPushButton#primaryAction:disabled {
+            background-color: #23272e; color: #6b7078; border-color: #2d333d;
+        }
         QFrame#listStrip { background-color: #1f2329; border: none; }
         QFrame#listStrip:hover { background-color: #2c313a; }
         QLabel#jobNameLine { color: #9ea3aa; }

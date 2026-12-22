@@ -144,6 +144,24 @@ def test_the_tools_are_off_and_come_back_with_the_same_tool(make_win):
     assert win.canvas.brush_mode
 
 
+def test_opening_a_job_on_a_gone_photo_says_so(make_win):
+    win = make_win()
+    assert win.status.currentMessage() == i18n.tr("server_missing_tip")
+
+
+def test_a_disabled_save_button_does_not_look_clickable(make_win):
+    from labeling_tool.core.window.styles import STYLESHEET
+    win = make_win(gone=(_FILES[1],))
+    win.setStyleSheet(STYLESHEET)
+
+    def fill():
+        QApplication.processEvents()
+        return win.btn_save.grab().toImage().pixelColor(8, win.btn_save.height() // 2).name()
+    normal = fill()
+    win.go_next(); _settle()
+    assert fill() != normal
+
+
 def test_shortcuts_and_handlers_change_nothing(make_win):
     win = make_win()
     before = _state(win)

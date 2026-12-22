@@ -1061,7 +1061,8 @@ class MainWindow(QMainWindow):
 
         self.file_list.setCurrentRow(0)
         self._refresh_list_colors()
-        self.status.showMessage(self.tr_("loaded_n_images", n=len(files)))
+        if not self.canvas.read_only:        # that photo already said why
+            self.status.showMessage(self.tr_("loaded_n_images", n=len(files)))
 
     def _build_image_list(self) -> list[str]:
         """Filenames to list. Default: images in origin_dir. Overridable."""
