@@ -179,6 +179,9 @@ STRINGS = {
     "login_fewshot_hint_lite":
         "⚠ 此构建为 lite 版本，无法使用 few-shot 工具。\n"
         "需要 few-shot 工具时请安装 full 构建。",
+    "login_fewshot_hint_mac_intel":
+        "⚠ Intel Mac 上无法使用 few-shot 工具。\n"
+        "请在 Apple Silicon Mac、Windows 或 Linux 上使用。",
     "login_fewshot_hint_no_torch":
         "⚠ 未安装 torch，无法使用。\n"
         "安装: pip install -r annotation_tool/requirements-gpu.txt",

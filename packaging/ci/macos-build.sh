@@ -238,6 +238,35 @@ launch_and_capture() {
     [ "$alive" -eq 1 ]
 }
 
+# update_round_trip <app> <dmg> <version> <work dir>: the app's own updater
+# (labeling_tool/update/mac.py) replaces a copy of the app from the dmg with
+# the real hdiutil, ditto, codesign and rename calls; the unit tests only
+# have stand-ins for those. Not covered: replacing an app in /Applications,
+# where macOS may ask the user for permission.
+update_round_trip() {
+    local folder="$4/round-trip"
+    mkdir -p "$folder"
+    ditto "$1" "$folder/$APP_NAME.app" || return 1
+    python -c 'import sys
+from pathlib import Path
+from labeling_tool.update import mac
+dmg, bundle, version = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3]
+old = bundle.stat().st_ino
+exchanged = []
+def exchange(a, b):
+    exchanged.append(mac._exchange(a, b))
+    return exchanged[-1]
+mac.install_dmg(dmg, bundle, version, work_dir=bundle.parent, exchange=exchange)
+assert mac.backup_path(bundle).stat().st_ino == old, "the old app is not the backup"
+assert bundle.stat().st_ino != old, "the app was not replaced"
+mac.cleanup(bundle)
+left = sorted(p.name for p in bundle.parent.iterdir())
+assert left == [bundle.name], left
+print("update round trip: replaced", "in one atomic step" if exchanged[0] else "with two renames")' \
+        "$2" "$folder/$APP_NAME.app" "$3" || return 1
+    verify_signature "$folder/$APP_NAME.app"
+}
+
 cleanup() {
     if [ -n "$TESTS_PID" ] && is_running "$TESTS_PID"; then
         kill_tree KILL "$TESTS_PID"
@@ -399,6 +428,13 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version" "$
     bounded 120 "hdiutil detach" hdiutil detach "$MOUNT_POINT" \
         || bounded 120 "hdiutil detach -force" hdiutil detach "$MOUNT_POINT" -force
     MOUNT_POINT=""
+
+    step "Update round trip: the updater replaces a copy from this dmg"
+    if ! bounded 900 "update round trip" update_round_trip "$app" "$dmg" "$version" "$work"; then
+        note_problem "the app's own updater could not replace a copy of the app from the dmg"
+    elif ! run_selftest "$work/round-trip/$APP_NAME.app" "$variant"; then
+        note_problem "the app does not work after replacing itself from the dmg"
+    fi
 
     step "Checksums"
     # The updater refuses a download it cannot verify against this file.

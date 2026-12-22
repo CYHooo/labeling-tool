@@ -39,7 +39,7 @@ Start **LM Labeling Tool** from the applications menu.
 
 > The macOS version is still a **test build**. It is not on the Releases page yet, and a test build does not receive automatic updates.
 
-macOS 13 or later is required. Download the file from **Artifacts** at the bottom of a run under **Actions → macos** in this repository (you need to be signed in to GitHub). Unzip the download to get the dmg.
+macOS 13 or later is required. Download the file from **Artifacts** at the bottom of a run under **Actions → macos** in this repository (you need to be signed in to GitHub). Unzip the download to get the dmg. Files are kept for 7 days.
 
 | Mac | File | Note |
 |---|---|---|

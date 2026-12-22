@@ -1,5 +1,6 @@
 """macOS update, front end: preflight before the download, the install off
 the UI thread, messages, quitting -- and the startup clean-up in app.main."""
+import time
 import threading
 
 import pytest
@@ -280,10 +281,27 @@ def frozen_mac(monkeypatch, tmp_path):
     return bundle, order
 
 
-def test_a_mac_start_removes_the_previous_version_and_leaves_the_bundle_alone(frozen_mac):
+def test_a_selftest_removes_nothing(frozen_mac):
     bundle, order = frozen_mac
     assert app_module.main(["--selftest=full"]) == 0
-    assert order == [("cleanup", bundle), "selftest"]
+    assert order == ["selftest"]
+
+
+def test_the_previous_version_goes_only_once_a_window_has_been_up(frozen_mac, monkeypatch):
+    """Until then it is the user's only working copy if the new one crashes
+    while it builds its window."""
+    from PyQt5.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    bundle, order = frozen_mac
+    monkeypatch.setattr(app_module, "_CLEANUP_DELAY_MS", 0)
+    app_module._clean_up_after_update_later(bundle)
+    assert order == []                          # nothing without an event loop
+    for _ in range(100):
+        app.processEvents()
+        if order:
+            break
+        time.sleep(0.01)
+    assert order == [("cleanup", bundle)]
 
 
 class _Stop(Exception):
@@ -299,7 +317,7 @@ def test_a_normal_mac_start_checks_for_a_displaced_app_first(frozen_mac, monkeyp
     monkeypatch.setattr(app_module, "QApplication", _stop)
     with pytest.raises(_Stop):
         app_module.main([])
-    assert order == [("restore", bundle), ("cleanup", bundle)]
+    assert order == [("restore", bundle)]
 
 
 def test_a_displaced_app_moves_back_and_starts_from_there(frozen_mac, monkeypatch):
@@ -321,7 +339,6 @@ def test_a_mac_clean_up_that_fails_does_not_stop_startup(frozen_mac, monkeypatch
     def boom(b):
         raise RuntimeError("unexpected")
 
-    monkeypatch.setattr(mac, "cleanup", boom)
     monkeypatch.setattr(mac, "restore_displaced", boom)
     monkeypatch.setattr(app_module, "QApplication", _stop)
     with pytest.raises(_Stop):

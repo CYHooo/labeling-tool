@@ -184,6 +184,9 @@ STRINGS = {
     "login_fewshot_hint_lite":
         "⚠ 이 빌드는 lite 버전이라 few-shot 도구를 사용할 수 없습니다.\n"
         "few-shot 도구가 필요하면 full 빌드를 설치하세요.",
+    "login_fewshot_hint_mac_intel":
+        "⚠ Intel Mac에서는 few-shot 도구를 사용할 수 없습니다.\n"
+        "Apple Silicon Mac, Windows 또는 Linux에서 사용하세요.",
     "login_fewshot_hint_no_torch":
         "⚠ torch 가 설치되어 있지 않아 사용할 수 없습니다.\n"
         "설치: pip install -r annotation_tool/requirements-gpu.txt",

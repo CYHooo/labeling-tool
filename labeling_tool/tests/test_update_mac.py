@@ -332,13 +332,21 @@ def test_preflight_names_a_folder_the_user_cannot_write(setup):
     assert asked == [setup.apps]
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root may write anywhere")
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 0)() == 0, reason="root may write anywhere")
 def test_preflight_checks_the_real_folder(setup):
     setup.apps.chmod(0o555)
     try:
         assert mac.preflight(setup.bundle) == mac.NOT_WRITABLE
     finally:
         setup.apps.chmod(0o755)
+
+
+def test_a_previous_version_does_not_update_itself(setup):
+    """It would install the new version under its own backup name and leave
+    a "-previous-previous" copy nothing ever removes."""
+    previous = mac.backup_path(setup.bundle)
+    assert mac.preflight(previous, can_write=lambda p: True,
+                         is_read_only=lambda p: False) == mac.PREVIOUS_COPY
 
 
 def test_preflight_without_a_bundle():

@@ -61,6 +61,7 @@ TRANSLOCATED = "translocated"     # Gatekeeper runs it from a random read-only p
 DISK_IMAGE = "disk_image"         # opened straight from the mounted dmg
 NOT_WRITABLE = "not_writable"     # this user may not change the folder
 NO_BUNDLE = "no_bundle"           # not running from a .app at all
+PREVIOUS_COPY = "previous_copy"   # the backup of an update, opened by hand
 
 # Which step of install_dmg failed (MacUpdateError.reason).
 MOUNT, COPY, VERIFY, VERSION, SWAP, ROLLBACK = (
@@ -120,6 +121,11 @@ def preflight(bundle: Path | None, can_write=_can_write,
         # runs a shadow copy at a random read-only path, and replacing that
         # would update nothing the user can find again.
         return TRANSLOCATED
+    if _displaced_from(bundle) is not None:
+        # restore_displaced() left it alone, so a newer app sits at the
+        # installed path; updating this copy would install the new version
+        # under the backup's name.
+        return PREVIOUS_COPY
     folder = bundle.parent
     if is_read_only(folder):
         return DISK_IMAGE

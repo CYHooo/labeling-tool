@@ -16,8 +16,9 @@ import faulthandler
 import importlib
 import importlib.util
 import os
+import sys
 
-from labeling_tool.core.app_paths import user_data_home
+from labeling_tool.core.app_paths import is_frozen, user_data_home
 
 COMMON_MODULES = (
     "numpy", "cv2", "skimage", "onnxruntime", "requests",
@@ -110,6 +111,18 @@ def _check_fewshot_unavailable() -> None:
                            "(torch was bundled)")
 
 
+def _check_certificates() -> None:
+    """macOS: urllib finds the packaged CA certificates (core/certs.py). The
+    build machine has its own, so a download there would prove nothing."""
+    import ssl
+    import certifi
+    if os.environ.get("SSL_CERT_FILE") != certifi.where():
+        raise RuntimeError(f"SSL_CERT_FILE is {os.environ.get('SSL_CERT_FILE')!r}")
+    count = ssl.create_default_context().cert_store_stats()["x509_ca"]
+    if not count:
+        raise RuntimeError(f"no CA certificates in {certifi.where()}")
+
+
 def _checks(variant: str):
     """(name, callable) pairs; each callable raises on failure."""
     for mod in COMMON_MODULES:
@@ -117,6 +130,8 @@ def _checks(variant: str):
     yield "MobileSAM ONNX models", _check_onnx
     yield "Qt login dialog (offscreen)", _check_login_dialog
     yield "SVG icons render", _check_svg_icons
+    if is_frozen() and sys.platform == "darwin":
+        yield "CA certificates for downloads", _check_certificates
     if variant == "production":
         yield "few-shot reported unavailable", _check_fewshot_unavailable
         return

@@ -405,6 +405,19 @@ def test_fewshot_tab_disabled_without_torch(monkeypatch):
     assert "requirements-gpu.txt" in dlg.lbl_fewshot_hint.text()
 
 
+def test_an_intel_mac_is_not_told_to_install_a_full_build(monkeypatch):
+    """There is none for it."""
+    import labeling_tool.core.app_paths as app_paths
+    from labeling_tool.core import i18n
+    from labeling_tool.update import checker
+    monkeypatch.setattr(ld, "fewshot_available", lambda: False)
+    monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
+    monkeypatch.setattr(checker, "current_platform", lambda: checker.MAC_INTEL)
+    dlg = ld.LoginDialog()
+    assert dlg.lbl_fewshot_hint.text() == i18n.tr("login_fewshot_hint_mac_intel")
+    assert "Intel" in dlg.lbl_fewshot_hint.text()
+
+
 def test_fewshot_tab_source_run_description_mentions_sam3(monkeypatch):
     monkeypatch.setattr(ld, "fewshot_available", lambda: True)
     import labeling_tool.core.app_paths as app_paths

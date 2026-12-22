@@ -212,8 +212,10 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
               "codesign --verify --deep --strict", "hdiutil create", "hdiutil attach -nobrowse -readonly",
               "hdiutil detach")
     assert sum("codesign --force" in c for c in calls) == 1
-    # the built app, the built app again after it ran, and the copy in the dmg
-    assert sum("codesign --verify" in c for c in calls) == 3
+    # the built app, the built app again after it ran, the copy in the dmg,
+    # and the update: the staged copy, then the installed result
+    assert sum("codesign --verify" in c for c in calls) == 5
+    assert "update round trip: replaced" in result.stdout
     assert any("codesign --verify" in c and c.endswith("/mnt/LM_LabelingTool.app") for c in calls)
     download = next(c for c in calls if "pip download" in c)
     assert "--platform macosx_13_0_arm64" in download and "build-lock-macos-arm64.txt" in download

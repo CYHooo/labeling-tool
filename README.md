@@ -39,7 +39,7 @@ sudo dpkg -i lm-labeling-tool_<버전>_amd64.deb
 
 > macOS 버전은 아직 **테스트 빌드**입니다. Releases 페이지에는 올라가 있지 않으며, 테스트 빌드는 자동 업데이트를 받지 않습니다.
 
-macOS 13 이상이 필요합니다. 파일은 저장소의 **Actions → macos** 실행 결과 아래쪽 **Artifacts** 에서 받습니다(GitHub 로그인 필요). 받은 zip을 풀면 dmg가 나옵니다.
+macOS 13 이상이 필요합니다. 파일은 저장소의 **Actions → macos** 실행 결과 아래쪽 **Artifacts** 에서 받습니다(GitHub 로그인 필요). 받은 zip을 풀면 dmg가 나옵니다. 파일은 7일 뒤에 자동으로 삭제됩니다.
 
 | Mac | 받을 파일 | 비고 |
 |---|---|---|

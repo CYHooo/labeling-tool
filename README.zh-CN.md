@@ -39,7 +39,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 > macOS 版目前还是**测试版**，尚未放到 Releases 页面，测试版也不会收到自动更新。
 
-需要 macOS 13 或更高版本。文件在仓库的 **Actions → macos** 运行结果页面底部的 **Artifacts** 中下载（需要登录 GitHub），解压下载的 zip 即可得到 dmg。
+需要 macOS 13 或更高版本。文件在仓库的 **Actions → macos** 运行结果页面底部的 **Artifacts** 中下载（需要登录 GitHub），解压下载的 zip 即可得到 dmg。文件保留 7 天，之后自动删除。
 
 | Mac | 下载的文件 | 说明 |
 |---|---|---|

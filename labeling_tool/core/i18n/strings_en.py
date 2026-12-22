@@ -179,6 +179,9 @@ STRINGS = {
     "login_fewshot_hint_lite":
         "⚠ This build is the lite variant, so the few-shot tool is unavailable.\n"
         "Install the full build if you need the few-shot tool.",
+    "login_fewshot_hint_mac_intel":
+        "⚠ The few-shot tool is not available on Intel Macs.\n"
+        "Use it on an Apple Silicon Mac, Windows or Linux.",
     "login_fewshot_hint_no_torch":
         "⚠ torch is not installed, so this tool is unavailable.\n"
         "Install: pip install -r annotation_tool/requirements-gpu.txt",
