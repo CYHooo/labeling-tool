@@ -115,3 +115,12 @@ def _no_server_sign_in(monkeypatch):
             raise requests.ConnectionError("tests never reach a server")
 
     monkeypatch.setattr(auth, "_default_client", _Offline)
+
+
+@pytest.fixture(autouse=True)
+def _qt_text_removed():
+    """app.main() installs Qt's own translation for the whole process: take
+    it out again so the next test sees Qt's untranslated texts."""
+    yield
+    from labeling_tool.core.i18n import qt_text
+    qt_text.uninstall()

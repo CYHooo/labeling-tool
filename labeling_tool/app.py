@@ -179,6 +179,9 @@ def main(argv: list[str] | None = None) -> int:
     # QMessageBox match the main window (set before the first dialog shows).
     from labeling_tool.core.window.styles import STYLESHEET
     app.setStyleSheet(STYLESHEET)
+    # Qt's own button texts (OK, Cancel, ...) follow the UI language too.
+    from labeling_tool.core.i18n import qt_text
+    qt_text.install()
 
     # Update check on every launch and every 4 hours after (silent when
     # offline or a dev build). A result that lands after a session window
