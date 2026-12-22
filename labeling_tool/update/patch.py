@@ -38,7 +38,7 @@ def APP_LAYER_PREFIXES(platform: str | None = None) -> tuple[str, ...]:
     """Must equal packaging/layers.app_layer_prefixes (test_update_zip.py)."""
     exe = "LM_LabelingTool.exe" if (platform or checker.current_platform()) == checker.WINDOWS \
         else "LM_LabelingTool"
-    return (exe, "build-info.json", "_internal/labeling_tool/", "_internal/annotation_tool/")
+    return (exe, "build-info.json", "_internal/labeling_tool/")
 
 
 class PatchError(Exception):

@@ -217,8 +217,8 @@ run_step() {
 
 step_tests() {
     ensure_venv
-    bounded 1800 "pytest (tests labeling_tool/tests annotation_tool/tests)" \
-        env QT_QPA_PLATFORM=offscreen "$PY" -m pytest tests labeling_tool/tests annotation_tool/tests -q -p no:cacheprovider
+    bounded 1800 "pytest (tests labeling_tool/tests)" \
+        env QT_QPA_PLATFORM=offscreen "$PY" -m pytest tests labeling_tool/tests -q -p no:cacheprovider
 }
 
 step_build() {

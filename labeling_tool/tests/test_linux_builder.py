@@ -54,9 +54,8 @@ def test_ci_builds_the_linux_app_only_in_the_pinned_image():
 def test_the_build_script_keeps_the_pins_that_hold_the_runtime_id():
     text = BUILD_SH.read_text(encoding="utf-8")
     assert BUILD_SH.stat().st_mode & 0o111
-    for pin in ("GIT_CONFIG_KEY_0=core.symlinks", "SAM2_BUILD_CUDA=0", "build-lock-linux.txt",
-                "pyinstaller==6.22.3", "pyinstaller-hooks-contrib==2026.7", "torch==2.5.1",
-                "2b90b9f5ceec907a1c18123530e92e794ad901a4", "--selftest=full",
+    for pin in ("build-constraints.txt", "build-lock-linux.txt",
+                "pyinstaller==6.22.3", "pyinstaller-hooks-contrib==2026.7", "--selftest=full",
                 "layers.py runtime-id", "layers.py stage", "diag/runtime-id.txt"):
         assert pin in text, pin
 
@@ -72,7 +71,7 @@ def test_local_build_delegates_to_the_build_script():
 
 def test_every_pip_install_uses_the_lock():
     lines = [l for l in BUILD_SH.read_text(encoding="utf-8").splitlines() if "pip install" in l]
-    assert len(lines) == 3
+    assert len(lines) == 1
     assert all('"${lock[@]}"' in l for l in lines)
 
 

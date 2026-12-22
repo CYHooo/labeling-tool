@@ -1,11 +1,9 @@
 # PyInstaller spec for LM_LabelingTool (onedir, windowed).
-# One variant only: the production tool plus the few-shot annotation tool
-# (torch/SAM). The lite variant was dropped in v1.3.0 -- see
-# docs/superpowers/specs/2026-09-28-ui-refresh-and-rebrand-design.md 2.1.
+# SAM runs through onnxruntime on the CPU: no GPU stack is bundled.
 # Build from the repo root:  pyinstaller --noconfirm packaging/labeling_tool.spec
 import os
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
@@ -38,39 +36,19 @@ datas += [(os.path.join(ROOT, "labeling_tool", "resources", "icons", "*.svg"),
            os.path.join("labeling_tool", "resources", "icons")),
           (os.path.join(ROOT, "labeling_tool", "resources", "icons", "LICENSE-lucide.txt"),
            os.path.join("labeling_tool", "resources", "icons"))]
-binaries = []
 # labeling_tool imports several modules lazily inside functions
 hiddenimports = collect_submodules("labeling_tool", filter=_not_tests_or_scripts)
-excludes = []
-
-hiddenimports += collect_submodules("annotation_tool", filter=_not_tests_or_scripts)
-# never ship a developer's classes.json; weights are downloaded on first use
-datas += collect_data_files("annotation_tool", excludes=["**/classes.json"])
-# sam2 builds models from hydra yaml configs resolved at runtime
-for pkg in ("sam2", "hydra", "omegaconf"):
-    d, b, h = collect_all(pkg)
-    datas += d
-    binaries += b
-    hiddenimports += h
-# nccl is multi-GPU collective communication and cupti is the CUDA
-# profiler: neither is reachable from single-card inference, and together
-# they are 283 MB unpacked. These excludes only drop them on Windows; on
-# Linux libtorch_cuda.so links libnccl.so.2, which PyInstaller collects as
-# a symlink, so there is no duplicate data. Everything else under nvidia/
-# stays -- cudnn and cublas are required, and the rest cannot be verified
-# without a GPU, which CI does not have.
-excludes = ["sam3", "triton", "timm", "nvidia.nccl", "nvidia.cuda_cupti"]
+# Crack tracing. skimage loads its submodules lazily, so name them.
+hiddenimports += ["skimage.filters", "skimage.graph"]
 
 a = Analysis(
     [os.path.join(ROOT, "labeling_tool", "app.py")],
     pathex=[ROOT],
-    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=excludes,
     # noarchive=True writes pure-Python modules as .pyc files under
     # _internal/<package>/ instead of packing them into the exe's PYZ. That
-    # is what puts torch/PyQt5/numpy bytecode in the RUNTIME layer: with the
+    # is what puts PyQt5/numpy bytecode in the RUNTIME layer: with the
     # PYZ, all of it rode inside the exe and every code change shipped ~38 MB
     # of unchanged third-party bytecode.
     noarchive=True,

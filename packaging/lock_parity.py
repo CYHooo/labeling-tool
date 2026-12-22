@@ -31,58 +31,6 @@ PLATFORM_ONLY: dict[str, str] = {
     "pyreadline3": "A readline reimplementation for Windows, which has no "
                    "native readline; Linux's CPython is built against the "
                    "system readline/libedit directly.",
-    "triton": "Pulled in by torch's Linux cu124 wheel as the GPU kernel "
-              "compiler; the Windows cu124 wheel bundles the equivalent "
-              "functionality internally instead of depending on triton.",
-    "nvidia-cublas-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                          "runtime as separate pip packages; the Windows "
-                          "cu124 wheel bundles the same libraries inside "
-                          "itself instead, so there is no package to pin.",
-    "nvidia-cuda-cupti-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                              "runtime as separate pip packages; the Windows "
-                              "cu124 wheel bundles the same libraries inside "
-                              "itself instead, so there is no package to pin.",
-    "nvidia-cuda-nvrtc-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                              "runtime as separate pip packages; the Windows "
-                              "cu124 wheel bundles the same libraries inside "
-                              "itself instead, so there is no package to pin.",
-    "nvidia-cuda-runtime-cu12": "torch's Linux cu124 wheel depends on the "
-                                "CUDA runtime as separate pip packages; the "
-                                "Windows cu124 wheel bundles the same "
-                                "libraries inside itself instead, so there "
-                                "is no package to pin.",
-    "nvidia-cudnn-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                         "runtime as separate pip packages; the Windows "
-                         "cu124 wheel bundles the same libraries inside "
-                         "itself instead, so there is no package to pin.",
-    "nvidia-cufft-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                         "runtime as separate pip packages; the Windows "
-                         "cu124 wheel bundles the same libraries inside "
-                         "itself instead, so there is no package to pin.",
-    "nvidia-curand-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                          "runtime as separate pip packages; the Windows "
-                          "cu124 wheel bundles the same libraries inside "
-                          "itself instead, so there is no package to pin.",
-    "nvidia-cusolver-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                            "runtime as separate pip packages; the Windows "
-                            "cu124 wheel bundles the same libraries inside "
-                            "itself instead, so there is no package to pin.",
-    "nvidia-cusparse-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                            "runtime as separate pip packages; the Windows "
-                            "cu124 wheel bundles the same libraries inside "
-                            "itself instead, so there is no package to pin.",
-    "nvidia-nccl-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                        "runtime as separate pip packages; the Windows "
-                        "cu124 wheel bundles the same libraries inside "
-                        "itself instead, so there is no package to pin.",
-    "nvidia-nvjitlink-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                             "runtime as separate pip packages; the Windows "
-                             "cu124 wheel bundles the same libraries inside "
-                             "itself instead, so there is no package to pin.",
-    "nvidia-nvtx-cu12": "torch's Linux cu124 wheel depends on the CUDA "
-                        "runtime as separate pip packages; the Windows "
-                        "cu124 wheel bundles the same libraries inside "
-                        "itself instead, so there is no package to pin.",
 }
 
 # Packages that are present on BOTH platforms but can never be pinned to the

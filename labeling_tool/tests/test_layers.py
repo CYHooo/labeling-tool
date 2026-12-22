@@ -23,7 +23,6 @@ def test_app_layer_covers_exe_and_own_packages():
     # hold the same on any host, not just when run on a Windows machine.
     assert layers.is_app_layer("LM_LabelingTool.exe", layers.WINDOWS)
     assert layers.is_app_layer("_internal/labeling_tool/core/settings.pyc")
-    assert layers.is_app_layer("_internal/annotation_tool/configs.py")
     # models/ is deliberately NOT here any more -- see
     # test_onnx_models_are_runtime_layer
 
@@ -354,7 +353,7 @@ def test_shared_app_layer_prefixes_hold_on_both_platforms():
     for platform in (layers.WINDOWS, layers.LINUX):
         assert layers.is_app_layer("build-info.json", platform) is True
         assert layers.is_app_layer("_internal/labeling_tool/app.py", platform) is True
-        assert layers.is_app_layer("_internal/annotation_tool/x.py", platform) is True
+        assert layers.is_app_layer("_internal/annotation_tool/x.py", platform) is False
         assert layers.is_app_layer("_internal/torch/lib/c10.so", platform) is False
         assert layers.is_app_layer("_internal/models/sam/sam2.1_small_crack_decoder.onnx", platform) is False
 

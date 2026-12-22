@@ -1,9 +1,9 @@
 """Split the PyInstaller onedir output into an app layer and a runtime layer.
 
 The app layer is our own code and data; everything else -- Python, PyQt5,
-torch, the CUDA runtime -- is the runtime layer, about 1.4 GB that almost
+the SAM models -- is the runtime layer, hundreds of MB that almost
 never changes. Publishing them separately lets a code-only release ship
-tens of MB instead of 1.5 GB.
+a few MB instead.
 
 The whitelist runs this way round on purpose: anything not named here is
 runtime, so a newly added third-party dependency changes the runtime id and
@@ -53,7 +53,6 @@ def app_layer_prefixes(platform: str | None = None) -> tuple[str, ...]:
         # on every release and layering would never engage.
         "build-info.json",
         "_internal/labeling_tool/",
-        "_internal/annotation_tool/",
     )
 
 

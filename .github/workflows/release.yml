@@ -82,7 +82,7 @@ jobs:
         with:
           # Exact: the interpreter and its DLLs are part of the runtime layer.
           python-version: "3.12.10"
-          # Keep pip's download cache (torch alone is 2.5 GB) between
+          # Keep pip's download cache between
           # releases. Keyed on the lock, so a dependency change starts clean;
           # the venv itself is still created fresh every time.
           cache: pip
@@ -115,15 +115,6 @@ jobs:
           "$env:RUNNER_TEMP\buildenv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Install dependencies
-        env:
-          SAM2_BUILD_CUDA: "0"
-          # sam2's repo has symlinks (sam2/sam2_hiera_*.yaml). Without this,
-          # git on a machine that defaults core.symlinks=false writes 30-byte
-          # placeholder files instead, and the runtime id differs from a
-          # build that resolved them. Set explicitly on both sides.
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: core.symlinks
-          GIT_CONFIG_VALUE_0: "true"
         run: |
           # Every step below uses the venv (it is first on PATH now).
           if (-not ((Get-Command python).Source -like "$env:RUNNER_TEMP\buildenv\*")) { throw "not running in the build venv" }
@@ -133,13 +124,6 @@ jobs:
           $pipArgs = $lock + @("-r", "requirements-dev.txt", "pyinstaller==6.22.3")
           python @pipArgs
           if ($LASTEXITCODE -ne 0) { throw "installing the production dependencies failed" }
-          $pipArgs = $lock + @("torch==2.5.1", "torchvision==0.20.1", "--index-url", "https://download.pytorch.org/whl/cu124")
-          python @pipArgs
-          if ($LASTEXITCODE -ne 0) { throw "installing torch failed" }
-          # sam2's build needs the torch installed above (no CUDA extension: SAM2_BUILD_CUDA=0)
-          $pipArgs = $lock + @("--no-build-isolation", "git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4")
-          python @pipArgs
-          if ($LASTEXITCODE -ne 0) { throw "installing sam2 failed" }
 
       - name: Build exe
         run: pyinstaller --noconfirm --log-level WARN packaging/labeling_tool.spec
@@ -147,7 +131,7 @@ jobs:
       - name: Selftest packaged exe
         run: |
           # The one check kept in CI: 15 seconds, and it stops a bundle that
-          # cannot import torch or compose the sam2 config from being published.
+          # cannot import its libraries or run the SAM models from being published.
           . packaging/ci/bounded.ps1
           $code = Invoke-Bounded -Path dist\LM_LabelingTool\LM_LabelingTool.exe `
             -CallArgs @("--selftest=full") -TimeoutSec 300 -What "selftest on the build output"
@@ -327,7 +311,7 @@ jobs:
           # read the annotation fetch the real tag themselves.
 
       # v0.2.21's first run died with "No space left on device" while pip
-      # unpacked the torch + CUDA wheels: runner image 20261111 left less free
+      # unpacked the build's wheels: runner image 20261111 left less free
       # disk than 20261002 had, with the same packages. Drop preinstalled
       # toolchains this job never uses. Runner-only: the app is built in the
       # pinned image, so this cannot move the runtime id. hostedtoolcache is
@@ -459,7 +443,7 @@ jobs:
         with:
           path: ~/.cache/lt-builder-pip
           key: builder-pip-${{ hashFiles('packaging/build-lock-linux.txt', 'packaging/build-constraints.txt', 'requirements.txt', 'requirements-dev.txt', 'packaging/linux/builder.Dockerfile') }}
-          # A lock change still reuses the ~3 GB of torch/CUDA wheels it did not touch.
+          # A lock change still reuses the wheels it did not touch.
           # builder.yml fills this cache on main (same key -- a test checks
           # it), where tags can read it; a cache written on a tag cannot be
           # read by the next tag.
@@ -491,7 +475,8 @@ jobs:
         run: |
           set -euo pipefail
           # The Linux twin of the Windows job's reused installer: xz -9 over
-          # the ~1.7 GB torch + CUDA payload is ~16 of ~28 minutes, and on a
+          # the runtime payload is the slowest step (16 of 28 minutes when it
+          # was 1.7 GB, before the GPU libraries were removed), and on a
           # code-only release that payload is the previous release's byte for
           # byte. reuse_deb.py rewrites only the control member's Version and
           # refuses (exit 3) when Depends, the maintainer scripts or the
@@ -549,10 +534,8 @@ jobs:
           set -euo pipefail
           # GitHub release assets must stay below 2 GiB -- the Windows job's
           # counterpart of this check (test_the_size_ceiling_only_binds_on_published_builds).
-          # The deb carries the full CUDA wheel set at ~1.8 GB (xz -9; the
-          # runtime part alone was 1,895,565,776 bytes in CI run
-          # 36969300396), so it is the one Linux asset that could
-          # realistically grow into that ceiling. Checked whenever the
+          # The deb came close (~1.8 GB) while it carried the CUDA wheels;
+          # without them it is far below, and this check keeps it so. Checked whenever the
           # release compression is used (a tag, or a manual rehearsal): a
           # fast-compressed dry run is legitimately larger for the same bytes.
           ver="${LT_VERSION#v}"
