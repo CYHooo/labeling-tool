@@ -87,3 +87,22 @@ def test_no_bundle_from_source_or_elsewhere(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     assert app_paths.mac_bundle() is None
     assert app_paths.build_info_dir() == Path(app_paths.app_home())
+
+
+@pytest.mark.parametrize("platform, styles", [
+    ("darwin", ["Fusion"]), ("linux", []), ("win32", [])])
+def test_only_macos_gets_the_fusion_style(platform, styles):
+    """Native Mac widgets are larger than the panel was laid out for, and
+    ignore parts of the dark theme."""
+    from labeling_tool.app import apply_widget_style
+
+    class App:
+        def __init__(self):
+            self.styles = []
+
+        def setStyle(self, name):
+            self.styles.append(name)
+
+    app = App()
+    apply_widget_style(app, platform)
+    assert app.styles == styles

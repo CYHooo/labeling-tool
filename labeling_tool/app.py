@@ -106,6 +106,15 @@ def apply_desktop_identity(app, platform: str = sys.platform) -> None:
         app.setDesktopFileName(DESKTOP_ID)
 
 
+def apply_widget_style(app, platform: str = sys.platform) -> None:
+    """macOS draws what the stylesheet leaves out (spin boxes, tool buttons)
+    with native widgets: larger than the panels are laid out for and not
+    dark. Fusion is what the theme was made on; Windows and Linux keep the
+    style they have."""
+    if platform == "darwin":
+        app.setStyle("Fusion")
+
+
 def _start_app_logging() -> None:
     """app.log for this run: hooks for uncaught errors and Qt warnings, and a
     first line naming the build. Never fatal (see setup_app_log)."""
@@ -200,6 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     # Apply the dark theme app-wide so the login/fetch dialogs and every
     # QMessageBox match the main window (set before the first dialog shows).
     from labeling_tool.core.window.styles import STYLESHEET
+    apply_widget_style(app)          # before the sheet, which builds on it
     app.setStyleSheet(STYLESHEET)
     # Qt's own button texts (OK, Cancel, ...) follow the UI language too.
     from labeling_tool.core.i18n import qt_text
