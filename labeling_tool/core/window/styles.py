@@ -1,6 +1,8 @@
 """Dark theme stylesheet for the main window."""
 
-STYLESHEET = """
+import sys
+
+STYLESHEET_TEMPLATE = """
         QMainWindow, QDialog, QWidget#sidePanel, QWidget#listColumn {
             background-color: #1f2329;
             color: #e0e0e0;
@@ -259,3 +261,15 @@ STYLESHEET = """
         }
         QTableCornerButton::section { background-color: #232830; border: none; }
         """
+
+
+def platform_fonts(sheet: str, macos: bool) -> str:
+    """The sheet with font families this platform has. macOS knows no
+    "monospace" family and would fall back to a proportional font, which
+    breaks the columns of the shortcut list; Menlo ships with every Mac."""
+    if not macos:
+        return sheet
+    return sheet.replace("font-family: monospace;", "font-family: Menlo, monospace;")
+
+
+STYLESHEET = platform_fonts(STYLESHEET_TEMPLATE, macos=sys.platform == "darwin")
