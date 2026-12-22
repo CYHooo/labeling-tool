@@ -320,18 +320,21 @@ def test_the_linux_job_pins_2204_not_latest():
     assert job["runs-on"] == "ubuntu-22.04"
 
 
-def test_release_needs_both_builds():
+def test_release_needs_every_build():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "needs: [build-windows, build-linux]" in text
+    assert "needs: [build-windows, build-linux, build-macos]" in text
+    # the job whose dmgs were tried on real Macs, not a copy of its steps
+    assert "uses: ./.github/workflows/macos.yml" in text
 
 
-def test_release_asserts_all_four_assets_are_present():
+def test_release_asserts_all_six_assets_are_present():
     # A build that fails on one platform must not produce a release carrying
     # only the other: clients look for one name and find nothing, silently.
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "LM_LabelingTool-Setup-v" in text
     release = text[text.index("\n  release:"):]
-    assert release.count("checker.full_asset_name(") == 2
+    assert release.count("checker.full_asset_name(") == 4
+    assert "checker.MAC_ARM" in release and "checker.MAC_INTEL" in release
     assert release.count("checker.update_asset_name(") == 2
 
 
@@ -374,7 +377,7 @@ def test_the_merged_checksums_are_verified_before_publishing(workflow):
     names = [s.get("name") for s in steps]
     verify = next(i for i, s in enumerate(steps)
                   if "(cd out && sha256sum -c SHA256SUMS.txt)" in s.get("run", ""))
-    assert names.index("Merge the two platforms' assets and checksums into one release") < verify
+    assert names.index("Merge every platform's assets and checksums into one release") < verify
     publish = next(i for i, s in enumerate(steps)
                    if "softprops/action-gh-release" in s.get("uses", ""))
     assert verify < publish

@@ -147,7 +147,8 @@ def test_app_update_text_carries_no_reinstall_warning():
     assert i18n.tr("update_full_warning") not in text
 
 
-def test_full_update_text_warns_about_the_reinstall():
+def test_full_update_text_warns_about_the_reinstall(monkeypatch):
+    monkeypatch.setattr(checker, "current_platform", lambda: checker.WINDOWS)
     text = update_ui.prompt_text(_info("full", 1536 * 1024 * 1024))
     assert "1.3.1" in text
     assert "1536" in text

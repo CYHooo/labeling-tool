@@ -10,12 +10,15 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from labeling_tool.core.app_paths import app_home
+from labeling_tool.core.app_paths import build_info_dir
 
 BUILD_INFO_NAME = "build-info.json"
 DEV_VERSION = "0.0.0-dev"
 # The lite variant was dropped in v1.3.0; see the rebrand design doc 2.1.
-VARIANTS = ("full",)
+# Every build is "full" now. "production" is what Intel Mac packages carried
+# while a few-shot tool existed that they lacked; an installed one must still
+# read as a release build, or it would never be offered an update.
+VARIANTS = ("full", "production")
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,7 @@ class BuildInfo:
 
 def read_build_info(home: Path | None = None) -> BuildInfo:
     """Read build-info.json; anything missing or malformed reads as a dev build."""
-    base = Path(home) if home is not None else app_home()
+    base = Path(home) if home is not None else build_info_dir()
     try:
         # utf-8-sig: a BOM in a hand-edited or Windows-tool-written
         # build-info.json must not silently make this look malformed and

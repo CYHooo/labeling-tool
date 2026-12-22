@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from pathlib import Path
 
 # Prevent cv2's bundled Qt plugins from clashing with PyQt5 (same guard the
 # original labeling GUI uses).
 os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"] = ""
 
-from PyQt5.QtCore import QSize
+from PyQt5.QtCore import QSize, QTimer
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication
 
@@ -44,6 +45,30 @@ def apply_desktop_identity(app, platform: str = sys.platform) -> None:
         app.setDesktopFileName(DESKTOP_ID)
 
 
+def apply_widget_style(app, platform: str = sys.platform) -> None:
+    """macOS draws what the stylesheet leaves out (spin boxes, tool buttons)
+    with native widgets: larger than the panels are laid out for and not
+    dark. Fusion is what the theme was made on; Windows and Linux keep the
+    style they have."""
+    if platform == "darwin":
+        app.setStyle("Fusion")
+
+
+# Long enough for the sign-in window to be up and drawn.
+_CLEANUP_DELAY_MS = 10_000
+
+
+def _clean_up_after_update_later(bundle) -> None:
+    """macOS: delete the previous version an update left beside `bundle`,
+    but only after this one has shown a window for a while. If it crashes on
+    the way there, the previous version is the user's only working copy.
+    Off the UI thread: it is several hundred MB. Cut short by a quit, the
+    next start does the rest."""
+    from labeling_tool.update import mac
+    QTimer.singleShot(_CLEANUP_DELAY_MS, lambda: threading.Thread(
+        target=mac.cleanup, args=(bundle,), name="update-cleanup", daemon=True).start())
+
+
 def _start_app_logging() -> None:
     """app.log for this run: hooks for uncaught errors and Qt warnings, and a
     first line naming the build. Never fatal (see setup_app_log)."""
@@ -60,13 +85,38 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     from labeling_tool.core import app_paths
     from labeling_tool.update import patch
+    from labeling_tool.core.certs import use_bundled_certificates
+    use_bundled_certificates()
     headless = "--apply-update" in argv or any(a.startswith("--selftest") for a in argv)
     if not headless:
         # Not for --apply-update: it runs as root (pkexec), and a root-owned
         # app.log would lock the user's own app out of its log. The
         # unprivileged app logs the outcome instead.
         _start_app_logging()
-    if app_paths.is_frozen():
+    from labeling_tool.update import checker
+    leftovers_of = None
+    if app_paths.is_frozen() and checker.is_mac():
+        # The .app is signed as a whole: nothing may be written inside it,
+        # so patch's recovery never runs here. An update replaced the whole
+        # bundle instead (update/mac.py).
+        from labeling_tool.update import mac
+        try:
+            bundle = app_paths.mac_bundle()
+            if bundle is not None:
+                if not headless:
+                    home = mac.restore_displaced(bundle)
+                    if home is not None:
+                        # This is the previous version of an update that was
+                        # cut short. It just moved back to the installed
+                        # path, which makes this process's own paths stale:
+                        # start again from there.
+                        vlog().warning("moved back to %s after an interrupted update", home)
+                        mac.relaunch(home)
+                        return 0
+                    leftovers_of = bundle       # removed once a window is up
+        except Exception as exc:  # noqa: BLE001 - starting matters more
+            vlog().warning("update clean-up skipped: %s: %s", type(exc).__name__, exc)
+    elif app_paths.is_frozen():
         # A swap interrupted by a crash or power cut is undone before the
         # app does anything else. On Linux the app runs unprivileged and
         # /opt is root-owned, so this can be refused; the next root-run
@@ -116,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     # Apply the dark theme app-wide so the login/fetch dialogs and every
     # QMessageBox match the main window (set before the first dialog shows).
     from labeling_tool.core.window.styles import STYLESHEET
+    apply_widget_style(app)          # before the sheet, which builds on it
     app.setStyleSheet(STYLESHEET)
     # Qt's own button texts (OK, Cancel, ...) follow the UI language too.
     from labeling_tool.core.i18n import qt_text
@@ -131,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     check_for_updates(None)
     start_periodic_checks()
+    if leftovers_of is not None:
+        _clean_up_after_update_later(leftovers_of)
 
     base = key = ""
     workspace = manifest = focus = None

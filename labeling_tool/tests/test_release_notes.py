@@ -19,12 +19,18 @@ def test_check_korean_rejects_han_and_requires_hangul():
         release_notes.check_korean("   ")
 
 
-def test_body_links_the_two_packages_and_marks_the_notes():
+def test_body_links_every_package_and_marks_the_notes():
     body = release_notes.build_body("0.2.0", "- 첫 번째 단일 설치 파일 배포")
     base = f"https://github.com/{checker.GITHUB_REPO}/releases/download/v0.2.0/"
     assert f"[EXE]({base}{checker.full_asset_name('0.2.0', checker.WINDOWS)})" in body
     assert f"({base}{checker.full_asset_name('0.2.0', checker.LINUX)})" in body
-    assert "x86-64 (64-bit)" in body
+    head = body.split(checker.NOTES_START)[0]
+    rows = [line for line in head.splitlines() if line.startswith("|")]
+    assert len({line.count("|") for line in rows}) == 1, "every row has every column"
+    intel = next(line for line in rows if "x86-64 (64-bit)" in line)
+    arm = next(line for line in rows if "ARM64" in line)
+    assert f"({base}{checker.full_asset_name('0.2.0', checker.MAC_INTEL)})" in intel
+    assert f"({base}{checker.full_asset_name('0.2.0', checker.MAC_ARM)})" in arm
     assert checker.extract_notes(body) == "- 첫 번째 단일 설치 파일 배포"
 
 

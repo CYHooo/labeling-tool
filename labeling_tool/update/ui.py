@@ -7,6 +7,9 @@ Two kinds of update (checker.UpdateInfo.kind):
   * "full" -- the Setup exe / the deb, 1.5 GB or more, needed when the
               runtime layer changed. Downloaded only once the user agrees,
               then handed to the installer.
+
+macOS only ever gets "full": its dmg, which replaces the whole .app
+(labeling_tool.update.mac, _install_mac below).
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from PyQt5.QtWidgets import (
 from labeling_tool.core import app_paths, net_download
 from labeling_tool.core.i18n import tr
 from labeling_tool.logging_setup import vlog
-from labeling_tool.update import checker, installer, patch, state
+from labeling_tool.update import checker, installer, mac, patch, state
 from labeling_tool.update.version import read_build_info
 
 UPDATE, LATER, SKIP = "update", "later", "skip"
@@ -162,7 +165,10 @@ def prompt_text(info) -> str:
     text = tr("update_available", version=info.version)
     if info.kind == "full":
         text += tr("update_download_size", size=info.total_size // (1024 * 1024))
-        text += tr("update_full_warning")
+        if not checker.is_mac():
+            # macOS takes the whole dmg every time: "the runtime changed"
+            # would be untrue there.
+            text += tr("update_full_warning")
     return text
 
 
@@ -244,10 +250,14 @@ def _progress_callback(bar: QProgressDialog, total_size: int):
     return on_progress
 
 
+def _releases_url() -> str:
+    """Where a user downloads a package by hand."""
+    return f"https://github.com/{checker.GITHUB_REPO}/releases/latest"
+
+
 def _report_failure(parent, kind: str, exc) -> None:
     QMessageBox.critical(parent, tr("update_failed_title"),
-                         tr("update_failed_msg", type=kind, exc=exc,
-                            url=f"https://github.com/{checker.GITHUB_REPO}/releases/latest"))
+                         tr("update_failed_msg", type=kind, exc=exc, url=_releases_url()))
 
 
 def _install_zip(parent, info) -> bool:
@@ -271,6 +281,8 @@ def _install_zip(parent, info) -> bool:
 
 def _install_full(parent, info) -> bool:
     """Download the full installer, verify it and hand over."""
+    if checker.is_mac():
+        return _install_mac(parent, info)
     # A fresh directory per download avoids the TOCTOU on a fixed,
     # user-writable path and stops packages (1.5 GB or more) accumulating
     # forever under a single well-known name.
@@ -314,6 +326,96 @@ def _hand_over(parent, info, paths, target_dir) -> bool:
         return False
     _report_failure(parent, "dpkg", detail)
     return False
+
+
+# -- macOS: the whole .app, from the dmg ---------------------------------------
+
+_MAC_BLOCKED = {
+    mac.TRANSLOCATED: "update_mac_blocked_translocated",
+    mac.DISK_IMAGE: "update_mac_blocked_disk_image",
+    mac.NOT_WRITABLE: "update_mac_blocked_not_writable",
+}
+
+
+def _discard_download(target_dir: Path) -> None:
+    """Delete a download directory's files and the directory itself. Not
+    recursive on purpose: a dmg volume that refused to detach may still be
+    mounted in a subdirectory, which then simply stays."""
+    try:
+        for child in target_dir.iterdir():
+            if child.is_file():
+                child.unlink(missing_ok=True)
+        target_dir.rmdir()
+    except OSError:
+        pass
+
+
+def _install_mac(parent, info) -> bool:
+    """macOS full update. True = the new version is in place and (unless the
+    user was told otherwise) starting; the caller quits this process.
+    Never raises: this runs inside Qt slots, where an exception aborts."""
+    try:
+        return _install_mac_steps(parent, info)
+    except Exception as exc:  # noqa: BLE001 - network / disk / anything unforeseen
+        vlog().exception("update failed")
+        _report_failure(parent, type(exc).__name__, exc)
+        return False
+
+
+def _install_mac_steps(parent, info) -> bool:
+    bundle = app_paths.mac_bundle()
+    # Before the download: an install that cannot be replaced should not
+    # cost the user several hundred MB to find that out.
+    blocked = mac.preflight(bundle)
+    if blocked:
+        vlog().info("update not possible from %s: %s", bundle, blocked)
+        QMessageBox.warning(parent, tr("update_title"),
+                            tr(_MAC_BLOCKED.get(blocked, "update_mac_blocked_other"),
+                               url=_releases_url()))
+        return False
+    cache_root = app_paths.user_cache_home()
+    cache_root.mkdir(parents=True, exist_ok=True)
+    target_dir = Path(tempfile.mkdtemp(prefix="update-", dir=cache_root))
+    try:
+        asset = info.assets[0]
+        dmg = target_dir / asset.name
+        bar = _progress_dialog(parent)
+        try:
+            net_download.download_file(asset.url, dmg, asset.sha256,
+                                       progress=_progress_callback(bar, info.total_size))
+        except net_download.DownloadCancelled:
+            return False
+        finally:
+            bar.close()
+        try:
+            # Mounting, copying and verifying take a while: off the UI
+            # thread, behind the notice.
+            _wait_off_ui_thread(
+                parent, tr("update_mac_installing"),
+                lambda: mac.install_dmg(dmg, bundle, info.version, work_dir=target_dir))
+        except mac.MacUpdateError as exc:
+            vlog().info("update install failed at %s: %s", exc.reason, exc)
+            if exc.reason == mac.ROLLBACK:
+                # The one failure that moved the installed app.
+                QMessageBox.critical(parent, tr("update_failed_title"),
+                                     tr("update_mac_rollback_failed_msg",
+                                        name=exc.path.name, url=_releases_url()))
+            else:
+                QMessageBox.warning(parent, tr("update_failed_title"),
+                                    tr("update_mac_failed_msg", detail=exc,
+                                       url=_releases_url()))
+            return False
+    finally:
+        _discard_download(target_dir)
+    vlog().info("update %s installed; restarting", info.version)
+    try:
+        started = mac.relaunch(bundle)
+    except Exception:  # noqa: BLE001 - the update is in place regardless
+        vlog().exception("relaunch after update failed")
+        started = False
+    if not started:
+        QMessageBox.information(parent, tr("update_title"), tr("update_mac_restart_msg"))
+    return True
 
 
 # -- app-layer zip: cache, apply, restart -------------------------------------
@@ -489,10 +591,12 @@ def _offer(parent, found, home) -> None:
         if found.kind == "app":
             _show_ready_status(found.version)
         return
-    if prompt_and_install(parent, found, home) and checker.current_platform() == checker.WINDOWS:
+    if prompt_and_install(parent, found, home) and (
+            checker.current_platform() == checker.WINDOWS or checker.is_mac()):
         # Windows: the installer (or the restarted app) replaces this
-        # process, so quit now. Linux: a deb was installed in place and the
-        # user was told to restart; a zip already restarted the app.
+        # process, so quit now. macOS: the new .app is in place and
+        # starting. Linux: a deb was installed in place and the user was
+        # told to restart; a zip already restarted the app.
         QApplication.quit()
 
 

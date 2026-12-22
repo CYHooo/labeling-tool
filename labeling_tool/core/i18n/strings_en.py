@@ -257,6 +257,34 @@ STRINGS = {
         "Open a terminal and run:\nsudo apt-get install -f\n\n{detail}",
     "update_linux_restart_title":      "Update installed",
     "update_linux_restart_msg":        "The update installed successfully. Please restart the app.",
+    # macOS: the whole .app is replaced from a dmg (update/mac.py).
+    "update_mac_installing":           "Installing the update… please wait.",
+    "update_mac_blocked_translocated":
+        "The app cannot update itself right now: it is not running from the "
+        "Applications folder.\n\n"
+        "Quit the app, move LM_LabelingTool into the Applications folder, then "
+        "open it from there.",
+    "update_mac_blocked_disk_image":
+        "The app cannot update itself right now: it is running straight from "
+        "the installer file (dmg).\n\n"
+        "Quit the app, move LM_LabelingTool into the Applications folder, then "
+        "open it from there.",
+    "update_mac_blocked_not_writable":
+        "The app cannot update itself right now: this user account may not "
+        "change the folder the app is in.\n\n"
+        "Download the new version and install it yourself:\n{url}",
+    "update_mac_blocked_other":
+        "The app cannot update itself the way it is installed.\n\n"
+        "Download the new version and install it yourself:\n{url}",
+    "update_mac_failed_msg":
+        "The update could not be installed. You can keep using this version.\n\n"
+        "Try again later, or download it manually:\n{url}\n\n{detail}",
+    "update_mac_rollback_failed_msg":
+        "Something went wrong during the update and the app is now named "
+        "“{name}”.\n\n"
+        "Quit the app, then open “{name}” in the same folder: it puts itself "
+        "back. If it does not open, download and install it again:\n{url}",
+    "update_mac_restart_msg":          "The update is installed. Please open the app again.",
 
     # --- viewer main window (labeling_tool/ui/main_window.py) ---
     "vmw_btn_upload":                  "Upload to EC2",

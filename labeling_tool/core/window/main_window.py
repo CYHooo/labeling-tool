@@ -17,7 +17,7 @@ from labeling_tool.core.constants import (
 )
 from labeling_tool.core import i18n
 from labeling_tool.core import settings as ui_settings
-from labeling_tool.core.i18n import tr, language_manager
+from labeling_tool.core.i18n import key_names, tr, language_manager
 from labeling_tool.core.mask_io import load_origin_and_layers
 from labeling_tool.core.mask_codec import encode_layers
 from labeling_tool.core.classes import ClassRegistry, CRACK_ID, SPALLING_ID
@@ -255,7 +255,8 @@ class MainWindow(QMainWindow):
                          (self._btn_redo, "Ctrl+Y / Ctrl+Shift+Z"),
                          (self._btn_sam_commit, "Enter"), (self._btn_sam_cancel, "Esc"),
                          (self._btn_sam_undo, "Ctrl+Z")):
-            btn.setToolTip(self.tr_("tip_shortcut", shortcut=key))
+            btn.setToolTip(self.tr_(
+                "tip_shortcut", shortcut=key_names.platform_key_names(key)))
 
     def _open_log_folder(self):
         """Open the folder holding app.log in the file manager, so a user

@@ -12,6 +12,10 @@ and the rare package that is legitimately pinned to different versions on
 each platform (an upstream release split, not drift) must be listed in
 VERSION_MAY_DIFFER with a reason. Enforced by
 labeling_tool/tests/test_lock_parity.py.
+
+The two macOS locks (build-lock-macos-arm64.txt, build-lock-macos-x86_64.txt)
+are held to the Linux lock by compare_macos(): the same versions, plus what
+only a macOS build needs.
 """
 
 from __future__ import annotations
@@ -42,6 +46,13 @@ VERSION_MAY_DIFFER: dict[str, str] = {
                 "while the Linux wheels continue to 5.15.19 and beyond; "
                 "upstream publishes the two platforms on different version "
                 "lines, so there is no shared version to pin to.",
+}
+
+
+# Needed to BUILD on macOS and nowhere else.
+MACOS_ONLY: dict[str, str] = {
+    "macholib": "PyInstaller reads and rewrites Mach-O headers with it and "
+                "declares the dependency for sys_platform == 'darwin' only.",
 }
 
 
@@ -76,4 +87,35 @@ def compare(win_text: str, linux_text: str) -> list[str]:
             f"{name}: only in the {side} lock and not declared in "
             f"lock_parity.PLATFORM_ONLY -- add it there with a reason, or "
             f"pin it on both sides")
+    return problems
+
+
+def compare_macos(linux_text: str, mac_text: str) -> list[str]:
+    """Every way a macOS lock departs from the Linux lock without a declared
+    reason; empty means it is the Linux lock for macOS."""
+    linux, mac = parse_lock(linux_text), parse_lock(mac_text)
+    problems: list[str] = []
+    for name in sorted(mac):
+        if name in PLATFORM_ONLY:
+            problems.append(f"{name}: declared in PLATFORM_ONLY as a Windows- or "
+                            f"Linux-only package, but the macOS lock pins it")
+        elif name in MACOS_ONLY:
+            continue
+        elif name not in linux:
+            problems.append(
+                f"{name}: only in the macOS lock and not declared in "
+                f"lock_parity.MACOS_ONLY -- add it there with a reason, or pin "
+                f"it in build-lock-linux.txt as well")
+        elif linux[name] != mac[name]:
+            problems.append(
+                f"{name}: linux pins {linux[name]}, macos pins {mac[name]} "
+                f"-- sync them, or the platforms differ")
+    for name in sorted(set(linux) - set(mac)):
+        if name in PLATFORM_ONLY:
+            continue
+        problems.append(
+            f"{name}: in the linux lock but missing from the macOS "
+            f"lock -- pin it, or declare why macOS does not need it")
+    for name in sorted(set(MACOS_ONLY) - set(mac)):
+        problems.append(f"{name}: missing from the macOS lock; {MACOS_ONLY[name]}")
     return problems

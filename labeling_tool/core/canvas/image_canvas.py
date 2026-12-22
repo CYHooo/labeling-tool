@@ -16,6 +16,7 @@ from labeling_tool.core.canvas.stroke_thinning import thin_stroke_into
 from labeling_tool.core.canvas.mask_history import MaskHistory
 from labeling_tool.core.sam.crack_trace import TraceTooFar, trace
 from labeling_tool.core.sam.predictor import crop_window, SAM_CROP_PX
+from labeling_tool.core.wheel_zoom import wheel_zoom_factor
 
 
 def _mask_to_origin(m: np.ndarray | None, h: int, w: int) -> np.ndarray:
@@ -641,10 +642,10 @@ class ImageCanvas(QWidget):
     def wheelEvent(self, event):
         if self._pixmap is None:
             return
-        delta = event.angleDelta().y()
-        if delta == 0:
+        angle = event.angleDelta()
+        factor = wheel_zoom_factor(angle.x(), angle.y(), 1.15)
+        if factor is None:
             return
-        factor = 1.15 if delta > 0 else (1 / 1.15)
         if self.viewport.zoom_at(event.x(), event.y(), factor,
                                  self.width(), self.height()):
             self.update()

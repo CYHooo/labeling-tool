@@ -74,3 +74,58 @@ def test_an_undeclared_version_mismatch_is_still_reported_even_if_name_looks_pla
     problems = lock_parity.compare("totallyundeclaredpkg==1.0\n",
                                    "totallyundeclaredpkg==2.0\n")
     assert any("totallyundeclaredpkg" in p for p in problems)
+
+
+# ---- macOS: the Linux lock, plus what macOS needs -----------------------
+MAC_LOCKS = {
+    "arm64": REPO / "packaging" / "build-lock-macos-arm64.txt",
+    "x86_64": REPO / "packaging" / "build-lock-macos-x86_64.txt",
+}
+LINUX_TEXT = LINUX_LOCK.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("arch", sorted(MAC_LOCKS))
+def test_the_macos_locks_are_the_linux_lock_plus_what_macos_needs(arch):
+    problems = lock_parity.compare_macos(
+        LINUX_TEXT, MAC_LOCKS[arch].read_text(encoding="utf-8"))
+    assert problems == [], "\n".join(problems)
+
+
+def test_both_macs_install_the_same_packages():
+    arm, intel = (lock_parity.parse_lock(path.read_text(encoding="utf-8"))
+                  for path in MAC_LOCKS.values())
+    assert arm == intel
+
+
+def test_no_macos_lock_pins_a_cuda_package_or_a_local_build_label():
+    for path in MAC_LOCKS.values():
+        pins = lock_parity.parse_lock(path.read_text(encoding="utf-8"))
+        assert not [n for n in pins if n.startswith("nvidia-") or n == "triton"]
+        assert not [n for n, v in pins.items() if "+" in v], "PyPI has no +cu124 builds"
+
+
+def test_every_macos_declaration_states_a_reason():
+    for name, reason in lock_parity.MACOS_ONLY.items():
+        assert name == name.lower(), f"{name} must be lowercased"
+        assert len(reason.strip()) > 20, f"{name}: reason too thin to audit"
+
+
+def test_macos_version_drift_is_reported():
+    problems = lock_parity.compare_macos("numpy==1.26.4\n", "numpy==1.27.0\nmacholib==1\n")
+    assert len(problems) == 1 and "numpy" in problems[0]
+
+
+def test_a_package_missing_from_a_macos_lock_is_reported():
+    problems = lock_parity.compare_macos("numpy==1.26.4\n", "macholib==1\n")
+    assert any("numpy" in p and "missing" in p for p in problems)
+
+
+def test_a_windows_only_or_undeclared_package_in_a_macos_lock_is_reported():
+    windows = lock_parity.compare_macos("", "pefile==1.0\nmacholib==1\n")
+    assert any("pefile" in p for p in windows)
+    extra = lock_parity.compare_macos("", "onlymac==1.0\nmacholib==1\n")
+    assert any("onlymac" in p for p in extra)
+
+
+def test_macholib_is_required_in_a_macos_lock():
+    assert any("macholib" in p for p in lock_parity.compare_macos("", ""))

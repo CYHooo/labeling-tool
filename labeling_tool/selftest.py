@@ -1,7 +1,8 @@
 """``LM_LabelingTool.exe --selftest=full``: import-level smoke test for builds.
 
 CI runs it on the packaged exe right after PyInstaller to catch modules and
-data files missing from the bundle. It never shows a window. The windowed exe has no console, so the report is also
+data files missing from the bundle. It never shows a window. The windowed
+exe has no console, so the report is also
 written to ``<user_data_home>/selftest.log``.
 """
 
@@ -11,8 +12,9 @@ import faulthandler
 import importlib
 import importlib.util
 import os
+import sys
 
-from labeling_tool.core.app_paths import user_data_home
+from labeling_tool.core.app_paths import is_frozen, user_data_home
 
 COMMON_MODULES = (
     "numpy", "cv2", "skimage", "onnxruntime", "requests",
@@ -79,6 +81,18 @@ def _check_login_dialog() -> None:
     LoginDialog().deleteLater()
 
 
+def _check_certificates() -> None:
+    """macOS: urllib finds the packaged CA certificates (core/certs.py). The
+    build machine has its own, so a download there would prove nothing."""
+    import ssl
+    import certifi
+    if os.environ.get("SSL_CERT_FILE") != certifi.where():
+        raise RuntimeError(f"SSL_CERT_FILE is {os.environ.get('SSL_CERT_FILE')!r}")
+    count = ssl.create_default_context().cert_store_stats()["x509_ca"]
+    if not count:
+        raise RuntimeError(f"no CA certificates in {certifi.where()}")
+
+
 def _checks(variant: str):
     """(name, callable) pairs; each callable raises on failure."""
     for mod in COMMON_MODULES:
@@ -87,6 +101,8 @@ def _checks(variant: str):
     yield "SAM2.1 ONNX inference", _check_sam_inference
     yield "Qt login dialog (offscreen)", _check_login_dialog
     yield "SVG icons render", _check_svg_icons
+    if is_frozen() and sys.platform == "darwin":
+        yield "CA certificates for downloads", _check_certificates
 
 
 def run_selftest(variant: str) -> int:

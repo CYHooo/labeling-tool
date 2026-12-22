@@ -35,7 +35,11 @@ def register_shortcuts(window: "MainWindow") -> None:
     QShortcut(QKeySequence(Qt.Key_Return), window, window._on_confirm)
     QShortcut(QKeySequence(Qt.Key_Enter), window, window._on_confirm)
     QShortcut(QKeySequence(Qt.Key_Escape), window, window._on_escape)
+    # Backspace as well: it is the delete key of a Mac keyboard, and of
+    # many laptops on the other platforms. A focused input box keeps both
+    # keys for its own text (Qt asks it first, through ShortcutOverride).
     QShortcut(QKeySequence(Qt.Key_Delete), window, window._on_bbox_delete)
+    QShortcut(QKeySequence(Qt.Key_Backspace), window, window._on_bbox_delete)
 
 
 class _LetterShortcutsPassThrough(QObject):

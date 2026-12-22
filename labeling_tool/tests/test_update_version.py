@@ -29,7 +29,7 @@ def test_unknown_variant_is_rejected(tmp_path):
 def test_defaults_to_app_home(monkeypatch, tmp_path):
     import labeling_tool.update.version as v
     (tmp_path / BUILD_INFO_NAME).write_text(json.dumps({"version": "9.9.9", "variant": "full"}))
-    monkeypatch.setattr(v, "app_home", lambda: tmp_path)
+    monkeypatch.setattr(v, "build_info_dir", lambda: tmp_path)
     assert read_build_info().version == "9.9.9"
 
 

@@ -27,10 +27,12 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 | `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB（`xz -9`） | Linux 手动下载；运行时变化时的完整更新 |
 | `update-v<版本>-<runtime id>-windows.zip` | 约 1–2 MB | Windows 增量更新（仅应用层，程序自动下载） |
 | `update-v<版本>-<runtime id>-linux.zip` | 约 1–2 MB | Linux 增量更新（仅应用层，程序自动下载） |
-| `SHA256SUMS.txt` | 很小 | 以上四个文件的校验码 |
+| `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 250 MB | macOS（Apple Silicon）手动下载和应用内更新 |
+| `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 约 250 MB | macOS（Intel）手动下载和应用内更新 |
+| `SHA256SUMS.txt` | 很小 | 以上六个文件的校验码 |
 | Source code (zip / tar.gz) | — | GitHub 自动生成，无法关闭 |
 
-发布前门槛：四个文件与 `SHA256SUMS.txt` 必须齐全且校验码对应，否则不发布。
+发布前门槛：六个文件与 `SHA256SUMS.txt` 必须齐全且校验码对应，否则不发布。
 
 ## 发布步骤
 
@@ -105,7 +107,7 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 
 页面正文由 `packaging/release_notes.py` 自动生成，全部为韩语：
 
-1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb 直链）；
+1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb、macOS 两个 dmg 的直链）；
 2. 下面是 tag 注释正文，位于 `<!-- notes:start -->` 与 `<!-- notes:end -->` 之间
    （标题由注释自己写，例如 `## 주요 변경 사항`；生成器不再另加标题，也不再附文件说明）；
 3. 最下面是 GitHub 自动列出的 Assets。
@@ -280,8 +282,80 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 只影响对应平台的 runtime id。已安装用户在运行时未变的平台上收到约 1–2 MB 的 zip，运行时变了的平台
 则收到完整包的提示。两个平台共用一个 tag，发布节奏是绑在一起的。
 
+## macOS 构建
+
+`.github/workflows/macos.yml` 构建两个 dmg，本身**不发布任何东西**。`release.yml` 把它作为 `build-macos` 任务调用，
+所以正式包和测试包走的是同一套步骤；三个平台全部成功才会发布。
+
+| 架构 | Runner | 锁文件 | 产物 |
+|---|---|---|---|
+| Apple Silicon | `macos-15` | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos-arm64.dmg` |
+| Intel | `macos-15-intel` | `packaging/build-lock-macos-x86_64.txt` | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` |
+
+### 怎么运行
+
+- 打版本 tag（或手动运行 `release`）时自动运行。tag 构建使用正式版本号。
+- 只要测试包时手动运行：Actions 页面选择 `macos` → Run workflow，或 `gh workflow run macos.yml --ref <分支>`。
+  版本号是 `dev-<commit 前 7 位>`，程序把它当作开发版本，不会检查更新。
+- `macos-arm64` 等了 15 分钟后显示 cancelled，提示 “not acquired by Runner”：GitHub 没有空闲的机器，与代码无关。
+  用 `gh run rerun <run id> --failed` 只重跑失败的任务；在此之前不会发布。
+
+运行结束后，在该次运行页面底部的 Artifacts 里有两类文件：
+
+- `LM_LabelingTool-macos-<架构>-dev-<sha>`：dmg 和 `SHA256SUMS.txt`。
+- `macos-diag-macos-<架构>-dev-<sha>`：测试日志、已安装的包列表、二进制检查结果、启动日志，以及登录界面的截图
+  `sign-in-macos-<架构>.png`（runner 没有屏幕会话时没有截图）。
+
+### 构建脚本做了什么
+
+所有步骤都在 `packaging/ci/macos-build.sh` 里，CI 只是调用它。在自己的 Mac 上也是同一条命令
+（需要 Python 3.12 和 Xcode 命令行工具）：
+
+```bash
+LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
+```
+
+1. 新建 venv。先按锁文件把所有包下载成 **macOS 13 可用的 wheel**，再只从这个目录安装。原因：macOS 15 上的
+   pip 会优先选最新的 wheel（scipy 1.17.1 有一个要求 macOS 14 的版本），装进去之后程序在 macOS 13 上就起不来了。
+2. 测试套件（后台）和 PyInstaller 同时运行。
+3. 把 `build-info.json` 写入 `Contents/Resources`，**然后**做 ad-hoc 签名并验证。签名之后包内任何文件都不能再改。
+4. 对签名后的 `.app` 运行自检（`--selftest=full`），同时生成 dmg，
+   并用 `packaging/macho_audit.py` 检查包内每个二进制的架构和最低系统版本。
+5. 只读挂载 dmg，对里面的副本再验证签名、再自检，并用真实窗口启动一次（自检用的是 offscreen，不会加载
+   macOS 的窗口插件）。
+6. 用程序自己的更新模块，把临时目录里的一份副本替换成 dmg 里的程序，再验证签名并自检。
+7. 生成 `SHA256SUMS.txt`。
+
+决定安装包能不能用的步骤（安装依赖、构建、签名、自检、dmg）失败会立即停止。测试套件、二进制检查、
+启动检查失败时**仍然会生成 dmg**，在最后的 Summary 里列出并让这次运行标红——所以运行是红色时，先看构建步骤
+末尾的 Summary，dmg 可能仍然值得拿到实机上试。所有等待都有上限，不会无声地挂到 job 超时。
+
+### 签名与首次打开
+
+没有 Apple Developer 账号，所以只有 ad-hoc 签名、没有公证。用户第一次打开时需要到
+「系统设置 → 隐私与安全性」点击「仍要打开」，步骤写在三份 README 的 macOS 一节里。
+
+### 锁文件与升级依赖
+
+两份 macOS 锁文件的版本必须与 `build-lock-linux.txt` 一致，另外加上 PyInstaller 在 macOS 上才需要的 `macholib`。
+`packaging/lock_parity.py` 的 `compare_macos()` 和 `labeling_tool/tests/test_lock_parity.py` 会检查这一点，
+所以升级依赖时三份文件要一起改。改完后确认每个版本在 macOS 上有可用的文件：
+
+```bash
+pip download --no-deps --only-binary=:all: --python-version 3.12 \
+    --platform macosx_13_0_arm64 -d /tmp/wheels-arm64 -r packaging/build-lock-macos-arm64.txt
+```
+
+（`antlr4-python3-runtime` 和 `iopath` 只有源码包，这条命令会在它们那里报错；去掉 `--only-binary=:all:`
+就是构建脚本实际使用的命令。Intel 把 `arm64` 换成 `x86_64`。）
+
+### 图标
+
+`labeling_tool/resources/icon.icns` 由 `packaging/make_icon.py` 生成并提交到仓库（Pillow 在 Linux 上就能写 ICNS）。
+修改图标后重新运行该脚本，`.ico`、`.png` 和 `.icns` 会一起更新。
+
 ## CI 的手动运行
 
-在 Actions 页面（或 `gh workflow run release.yml`）手动运行 `release`，两个平台默认用快速压缩构建，
+在 Actions 页面（或 `gh workflow run release.yml`）手动运行 `release`，Windows 和 Linux 默认用快速压缩构建（macOS 总是一样），
 只上传构建产物、不发布。勾选 `release_compression`（命令行 `-f release_compression=true`）后，会像真正的
 发布那样使用发布级压缩并强制检查资产大小上限——仍然不发布。**打 tag 之前先这样演练一次。**
