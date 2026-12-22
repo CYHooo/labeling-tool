@@ -280,6 +280,33 @@ STRINGS = {
         "터미널을 열고 다음을 실행하세요:\nsudo apt-get install -f\n\n{detail}",
     "update_linux_restart_title":      "업데이트 설치 완료",
     "update_linux_restart_msg":        "업데이트가 정상적으로 설치되었습니다. 앱을 다시 시작해 주세요.",
+    # macOS: the whole .app is replaced from a dmg (update/mac.py).
+    "update_mac_installing":           "업데이트를 설치하는 중입니다… 잠시 기다려 주세요.",
+    "update_mac_blocked_translocated":
+        "지금은 자동으로 업데이트할 수 없습니다. 프로그램이 ‘응용 프로그램’ 폴더가 "
+        "아닌 곳에서 실행되고 있습니다.\n\n"
+        "프로그램을 종료하고 LM_LabelingTool을 ‘응용 프로그램’ 폴더로 옮긴 뒤, "
+        "거기에서 다시 여세요.",
+    "update_mac_blocked_disk_image":
+        "지금은 자동으로 업데이트할 수 없습니다. 프로그램이 설치 파일(dmg) 안에서 "
+        "바로 실행되고 있습니다.\n\n"
+        "프로그램을 종료하고 LM_LabelingTool을 ‘응용 프로그램’ 폴더로 옮긴 뒤, "
+        "거기에서 다시 여세요.",
+    "update_mac_blocked_not_writable":
+        "지금은 자동으로 업데이트할 수 없습니다. 이 사용자 계정에는 프로그램이 "
+        "설치된 폴더를 변경할 권한이 없습니다.\n\n"
+        "새 버전을 직접 내려받아 설치하세요:\n{url}",
+    "update_mac_blocked_other":
+        "이 설치 방식에서는 자동으로 업데이트할 수 없습니다.\n\n"
+        "새 버전을 직접 내려받아 설치하세요:\n{url}",
+    "update_mac_failed_msg":
+        "업데이트를 설치하지 못했습니다. 지금 버전은 그대로 사용할 수 있습니다.\n\n"
+        "나중에 다시 시도하거나 직접 내려받으세요:\n{url}\n\n{detail}",
+    "update_mac_rollback_failed_msg":
+        "업데이트 도중 문제가 생겨 프로그램 이름이 ‘{name}’으로 바뀌었습니다.\n\n"
+        "프로그램을 종료한 뒤 같은 폴더에 있는 ‘{name}’을 열면 원래대로 "
+        "돌아갑니다. 열리지 않으면 직접 내려받아 다시 설치하세요:\n{url}",
+    "update_mac_restart_msg":          "업데이트가 설치되었습니다. 프로그램을 다시 열어 주세요.",
 
     # --- app / startup ---
     "app_fewshot_loading":             "Few-shot 모델 로딩 중… 잠시 기다려 주세요.",

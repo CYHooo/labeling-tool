@@ -128,7 +128,29 @@ def main(argv: list[str] | None = None) -> int:
         # app.log would lock the user's own app out of its log. The
         # unprivileged app logs the outcome instead.
         _start_app_logging()
-    if app_paths.is_frozen():
+    from labeling_tool.update import checker
+    if app_paths.is_frozen() and checker.is_mac():
+        # The .app is signed as a whole: nothing may be written inside it,
+        # so patch's recovery never runs here. An update replaced the whole
+        # bundle instead (update/mac.py); what it left beside it goes now.
+        from labeling_tool.update import mac
+        try:
+            bundle = app_paths.mac_bundle()
+            if bundle is not None:
+                if not headless:
+                    home = mac.restore_displaced(bundle)
+                    if home is not None:
+                        # This is the previous version of an update that was
+                        # cut short. It just moved back to the installed
+                        # path, which makes this process's own paths stale:
+                        # start again from there.
+                        vlog().warning("moved back to %s after an interrupted update", home)
+                        mac.relaunch(home)
+                        return 0
+                mac.cleanup(bundle)
+        except Exception as exc:  # noqa: BLE001 - starting matters more
+            vlog().warning("update clean-up skipped: %s: %s", type(exc).__name__, exc)
+    elif app_paths.is_frozen():
         # A swap interrupted by a crash or power cut is undone before the
         # app does anything else. On Linux the app runs unprivileged and
         # /opt is root-owned, so this can be refused; the next root-run
