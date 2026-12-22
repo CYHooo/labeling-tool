@@ -239,3 +239,357 @@ def test_the_bundle_identifier_matches_nothing_else_in_the_repo_by_accident():
     """One identifier, defined once: macOS keys preferences, the quarantine
     record and the updater's own checks on it."""
     assert SPEC.read_text(encoding="utf-8").count("com.lastmile.labelingtool") == 1
+
+
+# ---- packaging/ci/macos-build.sh ---------------------------------------------
+import os  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+
+BUILD_SH = REPO / "packaging" / "ci" / "macos-build.sh"
+LINUX_SH = REPO / "packaging" / "ci" / "linux-build.sh"
+needs_bash = pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None,
+                                reason="sources the bash script")
+
+
+def _script() -> str:
+    return BUILD_SH.read_text(encoding="utf-8")
+
+
+def _commands(text: str) -> list[str]:
+    """Logical lines: backslash continuations joined, comments dropped."""
+    joined = re.sub(r"\\\n\s*", " ", text)
+    return [line.strip() for line in joined.splitlines()
+            if line.strip() and not line.strip().startswith("#")]
+
+
+def _main_body() -> str:
+    text = _script()
+    return text[text.index("\nmain() {"):]
+
+
+def _bash(snippet: str, timeout: float = 30, **env) -> subprocess.CompletedProcess:
+    """Run `snippet` with the script's functions loaded (sourcing it must
+    not start a build)."""
+    return subprocess.run(
+        ["bash", "-c", f'source "{BUILD_SH}"\nset +e\n{snippet}'],
+        capture_output=True, text=True, timeout=timeout,
+        env={**os.environ, "LT_KILL_GRACE": "0.2", **env})
+
+
+def test_the_build_script_is_executable_and_parses():
+    assert BUILD_SH.stat().st_mode & 0o111
+    if os.name != "nt" and shutil.which("bash"):
+        subprocess.run(["bash", "-n", str(BUILD_SH)], check=True, timeout=30)
+
+
+def test_the_build_script_keeps_the_pins_it_shares_with_the_other_platforms():
+    text = _script()
+    commit = re.search(r"sam2\.git@([0-9a-f]{40})", LINUX_SH.read_text(encoding="utf-8")).group(1)
+    assert f'SAM2_COMMIT="{commit}"' in text
+    assert "git+https://github.com/facebookresearch/sam2.git@$SAM2_COMMIT" in text
+    assert 'lock="packaging/build-lock-macos-$arch.txt"' in text
+    for pin in ("GIT_CONFIG_KEY_0=core.symlinks", "SAM2_BUILD_CUDA=0",
+                "packaging/labeling_tool.spec", "--python-version 3.12"):
+        assert pin in text, pin
+    # the lock decides the PyInstaller version; the script must not name another
+    assert not re.search(r"pyinstaller==", text, re.I)
+
+
+def test_the_minimum_macos_is_one_number_in_the_script_and_the_plist():
+    spec = SPEC.read_text(encoding="utf-8")
+    minimum = re.search(r'"LSMinimumSystemVersion": "([\d.]+)"', spec).group(1)
+    assert f'MIN_MACOS="{minimum}"' in _script()
+    assert '--platform "macosx_${MIN_MACOS/./_}_$arch"' in _script()
+    assert '--max-macos "$MIN_MACOS" --arch "$arch"' in _script()
+
+
+def test_each_architecture_builds_its_own_variant():
+    text = _script()
+    assert 'arm64) arch="arm64"; variant="full" ;;' in text
+    assert 'x86_64) arch="x86_64"; variant="production" ;;' in text
+    assert '"--selftest=$variant"' in text
+    assert 'export LT_VARIANT="$variant" LT_VERSION' in text
+
+
+def test_packages_are_downloaded_capped_then_installed_from_that_folder_only():
+    """pip on macOS 15 prefers scipy's macOS 14 wheel; installing from the
+    capped download is what keeps the app able to start on macOS 13."""
+    commands = [c for c in _commands(_script()) if "-m pip " in c]
+    downloads = [c for c in commands if "pip download" in c]
+    installs = [c for c in commands if "pip install" in c]
+    assert len(downloads) == 1 and len(installs) == 2
+    assert "--no-deps" in downloads[0] and "--platform" in downloads[0] and '-r "$lock"' in downloads[0]
+    for command in installs:
+        assert '--no-index --find-links "$wheels"' in command, command
+        assert "--no-deps" in command, command
+    assert '-r "$lock"' in installs[0]
+    body = _main_body()
+    assert body.index("pip download") < body.index("check_wheelhouse ") < body.index("pip install")
+    assert body.index("pip install") < body.index("-m pip check") < body.index("-m PyInstaller")
+
+
+def test_build_info_is_written_before_signing_and_nothing_touches_the_app_after():
+    body = _main_body()
+    order = ['"$app/Contents/Resources/build-info.json" "$version" "$variant" "$LT_COMMIT"',
+             'codesign --force --deep -s - "$app"',
+             'verify_signature "$app"',
+             'run_selftest "$app" "$variant"',
+             'hdiutil attach -nobrowse -readonly',
+             'verify_signature "$copy"',
+             'run_selftest "$copy" "$variant"',
+             'launch_and_capture "$copy"',
+             'shasum -a 256 "$dmg_name" > SHA256SUMS.txt']
+    positions = [body.index(marker) for marker in order]
+    assert positions == sorted(positions), list(zip(order, positions))
+    assert "codesign --verify --deep --strict" in _script()
+    # signed exactly once, and verified again after the app has been run
+    assert body.count("codesign --force") == 1
+    after_signing = body[body.index("codesign --force"):]
+    assert after_signing.count('verify_signature "$app"') == 2
+    for write in ('> "$app', '>> "$app', 'cp ', 'touch ', 'mv '):
+        offenders = [c for c in _commands(after_signing) if write in c and "$app" in c.split(write, 1)[1]
+                     and '"$diag' not in c.split(write, 1)[1]]
+        assert not offenders, offenders
+
+
+def test_the_dmg_holds_the_app_and_an_applications_link_under_the_clients_name():
+    text = _script()
+    assert "checker.full_asset_name(version, platform_id)" in text
+    assert "checker.current_platform() != platform_id" in text
+    assert 'ln -s /Applications "$stage/Applications"' in text
+    assert 'ditto "$app" "$stage/$APP_NAME.app"' in text
+    assert "hdiutil create" in text and "-format UDZO" in text
+    assert '[ "$(readlink "$MOUNT_POINT/Applications")" = "/Applications" ]' in text
+    assert 'APP_NAME="LM_LabelingTool"' in text
+    # and the name the script asks for is the one the updater will look for
+    from labeling_tool.update import checker
+    assert checker.full_asset_name("dev-abc1234", "macos-arm64") == \
+        "LM_LabelingTool-vdev-abc1234-macos-arm64.dmg"
+
+
+def test_every_wait_in_the_build_script_is_bounded():
+    """macOS has no `timeout`; a hung pip, codesign or hdiutil would sit
+    silent until the job's own limit."""
+    commands = _commands(_script())
+    for needle in ("-m pip download", "-m pip install", "-m pip check", "-m PyInstaller",
+                   "-m venv", "codesign --force", "codesign --verify", "hdiutil create",
+                   "hdiutil attach", 'hdiutil detach "$MOUNT_POINT"', "screencapture -x",
+                   '"--selftest=$variant"'):
+        hits = [c for c in commands if needle in c and not c.startswith("echo ")]
+        assert hits, needle
+        for command in hits:
+            assert re.search(r"\bbounded \d+ ", command), command
+    # background work is collected with a limit, never a bare `wait`
+    for command in commands:
+        if re.search(r"(^|[;&|]\s*)wait\b", command) and "wait_bounded" not in command:
+            assert command.startswith('wait "$pid"'), command
+    body = _main_body()
+    for pid in ("$TESTS_PID", "$dmg_pid", "$audit_pid"):
+        assert re.search(r"wait_bounded \d+ \"[^\"]+\" \"" + re.escape(pid) + '"', body), pid
+
+
+def test_the_build_script_uses_nothing_macos_does_not_ship():
+    """bash 3.2 and BSD userland: no GNU-only tools or bash 4 syntax."""
+    code = "\n".join(_commands(_script()))
+    for gnu in (r"\btimeout \d", r"\bsha256sum\b", r"readlink -f", r"-printf", r"sed -i",
+                r"\bmapfile\b", r"\breadarray\b", r"declare -A", r"\$\{[A-Za-z_]+(,,|\^\^)\}",
+                r"\bwait -n\b", r"xvfb-run", r"\bnproc\b"):
+        assert not re.search(gnu, code), gnu
+
+
+def test_tests_and_pyinstaller_run_side_by_side_and_failures_are_reported_late():
+    body = _main_body()
+    assert body.index("TESTS_PID=$!") < body.index("-m PyInstaller") < body.index('wait_bounded 1800 "the test suite"')
+    assert body.index("dmg_pid=$!") < body.index("audit_pid=$!") < body.index('run_selftest "$app"')
+    # the suite's result is read only after the dmg and its checksum exist
+    assert body.index("SHA256SUMS.txt") < body.index('wait_bounded 1800 "the test suite"')
+    tail = body[body.index('step "Summary"'):]
+    assert 'if [ -n "$PROBLEMS" ]; then' in tail and "exit 1" in tail
+    # the production build has no few-shot tool, so it does not run its tests
+    assert '[ "$variant" != "full" ] || test_dirs="$test_dirs annotation_tool/tests"' in body
+
+
+@needs_bash
+def test_sourcing_the_script_starts_nothing():
+    result = _bash("echo loaded")
+    assert result.returncode == 0 and result.stdout == "loaded\n", result.stderr
+
+
+@needs_bash
+@pytest.mark.skipif(sys.platform == "darwin", reason="would start a real build on a Mac")
+def test_off_macos_the_script_refuses_before_touching_anything():
+    result = subprocess.run(["bash", str(BUILD_SH)], capture_output=True, text=True, timeout=30,
+                            env={**os.environ, "LT_VERSION": "dev-test", "LT_COMMIT": "test"})
+    assert result.returncode == 1 and "macOS only" in result.stderr
+    missing = subprocess.run(["bash", str(BUILD_SH)], capture_output=True, text=True, timeout=30,
+                             env={k: v for k, v in os.environ.items() if not k.startswith("LT_")})
+    assert missing.returncode != 0 and "LT_VERSION" in missing.stderr
+
+
+@needs_bash
+def test_bounded_passes_through_the_commands_own_exit_code():
+    result = _bash("bounded 20 'failing command' bash -c 'exit 37'; echo \"code=$?\"")
+    assert "code=37" in result.stdout, result.stderr
+    result = _bash("bounded 20 'working command' true; echo \"code=$?\"")
+    assert "code=0" in result.stdout, result.stderr
+
+
+@needs_bash
+def test_bounded_stops_a_hung_command_and_its_children(tmp_path):
+    marker = tmp_path / "child.pid"
+    hung = f"bash -c 'sleep 300 & echo $! > {marker}; wait'"
+    result = _bash(f'bounded 1 "a hung build" {hung}; echo "code=$?"', timeout=25)
+    assert "code=124" in result.stdout, result.stderr
+    assert "TIMEOUT: a hung build still running after 1s" in result.stderr
+    child = int(marker.read_text())
+    state = subprocess.run(["ps", "-o", "state=", "-p", str(child)], capture_output=True, text=True)
+    assert state.stdout.strip() in ("", "Z"), "the hung command's child survived"
+
+
+@needs_bash
+def test_wait_bounded_collects_a_background_job_that_already_finished():
+    result = _bash("bash -c 'exit 5' & pid=$!; sleep 0.5; wait_bounded 20 'job' \"$pid\"; echo \"code=$?\"")
+    assert "code=5" in result.stdout, result.stderr
+
+
+def _wheelhouse(tmp_path, names):
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    for name in names:
+        (wheels / name).write_bytes(b"")
+    lock = tmp_path / "lock.txt"
+    return wheels, lock
+
+
+@needs_bash
+def test_the_wheelhouse_check_accepts_exactly_the_lock_as_macos_13_wheels(tmp_path):
+    wheels, lock = _wheelhouse(tmp_path, [
+        "numpy-1.26.4-cp312-cp312-macosx_11_0_arm64.whl",
+        "opencv_python-4.11.0.86-cp37-abi3-macosx_13_0_arm64.whl",
+        "requests-2.34.2-py3-none-any.whl",
+        "iopath-0.1.10.tar.gz", "antlr4-python3-runtime-4.9.3.tar.gz"])
+    lock.write_text("# comment\nnumpy==1.26.4\nopencv-python==4.11.0.86\nrequests==2.34.2\n"
+                    "iopath==0.1.10\nantlr4-python3-runtime==4.9.3\n", encoding="utf-8")
+    result = _bash(f'check_wheelhouse "{wheels}" full "{lock}"; echo "code=$?"')
+    assert "code=0" in result.stdout, result.stderr
+    # a source distribution is never acceptable in the build without few-shot
+    result = _bash(f'check_wheelhouse "{wheels}" production "{lock}"; echo "code=$?"')
+    assert "code=1" in result.stdout and "fell back to the source" in result.stderr
+
+
+@needs_bash
+@pytest.mark.parametrize("extra, complaint", [
+    ("scipy-1.17.1-cp312-cp312-macosx_14_0_arm64.whl", "built for macOS 14"),
+    ("opencv-python-4.11.0.86.tar.gz", "fell back to the source"),
+    ("notes.txt", "unexpected file"),
+    ("six-1.17.0-py2.py3-none-any.whl", "the lock pins 1 packages, 2 files"),
+])
+def test_the_wheelhouse_check_refuses_what_would_break_the_package(tmp_path, extra, complaint):
+    wheels, lock = _wheelhouse(tmp_path, ["numpy-1.26.4-cp312-cp312-macosx_11_0_arm64.whl", extra])
+    lock.write_text("numpy==1.26.4\n", encoding="utf-8")
+    result = _bash(f'check_wheelhouse "{wheels}" full "{lock}"; echo "code=$?"')
+    assert "code=1" in result.stdout, result.stdout + result.stderr
+    assert complaint in result.stderr
+
+
+@needs_bash
+def test_problems_are_collected_not_fatal():
+    result = _bash('note_problem "first thing"; note_problem "second thing"; printf "%s" "$PROBLEMS"')
+    assert result.returncode == 0
+    assert result.stdout == "first thing\nsecond thing\n"
+
+
+# ---- .github/workflows/macos.yml ---------------------------------------------
+MACOS_WF = REPO / ".github" / "workflows" / "macos.yml"
+RELEASE_WF = REPO / ".github" / "workflows" / "release.yml"
+
+
+def _workflow() -> dict:
+    yaml = pytest.importorskip("yaml")
+    data = yaml.safe_load(MACOS_WF.read_text(encoding="utf-8"))
+    # YAML 1.1 reads the key `on` as the boolean true
+    data["on"] = data.pop(True) if True in data else data["on"]
+    return data
+
+
+def test_the_workflow_runs_by_hand_or_on_the_macos_branch_only():
+    triggers = _workflow()["on"]
+    assert set(triggers) == {"workflow_dispatch", "push"}
+    assert triggers["push"]["branches"] == ["feat/macos"]
+    assert "tags" not in triggers["push"]
+
+
+def test_the_workflow_can_read_the_repository_and_nothing_more():
+    """It builds test packages. Publishing stays in release.yml, which is
+    not touched until the packages are confirmed on a real Mac."""
+    data = _workflow()
+    assert data["permissions"] == {"contents": "read"}
+    for job in data["jobs"].values():
+        assert "permissions" not in job
+    text = MACOS_WF.read_text(encoding="utf-8")
+    code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("#"))
+    for publishing in ("gh release", "softprops", "action-gh-release", "contents: write",
+                       "GITHUB_TOKEN", "secrets.", "packages: write", "id-token"):
+        assert publishing not in code, publishing
+    assert "macos" not in RELEASE_WF.read_text(encoding="utf-8").lower(), (
+        "release.yml builds macOS now: drop this line together with the "
+        "test-build notes in the READMEs and docs/RELEASING.md")
+
+
+def test_the_matrix_builds_each_architecture_on_its_own_runner():
+    job = _workflow()["jobs"]["build-macos"]
+    matrix = job["strategy"]["matrix"]["include"]
+    assert {(m["runner"], m["platform"]) for m in matrix} == {
+        ("macos-15", "macos-arm64"), ("macos-15-intel", "macos-x86_64")}
+    assert job["runs-on"] == "${{ matrix.runner }}"
+    assert job["strategy"]["fail-fast"] is False
+    from labeling_tool.update import checker
+    for m in matrix:
+        assert m["platform"] in (checker.MAC_ARM, checker.MAC_INTEL)
+        assert (REPO / "packaging" / f"build-lock-{m['platform']}.txt").is_file()
+
+
+def test_the_workflow_builds_with_the_script_and_a_dev_version():
+    job = _workflow()["jobs"]["build-macos"]
+    steps = job["steps"]
+    python = next(s for s in steps if s.get("uses", "").startswith("actions/setup-python@"))
+    assert python["with"]["python-version"] == "3.12.10"
+    assert python["with"]["cache-dependency-path"] == "packaging/build-lock-${{ matrix.platform }}.txt"
+    version = next(s for s in steps if s.get("name") == "Version")["run"]
+    assert 'echo "LT_VERSION=dev-$short" >> "$GITHUB_ENV"' in version
+    assert 'short="${GITHUB_SHA:0:7}"' in version
+    assert "GITHUB_REF_NAME" not in version, "never a tag's version"
+    build = [s for s in steps if "macos-build.sh" in s.get("run", "")]
+    assert len(build) == 1 and build[0]["run"] == "bash packaging/ci/macos-build.sh"
+    # a ceiling on the job and on the build step
+    assert 0 < build[0]["timeout-minutes"] < job["timeout-minutes"] <= 120
+    # QT_QPA_PLATFORM must not be set job-wide: the launch check needs a real window
+    assert "QT_QPA_PLATFORM" not in MACOS_WF.read_text(encoding="utf-8")
+
+
+def test_the_workflow_uploads_the_dmg_its_checksum_and_the_diagnostics():
+    steps = _workflow()["jobs"]["build-macos"]["steps"]
+    uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+    by_path = {s["with"]["path"]: s for s in uploads}
+    assert set(by_path) == {"out/*", "diag/*"}
+    dmg, diag = by_path["out/*"], by_path["diag/*"]
+    assert dmg["with"]["name"] == "LM_LabelingTool-${{ matrix.platform }}-${{ env.LT_VERSION }}"
+    assert dmg["with"]["compression-level"] == 0
+    # both survive a failure the script only reports at the end
+    assert "!cancelled()" in dmg["if"] and "hashFiles('out/*.dmg') != ''" in dmg["if"]
+    assert "!cancelled()" in diag["if"]
+    for upload in uploads:
+        assert 0 < upload["with"]["retention-days"] <= 14
+    # the script writes what these steps pick up
+    script = _script()
+    assert 'out="$REPO_ROOT/out" diag="$REPO_ROOT/diag"' in script
+    assert '"$diag/sign-in-$platform_id.png"' in script
+
+
+def test_the_workflow_uses_the_action_versions_the_release_does():
+    release = RELEASE_WF.read_text(encoding="utf-8")
+    for action in re.findall(r"uses: (\S+)", MACOS_WF.read_text(encoding="utf-8")):
+        assert f"uses: {action}" in release, action
