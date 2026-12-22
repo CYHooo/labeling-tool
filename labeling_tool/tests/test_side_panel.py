@@ -959,6 +959,7 @@ def test_a_sam_commit_can_be_undone(tmp_path, monkeypatch):
     try:
         c = win.canvas
         blank = c.brush_mask_spalling.copy()
+        c.current_class_id = 2
         c._sam_preview = np.full_like(blank, 0)
         c._sam_preview[2:5, 2:5] = 255
         assert c.commit_sam()

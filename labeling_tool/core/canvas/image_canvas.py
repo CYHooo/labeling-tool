@@ -2,7 +2,7 @@
 
 import numpy as np
 import cv2
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtWidgets import QApplication, QWidget
 from PyQt5.QtCore import Qt, QPoint, QPointF, pyqtSignal
 from PyQt5.QtGui import QPainter, QPen, QColor, QBrush, QPixmap
 
@@ -14,6 +14,7 @@ from labeling_tool.core.canvas.overlay_painter import paint_layer_overlays
 from labeling_tool.core.bbox import BBoxInteraction, paint_bboxes
 from labeling_tool.core.canvas.stroke_thinning import thin_stroke_into
 from labeling_tool.core.canvas.mask_history import MaskHistory
+from labeling_tool.core.sam.crack_trace import TraceTooFar, trace
 from labeling_tool.core.sam.predictor import crop_window, SAM_CROP_PX
 
 
@@ -45,6 +46,7 @@ class ImageCanvas(QWidget):
     bbox_edited = pyqtSignal()
     measure_completed = pyqtSignal(float)   # pixel distance of the 2-point line
     history_changed = pyqtSignal()          # undo / redo availability changed
+    sam_notice = pyqtSignal(str)            # i18n key of a SAM problem to show
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -110,9 +112,14 @@ class ImageCanvas(QWidget):
         self.show_highlight: bool = False
         self.show_repair15: bool = True
 
-        # ----- SAM (MobileSAM point-select for spalling) -----
+        # ----- SAM (point selection; crack tracing) -----
         self.sam_mode: bool = False
         self._sam_predictor = None                 # injected; None = unavailable
+        self._sam_crack_predictor = None           # for line classes (the crack)
+        # Tracing joins clicks along a crack instead of asking the model. Its
+        # lines go straight into _sam_accum; the points only mark the way.
+        self.sam_trace: bool = False
+        self._trace_points: list[tuple[int, int]] = []
         self._origin_bgr: np.ndarray | None = None  # kept for predictor.set_image
         self._sam_points: list[tuple[int, int]] = []
         self._sam_labels: list[int] = []
@@ -123,7 +130,7 @@ class ImageCanvas(QWidget):
         self._sam_current: np.ndarray | None = None  # current region's own mask
         # Unconfirmed point steps, so Ctrl+Z / Ctrl+Y walk SAM clicks like any
         # other edit. Each entry is the state before (undo) / after (redo) one
-        # click: (points, labels, crop, accum); the masks are re-predicted.
+        # click (see _sam_step_state); the masks are re-predicted.
         self._sam_undo: list[tuple] = []
         self._sam_redo: list[tuple] = []
 
@@ -330,9 +337,43 @@ class ImageCanvas(QWidget):
             self.unsetCursor()
         self.update()
 
-    def set_sam_predictor(self, predictor) -> None:
-        """Inject the MobileSAM predictor (None when unavailable)."""
+    def set_sam_predictor(self, predictor, crack=None) -> None:
+        """Inject the SAM predictors (None when unavailable): `predictor`
+        for area classes, `crack` for line classes (default: the same)."""
         self._sam_predictor = predictor
+        self._sam_crack_predictor = crack if crack is not None else predictor
+
+    def _active_sam_predictor(self):
+        return (self._sam_predictor
+                if self.class_registry.is_area(self.current_class_id)
+                else self._sam_crack_predictor)
+
+    def set_sam_trace(self, enabled: bool) -> None:
+        """Switch between selecting by points and tracing between clicks.
+        What is selected so far stays in the preview."""
+        enabled = bool(enabled)
+        if enabled == self.sam_trace:
+            return
+        self.sam_trace = enabled
+        self._trace_points = []
+        if enabled:
+            self._finalize_current_region()
+        self.history_changed.emit()
+        self.update()
+
+    def leave_sam_class(self, new_cid: int) -> bool:
+        """Call before current_class_id changes to `new_cid`. Lines and areas
+        have different models, so going from one to the other first writes the
+        unconfirmed selection into the class it was made for; returns True if
+        something was written. Between two areas the selection is kept."""
+        if (self.class_registry.is_area(new_cid)
+                == self.class_registry.is_area(self.current_class_id)):
+            return False
+        committed = self.commit_sam()
+        self._clear_sam_state()
+        self.set_sam_trace(False)
+        self.update()
+        return committed
 
     def set_sam_mode(self, enabled: bool) -> None:
         self.sam_mode = bool(enabled)
@@ -349,6 +390,7 @@ class ImageCanvas(QWidget):
         self._sam_encoded_crop = None
         self._sam_accum = None
         self._sam_current = None
+        self._trace_points = []
         self._sam_undo = []
         self._sam_redo = []
         if had_steps:
@@ -358,7 +400,12 @@ class ImageCanvas(QWidget):
         return self._sam_preview is not None
 
     def _sam_add_point(self, ix: int, iy: int, label: int) -> None:
-        if self._sam_predictor is None or self._origin_bgr is None:
+        predictor = self._active_sam_predictor()
+        if predictor is None or self._origin_bgr is None:
+            return
+        if self.sam_trace:
+            if int(label) == 1:
+                self._trace_to(int(ix), int(iy))
             return
         # A positive click OUTSIDE the current crop means a NEW region: finalize
         # the current region into the accumulated preview (keeping earlier
@@ -371,21 +418,53 @@ class ImageCanvas(QWidget):
             self._finalize_current_region()
         if self._sam_crop is None:
             h, w = self._origin_bgr.shape[:2]
-            self._sam_crop = crop_window(h, w, int(ix), int(iy), SAM_CROP_PX)
+            self._sam_crop = crop_window(h, w, int(ix), int(iy),
+                                         getattr(predictor, "crop_px", SAM_CROP_PX))
         self._sam_points.append((int(ix), int(iy)))
         self._sam_labels.append(int(label))
+        self._sam_recompute()
+        self.history_changed.emit()
+
+    def _trace_to(self, ix: int, iy: int) -> None:
+        """Join (ix, iy) to the previous trace point; the first point only
+        marks where the line starts."""
+        before = self._sam_step_state()
+        if self._trace_points:
+            try:
+                QApplication.setOverrideCursor(Qt.WaitCursor)
+                try:
+                    line = trace(self._origin_bgr, self._trace_points[-1], (ix, iy))
+                finally:
+                    QApplication.restoreOverrideCursor()
+            except TraceTooFar:
+                self.sam_notice.emit("sam_trace_too_far")
+                return
+            except Exception:
+                from labeling_tool.logging_setup import vlog
+                vlog().exception("crack trace failed")
+                self.sam_notice.emit("sam_failed")
+                return
+            drawn = np.zeros(self._origin_bgr.shape[:2], np.uint8)
+            drawn[line[:, 1], line[:, 0]] = 255
+            self._sam_accum = self._combine_preview(self._sam_accum, drawn)
+        self._sam_undo.append(before)
+        self._sam_redo = []
+        self._trace_points = [*self._trace_points, (ix, iy)]
         self._sam_recompute()
         self.history_changed.emit()
 
     def _sam_step_state(self) -> tuple:
         # accum is never written in place, so keeping a reference is safe
         return (tuple(self._sam_points), tuple(self._sam_labels),
-                self._sam_crop, self._sam_accum)
+                self._sam_crop, self._sam_accum,
+                self.sam_trace, tuple(self._trace_points))
 
     def _sam_restore(self, state: tuple) -> None:
-        points, labels, self._sam_crop, self._sam_accum = state
+        (points, labels, self._sam_crop, self._sam_accum,
+         self.sam_trace, trace_points) = state
         self._sam_points = list(points)
         self._sam_labels = list(labels)
+        self._trace_points = list(trace_points)
         self._sam_recompute()
 
     def _sam_encode_crop(self) -> None:
@@ -397,7 +476,11 @@ class ImageCanvas(QWidget):
         # a failed encode may leave the predictor half-updated: re-encode next time
         self._sam_encoded_crop = None
         # native-resolution crop -> SAM sees full detail at the click
-        self._sam_predictor.set_image(self._origin_bgr[y0:y1, x0:x1])
+        QApplication.setOverrideCursor(Qt.WaitCursor)       # about a second
+        try:
+            self._active_sam_predictor().set_image(self._origin_bgr[y0:y1, x0:x1])
+        finally:
+            QApplication.restoreOverrideCursor()
         self._sam_encoded_crop = self._sam_crop
 
     def _point_in_crop(self, ix: int, iy: int) -> bool:
@@ -439,7 +522,8 @@ class ImageCanvas(QWidget):
                         for (px, py) in self._sam_points]
             try:
                 self._sam_encode_crop()
-                mask_crop = self._sam_predictor.predict(crop_pts, self._sam_labels)
+                mask_crop = self._active_sam_predictor().predict(
+                    crop_pts, self._sam_labels)
                 if mask_crop.shape[:2] != (ch, cw):     # defensive: never desync sizes
                     mask_crop = cv2.resize(mask_crop, (cw, ch),
                                            interpolation=cv2.INTER_NEAREST)
@@ -449,6 +533,7 @@ class ImageCanvas(QWidget):
             except Exception:
                 from labeling_tool.logging_setup import vlog
                 vlog().exception("SAM predict failed")
+                self.sam_notice.emit("sam_failed")
                 current = None
         self._sam_current = current
         self._sam_preview = self._combine_preview(self._sam_accum, current)
@@ -480,10 +565,9 @@ class ImageCanvas(QWidget):
         return True
 
     def commit_sam(self) -> bool:
-        """OR the preview into the current area class (spalling when the
-        current class is the crack line); returns True if anything written."""
-        cid = (self.current_class_id
-               if self.class_registry.is_area(self.current_class_id) else SPALLING_ID)
+        """OR the preview into the current class, at the width it was
+        selected with; returns True if anything written."""
+        cid = self.current_class_id
         if self._sam_preview is None or self._ensure_layer(cid) is None:
             return False
         self._begin_mask_edit()
@@ -597,7 +681,8 @@ class ImageCanvas(QWidget):
             paint_single_color_overlay(
                 painter, self.viewport, self.width(), self.height(),
                 self._sam_preview, (60, 220, 90), alpha=110)
-            self._paint_sam_points(painter)
+        if self._pixmap is not None and self.sam_mode:
+            self._paint_sam_points(painter)     # a first trace point has no preview
 
         # bbox overlay (always visible, including when bbox_mode is off)
         if self._pixmap is not None:
@@ -642,10 +727,15 @@ class ImageCanvas(QWidget):
             self._overlay_key = key
         painter.drawPixmap(0, 0, self._overlay_pixmap)
 
+    def _visible_sam_points(self) -> list[tuple[int, int, int]]:
+        """(x, y, label) of every dot to draw."""
+        return ([(x, y, lab) for (x, y), lab in zip(self._sam_points, self._sam_labels)]
+                + [(x, y, 1) for x, y in self._trace_points])
+
     def _paint_sam_points(self, painter: QPainter):
         from PyQt5.QtGui import QColor, QPen
         from PyQt5.QtCore import QPointF
-        for (ix, iy), lab in zip(self._sam_points, self._sam_labels):
+        for ix, iy, lab in self._visible_sam_points():
             wx, wy = self.viewport.image_to_widget(ix, iy)
             color = QColor(60, 220, 90) if lab == 1 else QColor(230, 70, 70)
             painter.setPen(QPen(QColor(20, 20, 20), 2))

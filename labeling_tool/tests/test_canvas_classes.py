@@ -97,14 +97,14 @@ def test_sam_commits_into_the_current_area_class_and_clears_others():
     assert c.layers[4][50, 50] == 255 and c.layers[2][50, 50] == 0
 
 
-def test_sam_never_writes_crack():
+def test_sam_writes_the_crack_line_when_it_is_current():
     c = _canvas()
     c.set_sam_predictor(_Predictor())
     c.set_sam_mode(True)
     c.current_class_id = 1
     c._sam_add_point(50, 50, 1)
     assert c.commit_sam()
-    assert not c.layers[1].any() and c.layers[2][50, 50] == 255
+    assert c.layers[1][50, 50] == 255 and not c.layers[2].any()
 
 
 def test_undo_restores_a_user_class_stroke():

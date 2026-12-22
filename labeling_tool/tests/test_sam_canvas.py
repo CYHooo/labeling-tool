@@ -1,8 +1,10 @@
 import numpy as np
+import pytest
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
 from labeling_tool.core.canvas.image_canvas import ImageCanvas
+from labeling_tool.core.sam.crack_trace import TraceTooFar
 
 _app = QApplication.instance() or QApplication([])
 
@@ -70,6 +72,7 @@ def test_commit_writes_into_spalling_only():
     c = _canvas()
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c.mousePressEvent(_LeftClick(15, 15))
     edited = []
     c.mask_edited.connect(lambda: edited.append(1))
@@ -151,6 +154,7 @@ def test_sam_commit_when_loaded_mask_mismatched_origin():
     c.set_image(origin, None, spall)
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c.mousePressEvent(_LeftClick(15, 15))
     assert c.has_sam_preview()
     assert c.commit_sam() is True              # no IndexError
@@ -164,6 +168,7 @@ def test_sam_crop_maps_preview_to_full_image(monkeypatch):
     c.set_image(np.full((200, 200, 3), 30, np.uint8), None, None)
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c._sam_add_point(100, 100, 1)                 # image coords; crop centered here
     assert c._sam_crop == (68, 68, 132, 132)      # 64-window around (100,100)
     ys, xs = np.where(c._sam_preview > 0)
@@ -195,6 +200,7 @@ def test_sam_multiblock_accumulates(monkeypatch):
     c.set_image(np.full((200, 200, 3), 30, np.uint8), None, None)
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c._sam_add_point(30, 30, 1)                # region A -> crop (0,0,64,64)
     assert c._sam_crop == (0, 0, 64, 64)
     c._sam_add_point(150, 150, 1)             # region B (far) -> re-crop, A finalized
@@ -370,3 +376,183 @@ def test_a_failed_encode_on_undo_is_logged_not_raised(monkeypatch):
     assert c.undo_sam_point() is True          # back into A: encode fails, no raise
     assert c._sam_points == [(30, 30)]
     assert c.can_redo_sam_point()
+
+
+# ---------------------------------------------------------------- cracks
+class _SizedPredictor(_FakePredictor):
+    def __init__(self, crop_px):
+        super().__init__()
+        self.crop_px = crop_px
+
+
+def _crack_canvas(side=300):
+    """Crack is the current class; crack and area classes have own models."""
+    c = ImageCanvas(); c.resize(side, side)
+    c.set_image(np.full((side, side, 3), 90, np.uint8), None, None)
+    area, crack = _SizedPredictor(1024), _SizedPredictor(512)
+    c.set_sam_predictor(area, crack=crack)
+    c.set_sam_mode(True)
+    c.current_class_id = 1
+    return c, area, crack
+
+
+@pytest.fixture
+def straight_trace(monkeypatch):
+    """trace() replaced by a straight horizontal / vertical / diagonal line."""
+    import labeling_tool.core.canvas.image_canvas as IC
+
+    def fake(bgr, p0, p1):
+        n = max(abs(p0[0] - p1[0]), abs(p0[1] - p1[1])) + 1
+        if n > 200:
+            raise TraceTooFar("far")
+        return np.stack([np.linspace(p0[0], p1[0], n), np.linspace(p0[1], p1[1], n)],
+                        1).round().astype(int)
+    monkeypatch.setattr(IC, "trace", fake)
+
+
+def test_crack_commit_writes_only_the_crack_layer_at_full_width():
+    c, *_ = _crack_canvas()
+    c.layers[2][:] = 255
+    c._sam_add_point(15, 15, 1)
+    assert c.commit_sam()
+    assert int((c.layers[1] > 0).sum()) == 10 * 20      # the block, not thinned
+    assert (c.layers[2] == 255).all()
+
+
+def test_each_class_uses_its_own_predictor_and_crop():
+    c, area, crack = _crack_canvas(1500)
+    c._sam_add_point(700, 700, 1)
+    assert c._sam_crop == (444, 444, 956, 956) and area.set_image_calls == 0
+    c.leave_sam_class(2); c.current_class_id = 2
+    c._sam_add_point(700, 700, 1)
+    assert c._sam_crop == (188, 188, 1212, 1212)
+    assert (area.set_image_calls, crack.set_image_calls) == (1, 1)
+
+
+def test_leaving_the_crack_class_commits_into_crack_first():
+    c, *_ = _crack_canvas()
+    c._sam_add_point(15, 15, 1)
+    assert c.leave_sam_class(2) is True
+    assert c.layers[1].any() and not c.layers[2].any()
+    assert not c.has_sam_preview() and c.current_class_id == 1
+
+
+def test_leaving_an_area_class_for_crack_commits_into_the_area():
+    c, *_ = _crack_canvas()
+    c.current_class_id = 2
+    c._sam_add_point(15, 15, 1)
+    assert c.leave_sam_class(1) is True
+    assert c.layers[2].any() and not c.layers[1].any()
+
+
+def test_switching_between_area_classes_keeps_the_preview():
+    c, *_ = _crack_canvas()
+    c.current_class_id = 2
+    c._sam_add_point(15, 15, 1)
+    assert c.leave_sam_class(3) is False
+    assert c.has_sam_preview() and not c.layers[2].any()
+
+
+def test_a_commit_is_one_undo_step():
+    c, *_ = _crack_canvas()
+    c._sam_add_point(15, 15, 1)
+    c._sam_add_point(20, 20, 1)
+    c.commit_sam()
+    assert c.undo() and not c.layers[1].any() and not c.can_undo()
+
+
+def test_trace_draws_a_one_px_line_between_clicks(straight_trace):
+    c, _, crack = _crack_canvas()
+    c.set_sam_trace(True)
+    for x, y in ((10, 50), (60, 50), (60, 90)):
+        c._sam_add_point(x, y, 1)
+    assert int((c._sam_preview > 0).sum()) == 51 + 40
+    assert crack.set_image_calls == 0                   # no model involved
+    assert c.commit_sam() and int((c.layers[1] > 0).sum()) == 91
+    c._sam_add_point(200, 200, 1)                       # a new trace, not joined on
+    assert not c.has_sam_preview()
+
+
+def test_first_trace_click_has_no_preview_but_can_be_undone(straight_trace):
+    c, *_ = _crack_canvas()
+    c.set_sam_trace(True)
+    c._sam_add_point(10, 50, 1)
+    assert not c.has_sam_preview() and c.can_undo_sam_point()
+    assert c._visible_sam_points() == [(10, 50, 1)]     # still drawn
+    assert c.undo_sam_point() and c._visible_sam_points() == []
+
+
+def test_trace_ignores_the_right_button(straight_trace):
+    c, *_ = _crack_canvas()
+    c.set_sam_trace(True)
+    c._sam_add_point(10, 50, 0)
+    assert not c.can_undo_sam_point()
+
+
+def test_trace_keeps_the_point_selection_preview(straight_trace):
+    c, *_ = _crack_canvas()
+    c._sam_add_point(15, 15, 1)                         # block at rows 10-19
+    c.set_sam_trace(True)
+    c._sam_add_point(100, 100, 1); c._sam_add_point(120, 100, 1)
+    assert c._sam_preview[15, 15] == 255 and c._sam_preview[100, 110] == 255
+    assert c.commit_sam() and int((c.layers[1] > 0).sum()) == 200 + 21
+
+
+def test_undo_and_redo_cross_the_method_boundary(straight_trace):
+    c, *_ = _crack_canvas()
+    c._sam_add_point(15, 15, 1)
+    c.set_sam_trace(True)
+    c._sam_add_point(100, 100, 1); c._sam_add_point(120, 100, 1)
+    full = c._sam_preview.copy()
+    c.undo_sam_point(); c.undo_sam_point()
+    assert c.sam_trace and int((c._sam_preview > 0).sum()) == 200
+    c.undo_sam_point()
+    assert not c.sam_trace and not c.has_sam_preview()
+    for _ in range(3):
+        assert c.redo_sam_point()
+    assert c.sam_trace and (c._sam_preview == full).all()
+
+
+def test_back_to_points_starts_the_next_trace_afresh(straight_trace):
+    c, *_ = _crack_canvas()
+    c.set_sam_trace(True)
+    c._sam_add_point(100, 100, 1); c._sam_add_point(120, 100, 1)
+    c.set_sam_trace(False)
+    assert int((c._sam_preview > 0).sum()) == 21
+    c.set_sam_trace(True)
+    c._sam_add_point(100, 200, 1)
+    assert int((c._sam_preview > 0).sum()) == 21        # not joined to the old end
+
+
+def test_too_far_adds_no_point_and_reports(straight_trace):
+    c, *_ = _crack_canvas()
+    seen = []
+    c.sam_notice.connect(seen.append)
+    c.set_sam_trace(True)
+    c._sam_add_point(10, 10, 1)
+    c._sam_add_point(290, 10, 1)
+    assert seen == ["sam_trace_too_far"] and c._visible_sam_points() == [(10, 10, 1)]
+    c._sam_add_point(40, 10, 1)                         # continues from the first point
+    assert int((c._sam_preview > 0).sum()) == 31
+
+
+def test_a_failed_predictor_reports_and_keeps_earlier_regions():
+    c, _, crack = _crack_canvas(1500)
+    seen = []
+    c.sam_notice.connect(seen.append)
+    c._sam_add_point(300, 300, 1)
+    before = c._sam_preview.copy()
+
+    def broken(bgr):
+        raise RuntimeError("model file damaged")
+    crack.set_image = broken
+    c._sam_add_point(1300, 1300, 1)
+    assert seen == ["sam_failed"] and (c._sam_preview == before).all()
+    assert QApplication.overrideCursor() is None
+
+
+def test_leaving_for_an_area_class_turns_tracing_off(straight_trace):
+    c, *_ = _crack_canvas()
+    c.set_sam_trace(True)
+    c.leave_sam_class(2)
+    assert not c.sam_trace
