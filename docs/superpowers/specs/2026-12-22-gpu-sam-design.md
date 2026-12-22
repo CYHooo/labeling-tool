@@ -67,13 +67,20 @@
 | `core/sam/sam2_predictor.py` | 编码器可在 CPU / GPU 间切换，出错回退 |
 | `ui/main_window.py`、`core/settings.py`、`strings_*.py` | 后台启动、状态显示、开关 |
 | `app.py`、`selftest.py` | `--gpu-check`；自检确认插件文件齐全 |
+| `update/checker.py`、`update/mac.py` | Mac 新文件名、系统版本检查 |
 | `packaging/`、`.github/workflows/` | 插件和 GPU 模型打包、锁文件、macOS 14 |
 
 ## 6. 模型与依赖
 
 - onnxruntime 1.17.3 → **1.32.0**，另加 `onnxruntime-ep-webgpu` 0.6.0。版本固定；加一个测试，核对 CPU 结果与标准答案，防止以后升级时算错。
 - 新增两个 GPU 编码器（裂缝、通用）。先解决半精度的 `Resize` 问题（约 66 MB 一个）；解决不了就用全精度（约 132 MB 一个）。
-- macOS 最低版本改为 14：`Info.plist`、构建脚本、README、发布说明。macOS 13 的用户停在 v0.2.25，更新程序不能给他们推送打不开的版本。**已装的 v0.2.25 不检查系统版本**，所以韩文说明第一行要写明要求。
+- macOS 最低版本改为 14，以下几处一起改：`macos-build.sh` 的 `MIN_MACOS` 和 wheel 平台标签、`Info.plist`、
+  发布页表头「macOS 13+」、三份 README。
+- **保护 macOS 13 用户**：已装的 v0.2.24 / v0.2.25 更新时只核对签名和版本号，会把能用的程序换成打不开的新版。所以：
+  - Mac 安装包改名为 `LM_LabelingTool-v<版本>-macos14-arm64.dmg`。旧程序按旧名字查找，找不到就视为没有更新。
+  - 新程序在提示更新前先检查系统版本，不够就不提示；安装前再核对一次包内的 `LSMinimumSystemVersion`。
+  - 代价：macOS 14 以上的 v0.2.24 / v0.2.25 用户这一次也收不到程序内提示，要从网站手动下载。之后恢复正常。
+  - 测试：用旧程序的查找规则确认查不到新包；系统版本为 13 时新程序不提示、不安装。
 - 运行库变化，这个版本需要完整安装一次。
 
 ## 7. 验收
@@ -98,9 +105,10 @@
 
 ## 8. 风险与顺序
 
-1. **先在 CI 上确认 1.32.0 能在 Windows 导入**（1.29、1.30 曾经不行）。不行就在 Windows 上改用 `onnxruntime-directml`，其余设计不变，并先告诉用户。
+1. **先在 CI 上确认 1.32.0 能在 Windows 导入**（1.29、1.30 曾经不行）。用单独的 workflow 文件，不改 `release.yml` 和 `macos.yml`。
+  不行就在 Windows 上改用 `onnxruntime-directml`，其余设计不变，并先告诉用户。
 2. 升级运行库，CPU 重新验收。
 3. GPU 模型、检查、切换、回退。
-4. 界面、打包、macOS 14。
+4. 界面、打包、macOS 14。`packaging/` 和现有 workflow 放在最后改，改之前先合入最新的 `main`。
 5. 真实 APP 测试，构建测试版给 Windows 和 Mac 电脑试用。
 6. 三个平台都通过后，由用户决定何时合并和发布。
