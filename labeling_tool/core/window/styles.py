@@ -180,7 +180,10 @@ STYLESHEET_TEMPLATE = """
         QToolButton#addClassButton:hover { background-color: #3a4048; }
         QToolButton#addClassButton:disabled { background-color: #232830; }
         QPushButton#compactButton { padding: 2px 10px; min-height: 18px; }
-        QPushButton#navIconButton { padding: 6px 8px; }
+        /* narrow enough for the list column's 200 px minimum in English,
+           with fonts wider than usual */
+        QPushButton#navIconButton { padding: 6px 4px; }
+        QWidget#navRow QPushButton#primaryAction { padding: 6px 8px; }
         QFrame#listStrip { background-color: #1f2329; border: none; }
         QFrame#listStrip:hover { background-color: #2c313a; }
         QLabel#jobNameLine { color: #9ea3aa; }
