@@ -88,6 +88,7 @@ jobs:
           # A dmg is already compressed.
           compression-level: 0
           retention-days: 7
+          overwrite: true     # a re-run after a failure that still uploaded
 
       # Logs, the installed package list, the binary audit and -- when the
       # runner's screen session allows it -- a screenshot of the sign-in
@@ -100,3 +101,4 @@ jobs:
           path: diag/*
           if-no-files-found: warn
           retention-days: 7
+          overwrite: true     # a re-run after a failure that still uploaded

@@ -369,6 +369,45 @@ def test_cleanup_removes_the_previous_version_and_a_stale_copy(setup):
     assert version_of(setup.bundle) == "1.0.0"
 
 
+def test_cleanup_leaves_an_update_being_installed_alone(setup):
+    """The delayed clean-up of the last update can come due while the next
+    one is copying: it deleted the copy, and the update failed."""
+    def exchange(a, b):                 # the copy is complete and verified
+        mac.cleanup(setup.bundle)
+        assert version_of(mac.staging_path(setup.bundle)) == "1.0.1"
+        return no_exchange(a, b)
+
+    install(setup, exchange=exchange)
+    assert version_of(setup.bundle) == "1.0.1"
+
+
+def test_an_install_waits_for_a_running_cleanup(setup, monkeypatch):
+    import threading
+    make_app(mac.backup_path(setup.bundle), "0.9.0")
+    started, go_on = threading.Event(), threading.Event()
+    real = mac._remove
+
+    def slow(path):
+        if threading.current_thread() is cleaner:
+            started.set()
+            go_on.wait(5)
+        real(path)
+
+    monkeypatch.setattr(mac, "_remove", slow)
+    cleaner = threading.Thread(target=mac.cleanup, args=(setup.bundle,))
+    installer = threading.Thread(target=install, args=(setup,))
+    cleaner.start()
+    assert started.wait(5)
+    installer.start()
+    installer.join(0.2)
+    assert setup.run.calls == []
+    go_on.set()
+    cleaner.join(5)
+    installer.join(5)
+    assert version_of(setup.bundle) == "1.0.1"
+    assert version_of(mac.backup_path(setup.bundle)) == "1.0.0"
+
+
 def test_cleanup_with_nothing_left_over(setup):
     mac.cleanup(setup.bundle)
     assert version_of(setup.bundle) == "1.0.0"

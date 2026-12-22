@@ -45,6 +45,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from labeling_tool.update.version import read_build_info
@@ -233,13 +234,22 @@ def _swap(bundle: Path, staging: Path, exchange) -> None:
         raise MacUpdateError(SWAP, f"{type(exc).__name__}: {exc}") from exc
 
 
+# Held while an update is installed or an earlier one's leftovers are deleted:
+# both work on the same two names beside the app.
+_FILES_IN_USE = threading.Lock()
+
+
 def install_dmg(dmg: Path, bundle: Path, version: str, work_dir: Path | None = None,
                 runner=subprocess.run, exchange=_exchange) -> None:
     """Replace `bundle` with the LM_LabelingTool.app of `dmg`, which must be
     version `version`. Raises MacUpdateError; see the module docstring for
     what is left on disk. Blocks for as long as the copy takes: call it off
     the UI thread."""
-    dmg, bundle = Path(dmg), Path(bundle)
+    with _FILES_IN_USE:
+        _install_dmg(Path(dmg), Path(bundle), version, work_dir, runner, exchange)
+
+
+def _install_dmg(dmg: Path, bundle: Path, version: str, work_dir, runner, exchange) -> None:
     staging = staging_path(bundle)
     mount = Path(tempfile.mkdtemp(prefix="mount-", dir=work_dir or dmg.parent))
     attached = keep_staging = False
@@ -315,10 +325,16 @@ def cleanup(bundle: Path) -> None:
     (the previous version, a copy that never got installed). Never raises.
 
     A previous version that is running does nothing here -- it must not
-    delete the app that replaced it."""
+    delete the app that replaced it. Nor does it run into an update being
+    installed; the next start cleans up after both."""
     bundle = Path(bundle)
     if _displaced_from(bundle) is not None:
         return
-    for leftover in (backup_path(bundle), staging_path(bundle)):
-        if leftover.exists():
-            _remove(leftover)
+    if not _FILES_IN_USE.acquire(blocking=False):
+        return
+    try:
+        for leftover in (backup_path(bundle), staging_path(bundle)):
+            if leftover.exists():
+                _remove(leftover)
+    finally:
+        _FILES_IN_USE.release()
