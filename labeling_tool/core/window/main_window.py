@@ -136,6 +136,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(self.tr_("window_title"))
         self._refresh_job_info()
         self._btn_help.setToolTip(self.tr_("group_hint"))
+        self._btn_back_to_jobs.setText(self.tr_("btn_back_to_jobs"))
         self._refresh_list_column_tips()
         if not self._btn_sam_toggle.isEnabled():
             self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
@@ -170,14 +171,9 @@ class MainWindow(QMainWindow):
             else self.tr_("btn_bbox_on"))
         self._btn_sam_toggle.setText(self.tr_("btn_sam"))
         self._lbl_brush_size.setText(self.tr_("lbl_brush_size"))
-        self._chk_fine_annotation.setText(self.tr_("btn_fine_annotation"))
         self._btn_brush_reset.setText(self.tr_("btn_brush_reset"))
         self._btn_undo.setText(self.tr_("btn_undo"))
         self._btn_redo.setText(self.tr_("btn_redo"))
-        self._lbl_sam_method.setText(self.tr_("lbl_sam_method"))
-        self._rad_sam_points.setText(self.tr_("sam_method_points"))
-        self._rad_sam_trace.setText(self.tr_("sam_method_trace"))
-        self._rad_sam_trace.setToolTip(self.tr_("sam_trace_hint"))
         self._btn_sam_commit.setText(self.tr_("btn_sam_commit"))
         self._btn_sam_cancel.setText(self.tr_("btn_sam_cancel"))
         self._btn_sam_undo.setText(self.tr_("btn_sam_undo"))
@@ -357,11 +353,6 @@ class MainWindow(QMainWindow):
         self._btn_brush_toggle.setText(
             self.tr_("btn_brush_off") if checked else self.tr_("btn_brush_on"))
         self.canvas.update()
-
-    def _on_fine_annotation_toggle(self, checked: bool):
-        """Fine mode: keep the crack stroke's painted thickness (skip the 1px
-        thinning) so width metrics reflect the real drawn width."""
-        self.canvas.fine_annotation = bool(checked)
 
     # ------------------------------------------------------------------
     # Manual scale measurement (fallback when ArUco is not auto-detected)
@@ -600,7 +591,6 @@ class MainWindow(QMainWindow):
             picker.set_classes(entries, cur)
             picker.set_add_enabled(ok, tip)
             picker.retranslate(self.tr_("lbl_class"))
-        self._refresh_sam_method()
 
     def _set_current_class(self, cid: int) -> None:
         """Make `cid` the class the brush and SAM write (pickers, keys 1-9)."""
@@ -631,27 +621,10 @@ class MainWindow(QMainWindow):
         cid = self.canvas.current_class_id
         self._class_picker_brush.set_current(cid)
         self._class_picker_sam.set_current(cid)
-        self._refresh_sam_method()
-
-    def _refresh_sam_method(self) -> None:
-        """The click / trace choice: for line classes only, and following
-        the canvas (undo can step back into the other method)."""
-        c = self.canvas
-        self._sam_method_row.setVisible(
-            not self.class_registry.is_area(c.current_class_id))
-        for radio, on in ((self._rad_sam_points, not c.sam_trace),
-                          (self._rad_sam_trace, c.sam_trace)):
-            radio.blockSignals(True)
-            radio.setChecked(on)
-            radio.blockSignals(False)
 
     def _sam_committed_to(self, cid: int) -> str:
         return self.tr_("sam_committed_to",
                         cat=self.class_registry.display_name(cid, self.tr_))
-
-    def _on_sam_method(self, trace: bool) -> None:
-        self.canvas.set_sam_trace(trace)
-        self.status.showMessage(self.tr_("sam_trace_hint" if trace else "sam_hint"))
 
     def _on_sam_notice(self, key: str) -> None:
         self.status.showMessage(self.tr_(key))
@@ -876,7 +849,6 @@ class MainWindow(QMainWindow):
         list_column = build_list_column(self)
         side_panel = build_side_panel(self)
         self.canvas.history_changed.connect(self._refresh_undo_buttons)
-        self.canvas.history_changed.connect(self._refresh_sam_method)
         self.canvas.sam_notice.connect(self._on_sam_notice)
         self._refresh_nav_tooltips()
         self._refresh_list_column_tips()
@@ -965,6 +937,10 @@ class MainWindow(QMainWindow):
             return
         right = sizes[2]
         self._splitter.setSizes([width, max(total - width - right, 1), right])
+
+    def _on_back_to_jobs(self):
+        """The "job list" button. Overridable: here it only closes."""
+        self.close()
 
     def _collapse_list_column(self):
         if self._list_collapsed:

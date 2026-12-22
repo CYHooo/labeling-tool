@@ -99,7 +99,7 @@ def test_a_finished_run_leaves_no_hang_file(monkeypatch, tmp_path):
     assert not (tmp_path / "selftest-hang.txt").exists()
 
 
-def test_full_runs_both_sam_models_and_the_tracer():
+def test_full_runs_both_sam_models():
     checks = dict(selftest._checks("full"))
     checks["SAM2.1 ONNX models"]()
     checks["SAM2.1 ONNX inference"]()

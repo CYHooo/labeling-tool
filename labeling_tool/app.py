@@ -81,6 +81,32 @@ def _start_app_logging() -> None:
     logging_setup.log_startup(read_build_info(), i18n.current_language())
 
 
+def _choose_job(user):
+    """The login / job list screen and, for a new job, the fetch screen.
+    Returns ((workspace, manifest, focus, base, key), user), or (None, user)
+    when the user closed one of them."""
+    while True:
+        login = LoginDialog(user=user)
+        accepted = login.exec_()
+        user = login.user
+        if not accepted:
+            return None, user
+        if login.workspace is not None:
+            # a job already on this PC, with its remembered range, if any
+            return (login.workspace, login.manifest, getattr(login, "focus", None),
+                    login.base, login.key), user
+        fetch = FetchDialog(base=login.base, key=login.key)
+        if not fetch.exec_():
+            if fetch.go_back:
+                continue
+            return None, user
+        if fetch.workspace is None or fetch.manifest is None:
+            return None, user
+        # a range fetch opens on just those photos
+        return (fetch.workspace, fetch.manifest, getattr(fetch, "focus", None),
+                login.base, login.key), user
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     from labeling_tool.core import app_paths
@@ -185,52 +211,30 @@ def main(argv: list[str] | None = None) -> int:
     if leftovers_of is not None:
         _clean_up_after_update_later(leftovers_of)
 
-    base = key = ""
-    workspace = manifest = focus = None
-    # Signed in once per run: a reopened dialog (back from the fetch screen)
-    # starts on its jobs page until the user logs out.
+    # Signed in once per run: a reopened dialog (back from the fetch screen or
+    # from a job) starts on its jobs page until the user logs out.
     user = None
     while True:
-        login = LoginDialog(user=user)
-        accepted = login.exec_()
-        user = login.user
-        if not accepted:
+        job, user = _choose_job(user)
+        if job is None:
             wait_for_checks()
             return 0  # user cancelled
+        workspace, manifest, focus, base, key = job
 
-        base, key = login.base, login.key
-        if login.workspace is not None:
-            # offline: a downloaded session was opened directly
-            workspace, manifest = login.workspace, login.manifest
-            focus = getattr(login, "focus", None)  # its remembered range, if any
-            break
+        client = None
+        if base and key:
+            client = ViewerApiClient(base_url=base, api_key=key)
 
-        # online: creds entered -> fetch screen
-        fetch = FetchDialog(base=base, key=key)
-        if not fetch.exec_():
-            if fetch.go_back:
-                continue  # back to login screen, reopen LoginDialog
-            wait_for_checks()
-            return 0
-        if fetch.workspace is None or fetch.manifest is None:
-            wait_for_checks()
-            return 0
-        workspace, manifest = fetch.workspace, fetch.manifest
-        focus = getattr(fetch, "focus", None)     # a range fetch: open on those photos
-        break
-
-    client = None
-    if base and key:
-        client = ViewerApiClient(base_url=base, api_key=key)
-
-    alog().info("labeling window: job %s (%d photos, %s)", workspace.session_id,
-                len(manifest.photos), "online" if client is not None else "offline")
-    win = ViewerMainWindow(workspace, manifest, client, focus=focus, user=user)
-    win.show()
-    code = app.exec_()
-    alog().info("labeling window closed")
-    prompt_pending_update()
-    return code
+        alog().info("labeling window: job %s (%d photos, %s)", workspace.session_id,
+                    len(manifest.photos), "online" if client is not None else "offline")
+        win = ViewerMainWindow(workspace, manifest, client, focus=focus, user=user)
+        win.show()
+        code = app.exec_()
+        alog().info("labeling window closed")
+        # True = an update is being installed: the app has to quit for it.
+        if prompt_pending_update() or not getattr(win, "return_to_jobs", False):
+            return code
+        win.deleteLater()       # the next job gets a window of its own
 
 
 if __name__ == "__main__":

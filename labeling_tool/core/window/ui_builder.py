@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox,
     QButtonGroup, QListWidget, QSpinBox, QSlider, QScrollArea, QCheckBox,
     QStyle, QStyledItemDelegate, QToolButton, QDialog, QSizePolicy, QGridLayout,
-    QFrame, QRadioButton, QToolTip,
+    QFrame, QToolTip,
 )
 
 from labeling_tool.core import i18n
@@ -736,12 +736,10 @@ def _build_brush_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     lay.addLayout(size_row)
 
     action_row = QHBoxLayout()
-    window._chk_fine_annotation = QCheckBox(window.tr_("btn_fine_annotation"))
-    window._chk_fine_annotation.toggled.connect(window._on_fine_annotation_toggle)
     window._btn_brush_reset = QPushButton(window.tr_("btn_brush_reset"))
     window._btn_brush_reset.setIcon(icons.icon("rotate-ccw"))
     window._btn_brush_reset.clicked.connect(window._on_brush_reset)
-    action_row.addWidget(window._chk_fine_annotation, 1)
+    action_row.addStretch(1)
     action_row.addWidget(window._btn_brush_reset)
     lay.addLayout(action_row)
 
@@ -763,22 +761,6 @@ def _build_sam_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     window._class_picker_sam.classChosen.connect(window._set_current_class)
     window._class_picker_sam.addRequested.connect(window._on_add_class)
     lay.addWidget(window._class_picker_sam)
-    # Line classes only (see _refresh_sam_method): click to select, or trace.
-    window._sam_method_row = QWidget()
-    method = QHBoxLayout(window._sam_method_row)
-    method.setContentsMargins(0, 0, 0, 0)
-    window._lbl_sam_method = QLabel(window.tr_("lbl_sam_method"))
-    window._rad_sam_points = QRadioButton(window.tr_("sam_method_points"))
-    window._rad_sam_trace = QRadioButton(window.tr_("sam_method_trace"))
-    window._rad_sam_trace.setToolTip(window.tr_("sam_trace_hint"))
-    window._rad_sam_points.setChecked(True)
-    method.addWidget(window._lbl_sam_method)
-    for radio in (window._rad_sam_points, window._rad_sam_trace):
-        radio.setFocusPolicy(Qt.NoFocus)          # keys stay with the canvas
-        method.addWidget(radio)
-    method.addStretch(1)
-    window._rad_sam_trace.toggled.connect(window._on_sam_method)
-    lay.addWidget(window._sam_method_row)
     window._btn_sam_commit = QPushButton(window.tr_("btn_sam_commit"))
     window._btn_sam_commit.setIcon(icons.icon("check"))
     window._btn_sam_commit.clicked.connect(window._on_sam_commit)
@@ -873,6 +855,11 @@ def build_list_column(window: "MainWindow") -> QWidget:
     body_layout = QVBoxLayout(body)
     body_layout.setSpacing(8)
     body_layout.setContentsMargins(6, 8, 4, 6)
+    window._btn_back_to_jobs = QPushButton(window.tr_("btn_back_to_jobs"))
+    window._btn_back_to_jobs.setIcon(icons.icon("arrow-left"))
+    window._btn_back_to_jobs.setFocusPolicy(Qt.NoFocus)     # keys stay with the canvas
+    window._btn_back_to_jobs.clicked.connect(window._on_back_to_jobs)
+    body_layout.addWidget(window._btn_back_to_jobs)
     body_layout.addWidget(build_job_info_row(window))
     body_layout.addWidget(build_list_group(window), stretch=1)
     outer.addWidget(body)

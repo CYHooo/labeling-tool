@@ -148,7 +148,7 @@ def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(monkeypatch, pl
     assert args == ([str(REPO / "labeling_tool" / "app.py")],)
     assert set(kwargs) == {"pathex", "datas", "hiddenimports", "noarchive"}
     assert kwargs["pathex"] == [str(REPO)] and kwargs["noarchive"] is True
-    assert kwargs["hiddenimports"] == ["labeling_tool.sub", "skimage.filters", "skimage.graph"]
+    assert kwargs["hiddenimports"] == ["labeling_tool.sub"]
     resources = REPO / "labeling_tool" / "resources"
     assert kwargs["datas"] == (
         [(str(REPO / "labeling_tool" / "models" / "sam" / "*.onnx"), str(Path("models") / "sam"))]

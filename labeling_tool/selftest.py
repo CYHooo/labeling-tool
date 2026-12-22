@@ -40,9 +40,8 @@ def _check_onnx() -> None:
 
 
 def _check_sam_inference() -> None:
-    """Both models and the crack tracer run on a small grey picture."""
+    """Both SAM models run on a small grey picture."""
     import numpy as np
-    from labeling_tool.core.sam.crack_trace import trace
     from labeling_tool.core.sam.sam2_predictor import CROP_PX, LazySam2Predictor
     grey = np.full((256, 256, 3), 128, np.uint8)
     for kind in CROP_PX:
@@ -50,7 +49,6 @@ def _check_sam_inference() -> None:
         predictor.set_image(grey)
         if predictor.predict([(128, 128)], [1]).shape != (256, 256):
             raise RuntimeError(f"{kind} model returned a wrong mask size")
-    trace(grey, (10, 10), (200, 200))
 
 
 def _check_svg_icons() -> None:

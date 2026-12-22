@@ -12,9 +12,7 @@ from labeling_tool.core.qt_utils import numpy_to_qpixmap
 from labeling_tool.core.canvas.viewport import Viewport
 from labeling_tool.core.canvas.overlay_painter import paint_layer_overlays
 from labeling_tool.core.bbox import BBoxInteraction, paint_bboxes
-from labeling_tool.core.canvas.stroke_thinning import thin_stroke_into
 from labeling_tool.core.canvas.mask_history import MaskHistory
-from labeling_tool.core.sam.crack_trace import TraceTooFar, trace
 from labeling_tool.core.sam.predictor import crop_window, SAM_CROP_PX
 from labeling_tool.core.wheel_zoom import wheel_zoom_factor
 
@@ -68,19 +66,10 @@ class ImageCanvas(QWidget):
         self.class_registry = ClassRegistry()
         self.brush_mode: bool = False
         self.brush_size: int = BRUSH_DEFAULT_SIZE
-        # Fine-annotation: when True a crack stroke keeps its painted thickness
-        # (no 1px thinning on mouse release), so width metrics reflect the real
-        # drawn width. Default False = the original 1px-centerline behaviour.
-        self.fine_annotation: bool = False
-
         self._brushing: bool = False
         self._brush_erase: bool = False
         self._brush_last_pt: tuple[int, int] | None = None
         self._mouse_pos_widget: tuple[int, int] | None = None
-
-        # Coarse-annotation: a crack paint stroke is tracked separately so it
-        # can be thinned to a 1-px centerline on mouse release.
-        self._crack_stroke: np.ndarray | None = None
 
         # Overlay cache: the (expensive) mask overlay is rebuilt only when the
         # masks or the viewport change, not on every brush-cursor move.
@@ -113,14 +102,10 @@ class ImageCanvas(QWidget):
         self.show_highlight: bool = False
         self.show_repair15: bool = True
 
-        # ----- SAM (point selection; crack tracing) -----
+        # ----- SAM point selection -----
         self.sam_mode: bool = False
         self._sam_predictor = None                 # injected; None = unavailable
         self._sam_crack_predictor = None           # for line classes (the crack)
-        # Tracing joins clicks along a crack instead of asking the model. Its
-        # lines go straight into _sam_accum; the points only mark the way.
-        self.sam_trace: bool = False
-        self._trace_points: list[tuple[int, int]] = []
         self._origin_bgr: np.ndarray | None = None  # kept for predictor.set_image
         self._sam_points: list[tuple[int, int]] = []
         self._sam_labels: list[int] = []
@@ -167,7 +152,6 @@ class ImageCanvas(QWidget):
 
         self._brushing = False
         self._brush_last_pt = None
-        self._crack_stroke = None
         self.bbox_interaction.clear_for_image_switch()
         self._aruco_corners = None    # cleared until caller sets fresh ones
         self._measure_points = []     # stale measurement line off the new image
@@ -351,19 +335,6 @@ class ImageCanvas(QWidget):
                 if self.class_registry.is_area(self.current_class_id)
                 else self._sam_crack_predictor)
 
-    def set_sam_trace(self, enabled: bool) -> None:
-        """Switch between selecting by points and tracing between clicks.
-        What is selected so far stays in the preview."""
-        enabled = bool(enabled)
-        if enabled == self.sam_trace:
-            return
-        self.sam_trace = enabled
-        self._trace_points = []
-        if enabled:
-            self._finalize_current_region()
-        self.history_changed.emit()
-        self.update()
-
     def leave_sam_class(self, new_cid: int) -> bool:
         """Call before current_class_id changes to `new_cid`. Lines and areas
         have different models, so going from one to the other first writes the
@@ -374,7 +345,6 @@ class ImageCanvas(QWidget):
             return False
         committed = self.commit_sam()
         self._clear_sam_state()
-        self.set_sam_trace(False)
         self.update()
         return committed
 
@@ -393,7 +363,6 @@ class ImageCanvas(QWidget):
         self._sam_encoded_crop = None
         self._sam_accum = ()
         self._sam_current = None
-        self._trace_points = []
         self._sam_undo = []
         self._sam_redo = []
         if had_steps:
@@ -405,10 +374,6 @@ class ImageCanvas(QWidget):
     def _sam_add_point(self, ix: int, iy: int, label: int) -> None:
         predictor = self._active_sam_predictor()
         if predictor is None or self._origin_bgr is None:
-            return
-        if self.sam_trace:
-            if int(label) == 1:
-                self._trace_to(int(ix), int(iy))
             return
         # A positive click OUTSIDE the current crop means a NEW region: finalize
         # the current region into the accumulated preview (keeping earlier
@@ -428,50 +393,15 @@ class ImageCanvas(QWidget):
         self._sam_recompute()
         self.history_changed.emit()
 
-    def _trace_to(self, ix: int, iy: int) -> None:
-        """Join (ix, iy) to the previous trace point; the first point only
-        marks where the line starts."""
-        if self._trace_points and self._trace_points[-1] == (ix, iy):
-            return                          # a double click: nothing to join
-        before = self._sam_step_state()
-        if self._trace_points:
-            try:
-                QApplication.setOverrideCursor(Qt.WaitCursor)
-                try:
-                    line = trace(self._origin_bgr, self._trace_points[-1], (ix, iy))
-                finally:
-                    QApplication.restoreOverrideCursor()
-            except TraceTooFar:
-                self.sam_notice.emit("sam_trace_too_far")
-                return
-            except Exception:
-                from labeling_tool.logging_setup import vlog
-                vlog().exception("crack trace failed")
-                self.sam_notice.emit("sam_failed")
-                return
-            x0, y0 = line.min(axis=0)
-            w, h = line.max(axis=0) - (x0, y0) + 1
-            drawn = np.zeros((h, w), np.uint8)
-            drawn[line[:, 1] - y0, line[:, 0] - x0] = 255
-            self._sam_accum = (*self._sam_accum, (int(x0), int(y0), drawn))
-        self._sam_undo.append(before)
-        self._sam_redo = []
-        self._trace_points = [*self._trace_points, (ix, iy)]
-        self._sam_recompute()
-        self.history_changed.emit()
-
     def _sam_step_state(self) -> tuple:
         # patches are never written in place, so keeping references is safe
         return (tuple(self._sam_points), tuple(self._sam_labels),
-                self._sam_crop, self._sam_accum,
-                self.sam_trace, tuple(self._trace_points))
+                self._sam_crop, self._sam_accum)
 
     def _sam_restore(self, state: tuple) -> None:
-        (points, labels, self._sam_crop, self._sam_accum,
-         self.sam_trace, trace_points) = state
+        points, labels, self._sam_crop, self._sam_accum = state
         self._sam_points = list(points)
         self._sam_labels = list(labels)
-        self._trace_points = list(trace_points)
         self._sam_recompute()
 
     def _sam_encode_crop(self) -> None:
@@ -687,7 +617,7 @@ class ImageCanvas(QWidget):
                 painter, self.viewport, self.width(), self.height(),
                 self._sam_preview, (60, 220, 90), alpha=110)
         if self._pixmap is not None and self.sam_mode:
-            self._paint_sam_points(painter)     # a first trace point has no preview
+            self._paint_sam_points(painter)
 
         # bbox overlay (always visible, including when bbox_mode is off)
         if self._pixmap is not None:
@@ -732,15 +662,10 @@ class ImageCanvas(QWidget):
             self._overlay_key = key
         painter.drawPixmap(0, 0, self._overlay_pixmap)
 
-    def _visible_sam_points(self) -> list[tuple[int, int, int]]:
-        """(x, y, label) of every dot to draw."""
-        return ([(x, y, lab) for (x, y), lab in zip(self._sam_points, self._sam_labels)]
-                + [(x, y, 1) for x, y in self._trace_points])
-
     def _paint_sam_points(self, painter: QPainter):
         from PyQt5.QtGui import QColor, QPen
         from PyQt5.QtCore import QPointF
-        for ix, iy, lab in self._visible_sam_points():
+        for (ix, iy), lab in zip(self._sam_points, self._sam_labels):
             wx, wy = self.viewport.image_to_widget(ix, iy)
             color = QColor(60, 220, 90) if lab == 1 else QColor(230, 70, 70)
             painter.setPen(QPen(QColor(20, 20, 20), 2))
@@ -828,12 +753,6 @@ class ImageCanvas(QWidget):
                 self.current_class_id,
                 lambda layer: cv2.line(layer, (x1, y1), (x2, y2), 0,
                                        thickness=thickness, lineType=cv2.LINE_8))
-        # Mirror the crack paint into the stroke layer so it can be thinned
-        # to a 1-px line when the mouse is released.
-        if (self._crack_stroke is not None and not self._brush_erase
-                and self.current_class_id == CRACK_ID):
-            cv2.line(self._crack_stroke, (x1, y1), (x2, y2),
-                     255, thickness=thickness, lineType=cv2.LINE_8)
         self._touch_mask()
 
     # ------------------------------------------------------------------
@@ -905,10 +824,6 @@ class ImageCanvas(QWidget):
             if event.button() == Qt.LeftButton:
                 self._brushing = True
                 self._brush_erase = False
-                # Start tracking this crack paint stroke for release-time thinning.
-                if (self.current_class_id == CRACK_ID
-                        and self.brush_mask_crack is not None):
-                    self._crack_stroke = np.zeros_like(self.brush_mask_crack)
             elif event.button() == Qt.RightButton:
                 self._brushing = True
                 self._brush_erase = True
@@ -1001,16 +916,6 @@ class ImageCanvas(QWidget):
             return
         self._brushing = False
         self._brush_last_pt = None
-        # Coarse-annotation: collapse the just-drawn crack stroke to a
-        # 1-px centerline (only this stroke; existing crack untouched).
-        # In fine-annotation mode this thinning is skipped, so the painted
-        # thickness — already in brush_mask_crack — is kept as-is.
-        if self._crack_stroke is not None:
-            if self.brush_mask_crack is not None and not self.fine_annotation:
-                thin_stroke_into(self.brush_mask_crack, self._crack_stroke)
-                self._touch_mask()
-                self.mask_edited.emit()
-            self._crack_stroke = None
         self._end_mask_edit()
         self.update()
 

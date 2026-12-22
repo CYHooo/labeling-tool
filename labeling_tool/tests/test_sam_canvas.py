@@ -4,7 +4,6 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
 from labeling_tool.core.canvas.image_canvas import ImageCanvas
-from labeling_tool.core.sam.crack_trace import TraceTooFar
 
 _app = QApplication.instance() or QApplication([])
 
@@ -396,20 +395,6 @@ def _crack_canvas(side=300):
     return c, area, crack
 
 
-@pytest.fixture
-def straight_trace(monkeypatch):
-    """trace() replaced by a straight horizontal / vertical / diagonal line."""
-    import labeling_tool.core.canvas.image_canvas as IC
-
-    def fake(bgr, p0, p1):
-        n = max(abs(p0[0] - p1[0]), abs(p0[1] - p1[1])) + 1
-        if n > 200:
-            raise TraceTooFar("far")
-        return np.stack([np.linspace(p0[0], p1[0], n), np.linspace(p0[1], p1[1], n)],
-                        1).round().astype(int)
-    monkeypatch.setattr(IC, "trace", fake)
-
-
 def test_crack_commit_writes_only_the_crack_layer_at_full_width():
     c, *_ = _crack_canvas()
     c.layers[2][:] = 255
@@ -461,81 +446,6 @@ def test_a_commit_is_one_undo_step():
     assert c.undo() and not c.layers[1].any() and not c.can_undo()
 
 
-def test_trace_draws_a_one_px_line_between_clicks(straight_trace):
-    c, _, crack = _crack_canvas()
-    c.set_sam_trace(True)
-    for x, y in ((10, 50), (60, 50), (60, 90)):
-        c._sam_add_point(x, y, 1)
-    assert int((c._sam_preview > 0).sum()) == 51 + 40
-    assert crack.set_image_calls == 0                   # no model involved
-    assert c.commit_sam() and int((c.layers[1] > 0).sum()) == 91
-    c._sam_add_point(200, 200, 1)                       # a new trace, not joined on
-    assert not c.has_sam_preview()
-
-
-def test_first_trace_click_has_no_preview_but_can_be_undone(straight_trace):
-    c, *_ = _crack_canvas()
-    c.set_sam_trace(True)
-    c._sam_add_point(10, 50, 1)
-    assert not c.has_sam_preview() and c.can_undo_sam_point()
-    assert c._visible_sam_points() == [(10, 50, 1)]     # still drawn
-    assert c.undo_sam_point() and c._visible_sam_points() == []
-
-
-def test_trace_ignores_the_right_button(straight_trace):
-    c, *_ = _crack_canvas()
-    c.set_sam_trace(True)
-    c._sam_add_point(10, 50, 0)
-    assert not c.can_undo_sam_point()
-
-
-def test_trace_keeps_the_point_selection_preview(straight_trace):
-    c, *_ = _crack_canvas()
-    c._sam_add_point(15, 15, 1)                         # block at rows 10-19
-    c.set_sam_trace(True)
-    c._sam_add_point(100, 100, 1); c._sam_add_point(120, 100, 1)
-    assert c._sam_preview[15, 15] == 255 and c._sam_preview[100, 110] == 255
-    assert c.commit_sam() and int((c.layers[1] > 0).sum()) == 200 + 21
-
-
-def test_undo_and_redo_cross_the_method_boundary(straight_trace):
-    c, *_ = _crack_canvas()
-    c._sam_add_point(15, 15, 1)
-    c.set_sam_trace(True)
-    c._sam_add_point(100, 100, 1); c._sam_add_point(120, 100, 1)
-    full = c._sam_preview.copy()
-    c.undo_sam_point(); c.undo_sam_point()
-    assert c.sam_trace and int((c._sam_preview > 0).sum()) == 200
-    c.undo_sam_point()
-    assert not c.sam_trace and not c.has_sam_preview()
-    for _ in range(3):
-        assert c.redo_sam_point()
-    assert c.sam_trace and (c._sam_preview == full).all()
-
-
-def test_back_to_points_starts_the_next_trace_afresh(straight_trace):
-    c, *_ = _crack_canvas()
-    c.set_sam_trace(True)
-    c._sam_add_point(100, 100, 1); c._sam_add_point(120, 100, 1)
-    c.set_sam_trace(False)
-    assert int((c._sam_preview > 0).sum()) == 21
-    c.set_sam_trace(True)
-    c._sam_add_point(100, 200, 1)
-    assert int((c._sam_preview > 0).sum()) == 21        # not joined to the old end
-
-
-def test_too_far_adds_no_point_and_reports(straight_trace):
-    c, *_ = _crack_canvas()
-    seen = []
-    c.sam_notice.connect(seen.append)
-    c.set_sam_trace(True)
-    c._sam_add_point(10, 10, 1)
-    c._sam_add_point(290, 10, 1)
-    assert seen == ["sam_trace_too_far"] and c._visible_sam_points() == [(10, 10, 1)]
-    c._sam_add_point(40, 10, 1)                         # continues from the first point
-    assert int((c._sam_preview > 0).sum()) == 31
-
-
 def test_a_failed_predictor_reports_and_keeps_earlier_regions():
     c, _, crack = _crack_canvas(1500)
     seen = []
@@ -551,42 +461,22 @@ def test_a_failed_predictor_reports_and_keeps_earlier_regions():
     assert QApplication.overrideCursor() is None
 
 
-def test_leaving_for_an_area_class_turns_tracing_off(straight_trace):
-    c, *_ = _crack_canvas()
-    c.set_sam_trace(True)
-    c.leave_sam_class(2)
-    assert not c.sam_trace
-
-
-def test_a_long_trace_does_not_keep_a_full_mask_per_click(straight_trace):
-    """Undo steps once held one photo-sized mask each: 78 MB per click on a
+def test_many_regions_do_not_keep_a_full_mask_per_click():
+    """Undo steps once held one photo-sized mask each: 78 MB per region on a
     panorama, with no limit."""
     import tracemalloc
     c, *_ = _crack_canvas(3000)                        # 9 MB per full mask
-    c.set_sam_trace(True)
-    c._sam_add_point(100, 100, 1); c._sam_add_point(200, 100, 1)
+    spots = [(300 + 600 * (i % 5), 300 + 600 * (i // 5)) for i in range(15)]
+    c._sam_add_point(*spots[0], 1)
     tracemalloc.start()
     try:
-        for i in range(12):
-            c._sam_add_point(200 + 100 * (i % 2), 200 + 100 * i, 1)
+        for x, y in spots[1:]:
+            c._sam_add_point(x, y, 1)                  # each outside the last window
         held = tracemalloc.get_traced_memory()[0]
     finally:
         tracemalloc.stop()
     assert held < 3 * 9_000_000, f"{held / 1e6:.0f} MB held"
-    full = c._sam_preview.copy()
-    for _ in range(12):
+    assert int((c._sam_preview > 0).sum()) == 15 * 200
+    for _ in spots[1:]:
         c.undo_sam_point()
-    assert int((c._sam_preview > 0).sum()) == 101      # back to the first segment
-    for _ in range(12):
-        c.redo_sam_point()
-    assert (c._sam_preview == full).all()
-
-
-def test_a_second_trace_click_on_the_same_spot_is_ignored(straight_trace):
-    """A double click must not leave a one-pixel crack behind."""
-    c, *_ = _crack_canvas()
-    c.set_sam_trace(True)
-    c._sam_add_point(50, 50, 1); c._sam_add_point(50, 50, 1)
-    assert not c.has_sam_preview() and not c.commit_sam()
-    c.undo_sam_point()
-    assert not c.can_undo_sam_point()                  # one click, one step
+    assert int((c._sam_preview > 0).sum()) == 200

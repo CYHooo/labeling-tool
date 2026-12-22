@@ -18,7 +18,7 @@
 | 2026-09-21-windows-exe-packaging | Windows exe (lite / full) 패키징 | 유효 (few-shot 도구와 torch 는 2026-12-22 제거) |
 | 2026-09-23-installer-and-auto-update | Windows 설치 프로그램 + 인앱 자동 업데이트 | 유효 |
 | 2026-09-24-ui-language-settings | 앱 전체 UI 다국어(ko/zh/en) 지원 및 언어 설정 | 유효 (`docs/i18n-glossary.md` 용어표 병행) |
-| 2026-12-22-crack-sam-integration | SAM2.1 균열 클릭 선택 · 두 점 잇기, few-shot 도구 제거 | 유효 |
+| 2026-12-22-crack-sam-integration | SAM2.1 균열 클릭 선택, few-shot 도구 제거 (두 점 잇기는 제거됨) | 유효 |
 
 ## archive/
 

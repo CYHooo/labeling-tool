@@ -1,5 +1,5 @@
 """Measure crack labeling on photos with known cracks, using the app's own
-SAM predictor and tracer.
+SAM predictor.
 
     python -m tools.eval_crack_sam <folder>
 
@@ -26,14 +26,13 @@ import cv2
 import numpy as np
 from skimage.morphology import skeletonize
 
-from labeling_tool.core.sam.crack_trace import trace
 from labeling_tool.core.sam.predictor import crop_window
 from labeling_tool.core.sam.sam2_predictor import LazySam2Predictor
 
 _TOLERANCE_PX = 8
 _NEAR = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * _TOLERANCE_PX + 1,) * 2)
 # Lowest acceptable success rates (docs/superpowers/specs/2026-12-22-...).
-REQUIRED = {"1 click": 0.60, "3 clicks": 0.75, "trace": 0.75}
+REQUIRED = {"1 click": 0.60, "3 clicks": 0.75}
 _predictor = None
 _THREADS_PER_JOB = 4     # the default, one per core, chokes parallel jobs
 
@@ -65,10 +64,6 @@ def evaluate(folder: Path, item: dict) -> dict[str, bool]:
                  for x, y in clicks]
         mask = _predictor.predict(local, [1] * len(local)) > 0
         result[name] = _success(skeletonize(mask), wanted[window], cracks[window])
-    line = np.zeros((h, w), bool)
-    path = trace(photo, end0, end1)
-    line[path[:, 1], path[:, 0]] = True
-    result["trace"] = _success(line[window], wanted[window], cracks[window])
     return result
 
 

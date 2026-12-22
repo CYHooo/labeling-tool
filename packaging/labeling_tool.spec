@@ -60,8 +60,6 @@ datas += [(os.path.join(ROOT, "labeling_tool", "resources", "icons", "*.svg"),
            os.path.join("labeling_tool", "resources", "icons"))]
 # labeling_tool imports several modules lazily inside functions
 hiddenimports = collect_submodules("labeling_tool", filter=_not_tests_or_scripts)
-# Crack tracing. skimage loads its submodules lazily, so name them.
-hiddenimports += ["skimage.filters", "skimage.graph"]
 
 # Extra EXE arguments; empty off macOS, so that call is unchanged there.
 MAC_EXE = {"target_arch": MAC_ARCH} if IS_MAC else {}

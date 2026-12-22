@@ -30,8 +30,6 @@ def test_the_spec_bundles_the_models_and_no_gpu_stack():
     spec = (REPO / "packaging" / "labeling_tool.spec").read_text(encoding="utf-8")
     assert not re.search(r"torch|sam2\b|hydra|omegaconf|nvidia|annotation_tool", spec)
     assert '"models", "sam", "*.onnx"' in spec
-    for module in ("skimage.filters", "skimage.graph"):      # crack tracing
-        assert f'"{module}"' in spec
     models = sorted(p.name for p in (REPO / "labeling_tool/models/sam").glob("*.onnx"))
     assert models == ["sam2.1_small_crack_decoder.onnx",
                       "sam2.1_small_crack_encoder.int8.onnx",

@@ -53,7 +53,7 @@ The build is not signed with an Apple developer certificate or notarized, which 
 The app checks for a new version **at startup and every 4 hours while running**. To check yourself, click "Check for updates" on the login screen.
 
 - Small updates (a few MB) are downloaded in the background first, then offered. "Restart and update" applies them right away. On Ubuntu you enter your password once.
-- On macOS every update downloads the whole dmg (about 200–260 MB). The app shows the size first and, once you agree, replaces itself and restarts.
+- On macOS every update downloads the whole dmg (about 250 MB). The app shows the size first and, once you agree, replaces itself and restarts.
 - While you are labeling, the app does not interrupt you; it asks when you close the job window.
 - A large update that needs the full installer shows its size first and is never downloaded without your consent.
 - If an update fails or the power goes out midway, the app returns to the previous version.
@@ -79,10 +79,10 @@ The top of the right panel shows the job ID, inspection name and photo count; "?
 
 | Feature | What it does |
 |---|---|
-| **Brush** | Draw a crack roughly; when you release the mouse it becomes a 1 px centerline. Turn on "Fine (keep width)" to keep the drawn width. |
+| **Brush** | Paints a crack or another category at the brush's own width. For cracks, set the brush close to the real crack width: the width figures are measured from it. |
 | **Repair area** | Mark repair regions with rotatable rectangles (OBB). Overlaps are counted once. |
 | **Scale (px/cm)** | Uses the value the server computed. To correct it, use "Measure": click two points of a reference line and enter its real length. |
-| **SAM segment (cracks)** | Choose the "Crack" category and click a crack once: the connected crack is selected at its width. Right-click to exclude. If only part is selected, keep clicking, or switch the method to "Trace" and click along the crack (the points are joined by a 1 px line). Fine cracks can come out 1-2 px too wide, so check them when the width matters. |
+| **SAM segment (cracks)** | Choose the "Crack" category and click a crack once: the connected crack is selected at its width. Right-click to exclude. If only part is selected, keep clicking along the crack, and fill in what is still missing with the brush. Fine cracks can come out 1-2 px too wide, so check them when the width matters. |
 | **SAM segment (spalling · your own categories)** | Left-click to include and right-click to exclude; the region is found automatically. "Confirm" records it as the chosen (area) category; Enter also confirms. Ctrl+Z undoes the last point and Esc clears all unconfirmed points. Pressing S or moving to another photo confirms an unconfirmed selection automatically. |
 | **Highlight / 15cm zone** | Preview the highlight around cracks and the 15 cm boundary around repair areas. |
 | **Surface** | "Display · Scale" shows the photo's surface (Floor / Wall / Ceiling) and the shooting angle; if the surface is wrong, fix it with the buttons. The server decides the surface; with no value it shows "Unknown". The image list shows it in the "Side" column, with corrected values in amber. An upload sends only the surface, not the images again. |
@@ -92,6 +92,8 @@ The top of the right panel shows the job ID, inspection name and photo count; "?
 No GPU is needed. The first click in a new place takes about a second to analyse; further clicks there are immediate.
 
 Your work is saved automatically when you move to another image; "Save" (S) saves it on demand.
+
+When you are done, "Job list" at the top left goes back to the job list, so you can choose another job without signing in again. The photo on screen is saved first, and you are asked about photos not uploaded yet.
 
 ### 3. Upload to EC2
 

@@ -196,3 +196,44 @@ def test_a_range_fetch_opens_the_window_on_those_photos(monkeypatch):
     monkeypatch.setattr(update_ui, "prompt_pending_update", lambda: None)
     app_module.main([])
     assert made == [focus]
+
+
+@pytest.mark.parametrize("updating", [False, True])
+def test_going_back_reopens_the_job_list_for_the_same_user(monkeypatch, updating):
+    from labeling_tool import auth
+    from labeling_tool.ui import login_dialog as ld
+    users, opened, deleted = [], [], []
+
+    class _Login:
+        def __init__(self, *a, user=None, **k):
+            users.append(user)
+            self.user = auth.User("admin")
+            self.mode, self.base, self.key = ld.MODE_SESSION, "", ""
+            self.workspace = type("W", (), {"session_id": len(users)})()
+            self.manifest = type("M", (), {"photos": {}})()
+
+        def exec_(self):
+            return 1
+
+    class _Window:
+        def __init__(self, workspace, *a, **k):
+            opened.append(workspace.session_id)
+            self.return_to_jobs = len(opened) == 1        # back once, then close
+
+        def show(self):
+            pass
+
+        def deleteLater(self):
+            deleted.append(len(opened))
+
+    monkeypatch.setattr(app_module, "QApplication", _FakeApp)
+    monkeypatch.setattr(app_module, "LoginDialog", _Login)
+    monkeypatch.setattr(app_module, "ViewerMainWindow", _Window)
+    monkeypatch.setattr(_FakeApp, "exec_", lambda self: 0, raising=False)
+    monkeypatch.setattr(update_ui, "prompt_pending_update", lambda: updating)
+    assert app_module.main([]) == 0
+    if updating:                                          # the app has to quit
+        assert opened == [1]
+    else:
+        assert opened == [1, 2] and deleted == [1]
+        assert users == [None, auth.User("admin")]

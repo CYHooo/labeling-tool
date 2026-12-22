@@ -598,25 +598,6 @@ def test_sam_can_use_the_crack_line(tmp_path, monkeypatch):
         win.close()
 
 
-def test_the_method_row_shows_for_the_crack_line_only(tmp_path, monkeypatch):
-    win = _make_window(tmp_path, monkeypatch)
-    try:
-        win._tool_picker.setCurrentIndex(SAM)
-        win._set_current_class(1)
-        QApplication.processEvents()
-        assert win._sam_method_row.isVisible() and win._rad_sam_points.isChecked()
-        win._rad_sam_trace.click()
-        assert win.canvas.sam_trace
-        assert win.status.currentMessage() == i18n.tr("sam_trace_hint")
-        win._set_current_class(2)
-        QApplication.processEvents()
-        assert not win._sam_method_row.isVisible() and not win.canvas.sam_trace
-        win._set_current_class(1)
-        assert win._rad_sam_points.isChecked()                    # tracing went off
-    finally:
-        win.close()
-
-
 def test_a_number_key_switch_commits_the_pending_crack_first(tmp_path, monkeypatch):
     from PyQt5.QtCore import Qt
     win = _make_window(tmp_path, monkeypatch)
@@ -662,37 +643,11 @@ def test_leaving_sam_after_a_cancel_writes_nothing(tmp_path, monkeypatch):
         win.close()
 
 
-def test_undo_across_methods_moves_the_radio_buttons(tmp_path, monkeypatch):
-    from PyQt5.QtCore import Qt
-    win = _make_window(tmp_path, monkeypatch)
-    try:
-        _sam_with_points(win, (2, 2, 1), cid=1)
-        win._rad_sam_trace.click()
-        win.canvas._sam_add_point(5, 5, 1)
-        _ctrl(win, Qt.Key_Z); _ctrl(win, Qt.Key_Z)
-        assert win._rad_sam_points.isChecked() and not win.canvas.sam_trace
-        _ctrl(win, Qt.Key_Y); _ctrl(win, Qt.Key_Y)
-        assert win._rad_sam_trace.isChecked() and win.canvas.sam_trace
-    finally:
-        win.close()
-
-
-def test_the_method_buttons_leave_the_shortcuts_alone(tmp_path, monkeypatch):
-    from PyQt5.QtCore import Qt
-    win = _make_window(tmp_path, monkeypatch)
-    try:
-        assert win._rad_sam_points.focusPolicy() == Qt.NoFocus
-        assert win._rad_sam_trace.focusPolicy() == Qt.NoFocus
-    finally:
-        win.close()
-
-
 def test_sam_notices_show_in_the_status_bar(tmp_path, monkeypatch):
     win = _make_window(tmp_path, monkeypatch)
     try:
-        for key in ("sam_trace_too_far", "sam_failed"):
-            win.canvas.sam_notice.emit(key)
-            assert win.status.currentMessage() == i18n.tr(key)
+        win.canvas.sam_notice.emit("sam_failed")
+        assert win.status.currentMessage() == i18n.tr("sam_failed")
     finally:
         win.close()
 
@@ -2783,4 +2738,74 @@ def test_a_list_not_proven_whole_flags_nothing_missing(tmp_path, monkeypatch):
         assert not any(e.server_missing for e in win._manifest.photos.values())
         assert win.file_list.item(1).text() == "45-2"
     finally:
+        win.close()
+
+
+# ---------------------------------------------------------------- back to the job list
+def test_the_back_button_closes_the_job_and_asks_for_the_job_list(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    assert win._btn_back_to_jobs.isVisible()
+    assert win._btn_back_to_jobs.text() == i18n.tr("btn_back_to_jobs")
+    assert not win.return_to_jobs
+    win._btn_back_to_jobs.click()
+    assert not win.isVisible() and win.return_to_jobs
+
+
+def test_an_ordinary_close_does_not_ask_for_the_job_list(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    win.close()
+    assert not win.isVisible() and not win.return_to_jobs
+
+
+def test_going_back_saves_the_photo_on_screen(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    monkeypatch.setattr(win, "_ask_close_unuploaded", lambda n: "close")
+    _sam_with_points(win, (2, 2, 1), cid=1)              # not even confirmed
+    win._btn_back_to_jobs.click()
+    saved = list((tmp_path / "session_45" / "Labeling").glob("*.png"))
+    assert win.return_to_jobs and len(saved) == 1
+    assert (cv2.imread(str(saved[0]), cv2.IMREAD_UNCHANGED) == 1).any()
+
+
+def test_cancelling_the_question_stays_and_forgets_the_way_back(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    answers = ["cancel", "close"]
+    monkeypatch.setattr(win, "_ask_close_unuploaded", lambda n: answers.pop(0))
+    _stroke(win)
+    win._btn_back_to_jobs.click()
+    assert win.isVisible() and not win.return_to_jobs
+    win.close()                                           # later: the title-bar x
+    assert not win.isVisible() and not win.return_to_jobs
+
+
+@pytest.mark.parametrize("worked", [True, False])
+def test_upload_first_then_back(tmp_path, monkeypatch, worked):
+    win = _make_window(tmp_path, monkeypatch)
+    answers = ["upload", "close"]
+    monkeypatch.setattr(win, "_ask_close_unuploaded", lambda n: answers.pop(0))
+    monkeypatch.setattr(win, "_on_upload", lambda: setattr(win, "_upload_worker", object()))
+    _stroke(win)
+    win._btn_back_to_jobs.click()
+    assert win.isVisible() and not win.return_to_jobs     # uploading
+    if worked:
+        monkeypatch.setattr(win, "_finish_upload", lambda result: None)
+        win._on_upload_done(None)
+        QApplication.processEvents()
+        assert not win.isVisible() and win.return_to_jobs
+    else:
+        win._on_upload_error("network down")
+        assert win.isVisible()
+        win.close()
+        assert not win.return_to_jobs                     # a plain close by then
+
+
+def test_the_back_button_does_not_take_the_keyboard(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        assert win._btn_back_to_jobs.focusPolicy() == Qt.NoFocus
+        i18n.set_language("en")
+        assert win._btn_back_to_jobs.text() == i18n.tr("btn_back_to_jobs")
+    finally:
+        i18n.set_language("ko")
         win.close()

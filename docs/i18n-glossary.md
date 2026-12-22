@@ -53,7 +53,7 @@
 | brush / eraser | **브러시** / **지우개** | 画笔 / 橡皮擦 | Brush / Eraser | |
 | undo / redo | **실행 취소** / **다시 실행** | 撤销 / 重做 | Undo / Redo | 掩码编辑（画笔、SAM 确认、복원）；Ctrl+Z / Ctrl+Y。所有工具含义相同：SAM / 보수 구역 先撤销未确认的点（SAM 포인트 / 점），再撤销掩码编辑 |
 | confirm / clear all | **확정** (Enter) / **전체 취소** (Esc) | 确认 / 全部取消 | Confirm / Clear all | Enter 在 SAM 与 보수 구역 都是确认；Esc 丢弃全部未确认的点 |
-| SAM method (crack only) | **방식**: **클릭 선택** · **두 점 잇기** | 方式：点选 · 两点描线 | Method: Click · Trace | 仅类别为裂缝时显示；描线结果为 1px 中心线 |
+| job list (button in the labeling window) | **작업 목록** | 任务列表 | Job list | 左上角按钮：保存并关闭当前任务，回到任务列表，不需要重新登录 |
 | pan the view | **휠 버튼 드래그** / Ctrl+드래그 (보기: 왼쪽 드래그) | 中键拖动 / Ctrl+拖拽（查看：左键拖动） | Middle-drag / Ctrl+drag (View tool: left-drag) | 中键拖动在所有工具可用；左键拖动只在보기。macOS 上键名由程序自动转换，文案表仍写 PC 键名：`Ctrl+S` → `⌘S`、`Ctrl+Shift+Z` → `⇧⌘Z`、`Ctrl+드래그` → `⌘+드래그`、`Del` → `⌫`（`core/i18n/key_names.py`） |
 | auto-confirm on switch | **확정하지 않은 SAM 영역 / 보수 구역** | 未确认的 SAM 区域 / 修补区域 | Unconfirmed SAM selection / repair area | 换照片、关闭窗口、离开 SAM 工具，或在裂缝与其他类别之间切换时自动确认，状态栏提示 |
 

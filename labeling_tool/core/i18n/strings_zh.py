@@ -11,7 +11,7 @@ STRINGS = {
     "btn_brush_off":      "退出画笔模式",
     "btn_brush_reset":    "恢复",
     "lbl_brush_size":     "大小 (px)",
-    "btn_fine_annotation": "精细标注 (保留粗细)",
+    "btn_back_to_jobs": "任务列表",
     "brush_hint":
         "左键拖拽    绘制(写入当前类别通道)\n"
         "右键拖拽    擦除(仅当前类别)\n"
@@ -132,16 +132,6 @@ STRINGS = {
     "bbox_auto_committed": "已自动确认修补区域。",
     "bbox_auto_dropped": "没有比例尺，已丢弃未确认的修补区域点。",
     "sam_committed":   "已将 SAM 区域写入所选类别。",
-    "lbl_sam_method":
-        "方式",
-    "sam_method_points":
-        "点选",
-    "sam_method_trace":
-        "两点描线",
-    "sam_trace_hint":
-        "沿裂缝依次左键点击，自动连成线；Enter 确认，Ctrl+Z 撤回，Esc 取消。",
-    "sam_trace_too_far":
-        "两点太远，请在中间加一点。",
     "sam_failed":
         "SAM 运行失败，请用画笔标注。详情见日志。",
     "sam_unavailable": "SAM 不可用(缺 onnxruntime 或 models/sam/*.onnx)。",
