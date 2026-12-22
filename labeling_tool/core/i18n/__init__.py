@@ -8,7 +8,7 @@ retranslate themselves when the language changes.
 
 from __future__ import annotations
 
-from labeling_tool.core.i18n import strings_en, strings_ko, strings_zh
+from labeling_tool.core.i18n import key_names, strings_en, strings_ko, strings_zh
 
 LANGUAGES = ("ko", "zh", "en")
 LANG_DISPLAY_NAMES = {"ko": "한국어", "zh": "中文", "en": "English"}
@@ -64,8 +64,13 @@ def set_language(code: str) -> None:
 
 
 def tr(key: str, **kwargs) -> str:
-    """Current language, then English, then the key itself."""
+    """Current language, then English, then the key itself.
+
+    Key names follow the platform (Ctrl+S reads as ⌘S on macOS). That is
+    done before the values are filled in, so a file name is never touched.
+    """
     text = TRANSLATIONS.get(current_language(), {}).get(key)
     if text is None:
         text = TRANSLATIONS[FALLBACK_LANG].get(key, key)
+    text = key_names.platform_key_names(text)
     return text.format(**kwargs) if kwargs else text
