@@ -661,7 +661,12 @@ class MainWindow(QMainWindow):
     def _maybe_auto_bbox(self, token: str) -> None:
         """Auto-fit bboxes from the current 15cm contour: silently when there are
         none, and (on a mask-edit regeneration) silently re-fit all from the new
-        15cm. Plain loads/switches keep the saved bboxes untouched."""
+        15cm. Plain loads/switches keep the saved bboxes untouched.
+
+        The fit counts as an edit only for a photo with a saved mask: its
+        boxes must reach the JSON an upload reads. For an untouched photo it
+        is display only -- saving it would write the AI mask into Labeling/
+        and mark a photo nobody edited for upload."""
         if self.current_idx < 0 or token != self.image_files[self.current_idx]:
             return
         contours = self.canvas.repair15_contours
@@ -677,7 +682,8 @@ class MainWindow(QMainWindow):
             return
         self._offer_refit_for = None
         self.canvas.bbox_interaction.boxes = new_boxes
-        self._mark_bbox_edited()
+        if self._has_labeling_file(token):
+            self._mark_bbox_edited()
         self.canvas.update()
 
     def _on_derived_ready(self, token: str, hi, r15):

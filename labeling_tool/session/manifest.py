@@ -7,6 +7,7 @@ labeling can resume offline and uploads stay idempotent across runs.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
 
@@ -125,7 +126,15 @@ class Manifest:
             "focusRange": self._focus_range_payload(),
             "photos": {fn: asdict(e) for fn, e in self.photos.items()},
         }
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        # Written beside the real file first: a full disk must not leave a cut
+        # off manifest, which would make the whole job unreadable.
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
 
     @classmethod
     def load(cls, path: Path) -> "Manifest":

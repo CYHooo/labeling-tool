@@ -11,7 +11,7 @@ import time
 import requests
 
 from labeling_tool.api.edit_fields import DELETES_KEY, SURFACE_UPDATES_KEY
-from labeling_tool.api.errors import ViewerApiError
+from labeling_tool.api.errors import BAD_RESPONSE, ViewerApiError
 from labeling_tool.logging_setup import vlog
 
 DEFAULT_TIMEOUT = 30
@@ -20,6 +20,52 @@ DEFAULT_TIMEOUT = 30
 # timeout there so a slow-but-successful server response isn't mistaken for a
 # failure (the server may have committed the batch already). (connect, read).
 REGISTER_TIMEOUT = (10, 180)
+
+
+def _is_number(value, convert) -> bool:
+    if isinstance(value, bool):
+        return False
+    try:
+        convert(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return True
+
+
+def _photo_problem(photo) -> str | None:
+    """What is wrong with one photo-list entry, or None. Only the numbers the
+    tool computes with are checked; all but the timestamp may be null or ""
+    (both read as missing)."""
+    if not isinstance(photo, dict):
+        return f"photo is {type(photo).__name__}, not an object"
+    if not _is_number(photo.get("timestamp"), int):
+        return f"bad timestamp {photo.get('timestamp')!r}"
+    for key, convert in (("photoId", int), ("reportPhotoNum", int), ("pxPerCm", float)):
+        if photo.get(key) not in (None, "") and not _is_number(photo[key], convert):
+            return f"bad {key} {photo[key]!r}"
+    return None
+
+
+def _checked_photo_page(resp: requests.Response) -> dict:
+    """The photo-list page of a 2xx answer. A body of the wrong shape (a login
+    page, a changed API) is raised as ViewerApiError here, so every caller
+    handles it like any other server failure. The whole page is refused:
+    dropping bad entries would silently lose photos."""
+    try:
+        data = resp.json()
+    except ValueError:
+        problem = "not JSON"
+    else:
+        photos = data.get("photos") if isinstance(data, dict) else None
+        if isinstance(photos, list):
+            problem = next(filter(None, map(_photo_problem, photos)), None)
+        else:
+            problem = "no photos list"
+        if problem is None:
+            return data
+    vlog().error("bad photo list from the server (%s): %s", problem, resp.text[:200])
+    raise ViewerApiError(code=BAD_RESPONSE, message=problem,
+                         http_status=resp.status_code)
 
 
 class ViewerApiClient:
@@ -38,6 +84,8 @@ class ViewerApiClient:
         try:
             body = resp.json()
         except ValueError:
+            body = {}
+        if not isinstance(body, dict):          # e.g. a proxy's own error body
             body = {}
         vlog().error("API error %s %s: %s", resp.status_code,
                      body.get("code", "HTTP_ERROR"), body.get("error", resp.reason))
@@ -63,10 +111,10 @@ class ViewerApiClient:
         t = time.perf_counter()
         resp = self._s.get(url, params=params, timeout=self.timeout)
         self._raise_for_error(resp)
-        data = resp.json()
+        data = _checked_photo_page(resp)
         vlog().info("list_photos session=%s %s -> total=%s photos=%d (%.0f ms)",
                     session_id, params, data.get("total"),
-                    len(data.get("photos", [])), (time.perf_counter() - t) * 1000)
+                    len(data["photos"]), (time.perf_counter() - t) * 1000)
         return data
 
     # ---- presigned URLs -------------------------------------------
