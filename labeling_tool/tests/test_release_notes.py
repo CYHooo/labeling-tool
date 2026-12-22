@@ -27,9 +27,9 @@ def test_body_links_every_package_and_marks_the_notes():
     head = body.split(checker.NOTES_START)[0]
     rows = [line for line in head.splitlines() if line.startswith("|")]
     assert len({line.count("|") for line in rows}) == 1, "every row has every column"
-    intel = next(line for line in rows if "x86-64 (64-bit)" in line)
+    pc = next(line for line in rows if "x86-64 (64-bit)" in line)
     arm = next(line for line in rows if "ARM64" in line)
-    assert f"({base}{checker.full_asset_name('0.2.0', checker.MAC_INTEL)})" in intel
+    assert pc.rstrip().endswith("| — |") and "x86_64.dmg" not in body
     assert f"({base}{checker.full_asset_name('0.2.0', checker.MAC_ARM)})" in arm
     assert checker.extract_notes(body) == "- 첫 번째 단일 설치 파일 배포"
 

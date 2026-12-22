@@ -2,45 +2,29 @@
 # (macos-15), direct and transitive. packaging/ci/macos-build.sh downloads
 # exactly these files, capped at macOS 13 wheels, and installs nothing else.
 #
-# Variant `full`: the labeling tool plus the few-shot tool (torch, sam2),
-# on the CPU.
-#
-# Same versions as build-lock-linux.txt, minus what has no macOS build (the
-# CUDA runtime packages, triton), plus macholib, which
-# PyInstaller needs on macOS only. torch on macOS comes from PyPI and has no
-# "+cu124" label. packaging/lock_parity.py compare_macos() and
-# labeling_tool/tests/test_lock_parity.py hold all of that true: change a
-# version here and in build-lock-linux.txt together.
-#
-# sam2 is installed from git by its own pinned commit, so it is not listed.
+# Same versions as build-lock-linux.txt, plus macholib, which PyInstaller
+# needs on macOS only. packaging/lock_parity.py compare_macos() and
+# labeling_tool/tests/test_lock_parity.py hold that true: change a version
+# here and in build-lock-linux.txt together.
 altgraph==0.17.5
-antlr4-python3-runtime==4.9.3
 certifi==2026.7.22
 charset-normalizer==3.5.2
 coloredlogs==15.0.1
-filelock==3.32.3
 flatbuffers==25.12.19
-fsspec==2026.7.0
 humanfriendly==10.0
-hydra-core==1.3.7
 idna==3.20
 ImageIO==2.38.0
 iniconfig==2.3.0
-iopath==0.1.10
-Jinja2==3.1.6
 lazy-loader==0.6
 macholib==1.16.4
-MarkupSafe==3.0.3
 mpmath==1.3.0
 networkx==3.7
 numpy==1.26.4
-omegaconf==2.3.1
 onnxruntime==1.17.3
 opencv-python==4.11.0.86
 packaging==26.3
 pillow==12.3.0
 pluggy==1.6.0
-portalocker==4.4.0
 protobuf==7.36.2
 Pygments==2.21.0
 pyinstaller==6.22.3
@@ -57,8 +41,4 @@ scipy==1.17.1
 setuptools==84.0.0
 sympy==1.13.1
 tifffile==2026.3.3
-torch==2.5.1
-torchvision==0.20.1
-tqdm==4.70.1
-typing_extensions==4.16.0
 urllib3==2.8.0

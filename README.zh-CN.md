@@ -15,10 +15,9 @@
 
 | 系统 | 下载的文件 | 大小 |
 |---|---|---|
-| Windows 10 / 11（64 位） | `LM_LabelingTool-Setup-v<版本>.exe` | 约 1.6 GB |
-| Ubuntu 22.04 / 24.04（64 位） | `lm-labeling-tool_<版本>_amd64.deb` | 约 1.8 GB |
-| macOS 13 或更高，Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 260 MB |
-| macOS 13 或更高，Intel | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 约 200 MB |
+| Windows 10 / 11（64 位） | `LM_LabelingTool-Setup-v<版本>.exe` | 约 250 MB |
+| Ubuntu 22.04 / 24.04（64 位） | `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB |
+| macOS 13 或更高，Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 250 MB |
 
 ## 安装
 
@@ -39,7 +38,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 ### macOS
 
-在**苹果菜单 → 关于本机**里查看 Mac 的类型：「芯片」以 Apple M 开头的是 Apple Silicon。Intel 版不包含 Few-shot 标注。
+在**苹果菜单 → 关于本机**里查看 Mac 的类型：「芯片」以 Apple M 开头的是 Apple Silicon。不支持 Intel Mac（v0.2.24 是最后一个支持的版本）。
 
 1. 打开 dmg，把 **LM_LabelingTool** 拖入**应用程序（Applications）**文件夹。
 2. 在应用程序文件夹中双击 **LM_LabelingTool**。出现 Apple 无法验证的提示时，关闭提示（不要移到废纸篓）。
@@ -53,19 +52,14 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 程序会在**启动时以及运行中每 4 小时**检查一次新版本。想手动检查，可以点击登录界面的「检查更新」。
 
 - 小更新（几 MB）会先在后台下载好再提示，点击「立即重启并更新」即可完成。Ubuntu 上需要输入一次密码。
-- macOS 每次更新都会下载完整的 dmg（约 200～260 MB）。程序会先告知大小，同意后自动替换并重新启动。
+- macOS 每次更新都会下载完整的 dmg（约 250 MB）。程序会先告知大小，同意后自动替换并重新启动。
 - 标注过程中不会打断工作，会在关闭任务窗口时提示。
 - 需要完整安装包的大更新会先告知大小，未经同意不会下载。
 - 更新出错或中途断电时，会自动恢复到之前的版本。
 
 ## 使用方法
 
-登录后的任务界面有两个标签页。
-
-| 标签页 | 用途 |
-|---|---|
-| **标注** | 从服务器获取新任务，或继续本机已有的任务，标注后上传。 |
-| **Few-shot 标注** | 基于 SAM2.1 的多类别标注。第一次打开时下载一次模型（约 308 MB）。 |
+登录后会打开任务列表。可以从服务器获取新任务，或继续本机已有的任务，标注后上传。
 
 ### 1. 登录与打开任务
 
@@ -84,16 +78,21 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 | 功能 | 说明 |
 |---|---|
-| **画笔** | 大致画出裂缝，松开鼠标后会自动整理成 1px 中心线。要保留实际宽度，请打开「精细标注 (保留粗细)」。 |
+| **画笔** | 按画笔粗细直接涂出裂缝或其他类别，画多粗就保存多粗。画裂缝时请把画笔调到接近裂缝的实际宽度，宽度指标由此计算。 |
 | **修补区域** | 用可旋转的矩形（OBB）标出修补区域，重叠部分只计算一次。 |
 | **比例尺 (px/cm)** | 直接使用服务器计算的值。需要修正时用「手动测量」：点击参考线的两个端点并输入实际长度。 |
-| **SAM 分割** | 左键（加入）、右键（排除）自动框出区域，点击「确认」按所选类别（面状）写入。也可按 Enter 确认；Ctrl+Z 撤回上一个点，Esc 取消全部未确认的点。未确认时按 S 或切换到其他照片会自动确认。 |
+| **SAM 分割（裂缝）** | 类别选「裂缝」，在裂缝上点一下，就会按实际宽度选中相连的裂缝；右键排除。只选中一部分时继续在裂缝上点击，仍选不到的部分用画笔补上。细裂缝可能偏粗 1～2px，需要准确宽度时请检查。 |
+| **SAM 分割（剥落 · 自定义类别）** | 左键（加入）、右键（排除）自动框出区域，点击「确认」按所选类别（面状）写入。也可按 Enter 确认；Ctrl+Z 撤回上一个点，Esc 取消全部未确认的点。未确认时按 S 或切换到其他照片会自动确认。 |
 | **高亮 / 15cm 边界** | 预览裂缝周围的高亮和修补区域的 15cm 边界。 |
 | **拍摄面** | 在「显示 · 比例尺」中查看照片的拍摄面（地面 / 墙面 / 天花板）和拍摄角度，不对时用按钮修改。拍摄面由服务器判定，没有值时显示「未知」。图片列表的「面」列也会显示，修改过的值为琥珀色。上传时只发送拍摄面，不重新上传图片。 |
 | **删除照片** | 用有删除权限的服务器账号登录后，图片列表每行末尾会出现垃圾桶按钮。确认后立即从服务器删除原图和标注结果，无法恢复。只有服务器确认删除的照片才会从本机删除，随后重新获取照片编号。上传进行中不能删除。 |
 | **照片编号** | 每次打开任务都会获取服务器当前的照片编号。服务器上已删除的照片显示「服务器上已无」，不显示编号（`<任务 ID>-—`）。 |
 
+不需要 GPU。在新位置第一次点击需要约 1 秒分析，之后在同一位置点击会立即生效。
+
 切换图像时会自动保存，也可以点击「保存」（S）手动保存。
+
+标完后点左上角的「任务列表」可以回到任务列表，选择其他任务，不用重新登录。当前照片会先保存；还有未上传的照片时会先询问。
 
 ### 3. 上传到 EC2
 
@@ -133,7 +132,6 @@ pip install -r requirements.txt
 ./run.sh                           # Windows: run.bat
 ```
 
-- 测试：先 `pip install -r requirements-dev.txt`，再运行 `QT_QPA_PLATFORM=offscreen python -m pytest tests labeling_tool/tests annotation_tool/tests -q`
-- Few-shot 工具：[`annotation_tool/USAGE.md`](annotation_tool/USAGE.md)
+- 测试：先 `pip install -r requirements-dev.txt`，再运行 `QT_QPA_PLATFORM=offscreen python -m pytest tests labeling_tool/tests -q`
 - 发布流程：[`docs/RELEASING.md`](docs/RELEASING.md)
 - 界面术语：[`docs/i18n-glossary.md`](docs/i18n-glossary.md)

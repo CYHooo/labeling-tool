@@ -103,10 +103,7 @@ case "$1 $2" in
                 done
                 mkdir -p "$dest"
                 grep -E '^[A-Za-z0-9._-]+==' "$lock" | while IFS= read -r pin; do
-                    case "$pin" in
-                        iopath==*|antlr4-python3-runtime==*) : > "$dest/${pin/==/-}.tar.gz" ;;
-                        *) : > "$dest/${pin/==/-}-cp312-cp312-macosx_${FAKE_WHEEL_MACOS:-11}_0_$LT_FAKE_ARCH.whl" ;;
-                    esac
+                    : > "$dest/${pin/==/-}-cp312-cp312-macosx_${FAKE_WHEEL_MACOS:-11}_0_$LT_FAKE_ARCH.whl"
                 done ;;
             freeze) echo "fake==1.0" ;;
         esac
@@ -115,7 +112,7 @@ case "$1 $2" in
         app="dist/LM_LabelingTool.app/Contents"
         mkdir -p "$app/MacOS" "$app/Resources" "$app/Frameworks" dist/LM_LabelingTool
         cp "$FAKE_BIN/fake-app" "$app/MacOS/LM_LabelingTool"
-        echo "variant=$LT_VARIANT version=$LT_VERSION" > "$app/Resources/spec-env.txt"
+        echo "version=$LT_VERSION" > "$app/Resources/spec-env.txt"
         "$REAL_PYTHON" "$FAKE_BIN/make_macho.py" "$app/Frameworks/libfake.dylib" "$LT_FAKE_ARCH" "${FAKE_MINOS:-11}"
         exit 0 ;;
     "-m pytest")
@@ -147,7 +144,7 @@ def _dry_run(tmp_path, arch, **fake):
     (bin_dir / "site").mkdir(parents=True)
     home.mkdir()
     shutil.copy2(REPO / "packaging" / "ci" / "macos-build.sh", repo / "packaging" / "ci")
-    for name in ("build-lock-macos-arm64.txt", "build-lock-macos-x86_64.txt", "macho_audit.py"):
+    for name in ("build-lock-macos-arm64.txt", "macho_audit.py"):
         shutil.copy2(REPO / "packaging" / name, repo / "packaging")
     # the script's snippets import the real checker and build-info reader
     (repo / "labeling_tool").symlink_to(REPO / "labeling_tool")
@@ -204,11 +201,11 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
         info = json.load(tar.extractfile("./LM_LabelingTool.app/Contents/Resources/build-info.json"))
         spec_env = tar.extractfile("./LM_LabelingTool.app/Contents/Resources/spec-env.txt").read().decode()
     assert info == {"version": "dev-abc1234", "variant": "full", "commit": "abc1234"}
-    assert spec_env == "variant=full version=dev-abc1234\n"
+    assert spec_env == "version=dev-abc1234\n"
     assert "./LM_LabelingTool.app/Contents/_CodeSignature/seal" in names
 
     _in_order(calls, "-m venv", "-m pip download", "-m pip install --no-index",
-              "sam2.git@", "-m pip check", "-m PyInstaller", "codesign --force --deep -s -",
+              "-m pip check", "-m PyInstaller", "codesign --force --deep -s -",
               "codesign --verify --deep --strict", "hdiutil create", "hdiutil attach -nobrowse -readonly",
               "hdiutil detach")
     assert sum("codesign --force" in c for c in calls) == 1
@@ -220,7 +217,7 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
     download = next(c for c in calls if "pip download" in c)
     assert "--platform macosx_13_0_arm64" in download and "build-lock-macos-arm64.txt" in download
     pytest_call = next(c for c in calls if "-m pytest" in c)
-    assert "tests labeling_tool/tests annotation_tool/tests" in pytest_call
+    assert "tests labeling_tool/tests -v" in pytest_call
 
     diag = {p.name for p in (repo / "diag").iterdir()}
     assert {"pytest-macos-arm64.log", "pip-freeze-macos-arm64.txt", "wheelhouse-macos-arm64.txt",
@@ -233,30 +230,35 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
     assert not any((tmp_path / "work" / "mnt").iterdir())
 
 
-def test_an_intel_build_is_production_and_late_failures_still_leave_a_dmg(tmp_path):
+def test_a_build_with_late_failures_still_leaves_a_dmg(tmp_path):
     """Failing tests, a binary for macOS 14 and a window that closes at once:
     each is reported and fails the run, after the package is written."""
-    result, repo, calls = _dry_run(tmp_path, "x86_64", FAKE_PYTEST_CODE=1,
+    result, repo, calls = _dry_run(tmp_path, "arm64", FAKE_PYTEST_CODE=1,
                                    FAKE_LAUNCH_DIES=1, FAKE_MINOS=14)
     assert result.returncode == 1, result.stdout[-3000:] + result.stderr[-3000:]
-    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos-x86_64.dmg"
+    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos-arm64.dmg"
     assert dmg.is_file() and (repo / "out" / "SHA256SUMS.txt").is_file()
     with tarfile.open(dmg) as tar:
         info = json.load(tar.extractfile("./LM_LabelingTool.app/Contents/Resources/build-info.json"))
-    assert info["variant"] == "production"
+    assert info["variant"] == "full"
 
     summary = result.stderr[result.stderr.index("The dmg was written, but:"):]
     assert "the test suite failed with exit code 1" in summary
     assert "did not stay open" in summary
     assert "needs macOS newer than 13.0" in summary
     assert "libfake.dylib: needs macOS 14.0.0" in result.stdout
-    assert not (repo / "diag" / "sign-in-macos-x86_64.png").exists()
+    assert not (repo / "diag" / "sign-in-macos-arm64.png").exists()
 
-    assert not any("sam2" in c for c in calls), "production installs no few-shot stack"
-    assert any("--selftest" not in c and "--platform macosx_13_0_x86_64" in c for c in calls)
+    assert any("--selftest" not in c and "--platform macosx_13_0_arm64" in c for c in calls)
     pytest_call = next(c for c in calls if "-m pytest" in c)
-    assert "tests labeling_tool/tests -v" in pytest_call and "annotation_tool" not in pytest_call
-    assert "--selftest=production" in result.stdout or "variant=production" in result.stdout
+    assert "tests labeling_tool/tests -v" in pytest_call
+    assert "variant=full" in result.stdout
+
+
+def test_an_intel_mac_is_refused_before_anything_is_built(tmp_path):
+    result, repo, calls = _dry_run(tmp_path, "x86_64")
+    assert result.returncode == 1 and "Intel Macs are not supported" in result.stderr
+    assert not (repo / "out").exists()
 
 
 def test_a_failing_selftest_stops_the_build_without_a_checksum(tmp_path):

@@ -27,6 +27,7 @@ from labeling_tool.api.uploader import upload_session
 from labeling_tool.api.class_sync import SYNC_OFFLINE, sync_classes
 from labeling_tool.core.classes import ClassRegistry, CRACK_ID, SPALLING_ID
 from labeling_tool.logging_setup import vlog
+from labeling_tool.ui.derived_mask_worker import wait_for_derived
 
 
 class UploadWorker(QThread):
@@ -71,6 +72,9 @@ class UploadWorker(QThread):
             if status != SYNC_OFFLINE:
                 registry = synced
         unknown: set[int] = set()
+        # Uploading right after drawing: the highlight / 15 cm images of the
+        # save just made are still being written.
+        wait_for_derived()
         vlog().info("prepare start: %d items", total)
         for i, spec in enumerate(self._specs, start=1):
             fn = spec["filename"]

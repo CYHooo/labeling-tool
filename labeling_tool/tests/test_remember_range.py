@@ -268,13 +268,12 @@ def test_a_local_job_opens_the_window_with_the_login_focus(monkeypatch):
     from labeling_tool.session.focus import PhotoFocus
     from labeling_tool.ui import login_dialog as ld
     from labeling_tool.update import ui as update_ui
-    from labeling_tool.tests.test_app_main import _FakeApp, _FakeSignal
+    from labeling_tool.tests.test_app_main import _FakeApp
     focus = PhotoFocus(4, 6, ("a.jpg",))
     made = []
 
     class _Login:
         def __init__(self, *a, user=None, **k):
-            self.fewshotRequested = _FakeSignal()
             self.user = auth.User("admin")
             self.mode, self.base, self.key = ld.MODE_SESSION, "", ""
             self.workspace = type("W", (), {"session_id": 95})()

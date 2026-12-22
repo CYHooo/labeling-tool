@@ -1,13 +1,9 @@
 """``LM_LabelingTool.exe --selftest=full``: import-level smoke test for builds.
 
 CI runs it on the packaged exe right after PyInstaller to catch modules and
-data files missing from the bundle (the usual failure with torch / SAM). It
-never shows a window. The windowed exe has no console, so the report is also
+data files missing from the bundle. It never shows a window. The windowed
+exe has no console, so the report is also
 written to ``<user_data_home>/selftest.log``.
-
-``--selftest=production`` is for the build without the few-shot tool (the
-Intel Mac package: no torch wheel exists for it). It runs the common checks
-and requires that few-shot is reported unavailable.
 """
 
 from __future__ import annotations
@@ -26,17 +22,6 @@ COMMON_MODULES = (
     "labeling_tool.ui.fetch_dialog",
     "labeling_tool.ui.main_window",
 )
-FULL_MODULES = (
-    "torch",
-    "sam2.build_sam",
-    "sam2.sam2_image_predictor",
-    "annotation_tool.ui.main_window",
-    "annotation_tool.segmenter.weights",
-    "labeling_tool.ui.sam2_weights_dialog",
-)
-
-# One per build variant (labeling_tool.update.version.VARIANTS).
-SELFTEST_VARIANTS = ("full", "production")
 
 _qt_app = None  # keep the QApplication alive for the whole run
 
@@ -48,9 +33,22 @@ HANG_SECONDS = 240
 
 
 def _check_onnx() -> None:
-    from labeling_tool.core.sam.predictor import default_model_paths, models_available
+    from labeling_tool.core.sam.sam2_predictor import CROP_PX, model_paths, models_available
     if not models_available():
-        raise FileNotFoundError(", ".join(str(p) for p in default_model_paths()))
+        raise FileNotFoundError(", ".join(
+            str(p) for kind in CROP_PX for p in model_paths(kind) if not p.exists()))
+
+
+def _check_sam_inference() -> None:
+    """Both SAM models run on a small grey picture."""
+    import numpy as np
+    from labeling_tool.core.sam.sam2_predictor import CROP_PX, LazySam2Predictor
+    grey = np.full((256, 256, 3), 128, np.uint8)
+    for kind in CROP_PX:
+        predictor = LazySam2Predictor(kind)
+        predictor.set_image(grey)
+        if predictor.predict([(128, 128)], [1]).shape != (256, 256):
+            raise RuntimeError(f"{kind} model returned a wrong mask size")
 
 
 def _check_svg_icons() -> None:
@@ -81,36 +79,6 @@ def _check_login_dialog() -> None:
     LoginDialog().deleteLater()
 
 
-def _check_sam2_cfg() -> None:
-    """Compose the SAM2.1 config through hydra exactly as build_sam2 does."""
-    import sam2  # noqa: F401 - registers sam2's hydra config module
-    from hydra import compose
-    from annotation_tool import configs
-    compose(config_name=configs.SAM2_MODEL_CFG)
-
-
-def _check_backend() -> None:
-    from annotation_tool import configs
-    from labeling_tool.core.app_paths import is_frozen
-    if is_frozen() and configs.BACKEND != "sam2":
-        raise RuntimeError(f"exe backend is {configs.BACKEND!r}, expected 'sam2'")
-
-
-def _check_fewshot_available() -> None:
-    from labeling_tool.ui.login_dialog import fewshot_available
-    if not fewshot_available():
-        raise RuntimeError("fewshot_available() is False in a full build")
-
-
-def _check_fewshot_unavailable() -> None:
-    """A production build must say so itself: the sign-in window decides
-    from fewshot_available() whether to offer the tool."""
-    from labeling_tool.ui.login_dialog import fewshot_available
-    if fewshot_available():
-        raise RuntimeError("fewshot_available() is True in a production build "
-                           "(torch was bundled)")
-
-
 def _check_certificates() -> None:
     """macOS: urllib finds the packaged CA certificates (core/certs.py). The
     build machine has its own, so a download there would prove nothing."""
@@ -127,19 +95,12 @@ def _checks(variant: str):
     """(name, callable) pairs; each callable raises on failure."""
     for mod in COMMON_MODULES:
         yield f"import {mod}", lambda mod=mod: importlib.import_module(mod)
-    yield "MobileSAM ONNX models", _check_onnx
+    yield "SAM2.1 ONNX models", _check_onnx
+    yield "SAM2.1 ONNX inference", _check_sam_inference
     yield "Qt login dialog (offscreen)", _check_login_dialog
     yield "SVG icons render", _check_svg_icons
     if is_frozen() and sys.platform == "darwin":
         yield "CA certificates for downloads", _check_certificates
-    if variant == "production":
-        yield "few-shot reported unavailable", _check_fewshot_unavailable
-        return
-    for mod in FULL_MODULES:
-        yield f"import {mod}", lambda mod=mod: importlib.import_module(mod)
-    yield "SAM2 hydra config composes", _check_sam2_cfg
-    yield "exe backend is sam2", _check_backend
-    yield "few-shot stack available", _check_fewshot_available
 
 
 def run_selftest(variant: str) -> int:
@@ -149,9 +110,8 @@ def run_selftest(variant: str) -> int:
     # because the exe's own directory always exists.
     home = user_data_home()
     home.mkdir(parents=True, exist_ok=True)
-    if variant not in SELFTEST_VARIANTS:
-        message = (f"unknown selftest variant: {variant!r} "
-                   f"(use {' or '.join(SELFTEST_VARIANTS)})\n")
+    if variant != "full":
+        message = f"unknown selftest variant: {variant!r} (use full)\n"
         print(message, end="")
         (home / "selftest.log").write_text(message, encoding="utf-8")
         return 2

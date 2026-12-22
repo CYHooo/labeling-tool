@@ -7,17 +7,12 @@
 
 ## 一次性准备（Windows）
 
-需要 Python **3.12.10** 和 Inno Setup 6。构建目录请放在本地磁盘上：4 GB 的构建产物放在网络盘上会很慢。
+需要 Python **3.12.10** 和 Inno Setup 6。构建目录请放在本地磁盘上：约 700 MB 的构建产物放在网络盘上会很慢。
 
 ```powershell
 & "C:\Program Files\Python312\python.exe" -m venv C:\lt\venv   # 必须是全新 venv
-$env:SAM2_BUILD_CUDA = "0"
-# sam2 的仓库里有符号链接，不开启的话 git 只会写出 30 字节的占位文件
-$env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.symlinks"; $env:GIT_CONFIG_VALUE_0 = "true"
 $pip = "C:\lt\venv\Scripts\pip.exe"
 & $pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt -r requirements-dev.txt "pyinstaller==6.22.3"
-& $pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt "torch==2.5.1" "torchvision==0.20.1" --index-url https://download.pytorch.org/whl/cu124
-& $pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt --no-build-isolation "git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
 ```
 
 venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，runtime id 就会变。
@@ -28,16 +23,15 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 
 | 文件 | 大小 | 用途 |
 |---|---|---|
-| `LM_LabelingTool-Setup-v<版本>.exe` | 约 1.5 GB | Windows 手动下载；运行时变化时的完整更新 |
-| `lm-labeling-tool_<版本>_amd64.deb` | 约 1.8 GB（`xz -9`） | Linux 手动下载；运行时变化时的完整更新 |
+| `LM_LabelingTool-Setup-v<版本>.exe` | 约 250 MB | Windows 手动下载；运行时变化时的完整更新 |
+| `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB（`xz -9`） | Linux 手动下载；运行时变化时的完整更新 |
 | `update-v<版本>-<runtime id>-windows.zip` | 约 1–2 MB | Windows 增量更新（仅应用层，程序自动下载） |
 | `update-v<版本>-<runtime id>-linux.zip` | 约 1–2 MB | Linux 增量更新（仅应用层，程序自动下载） |
-| `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 260 MB | macOS（Apple Silicon）手动下载和应用内更新 |
-| `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 约 200 MB | macOS（Intel，不含 Few-shot）手动下载和应用内更新 |
-| `SHA256SUMS.txt` | 很小 | 以上六个文件的校验码 |
+| `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 250 MB | macOS（Apple Silicon）手动下载和应用内更新 |
+| `SHA256SUMS.txt` | 很小 | 以上五个文件的校验码 |
 | Source code (zip / tar.gz) | — | GitHub 自动生成，无法关闭 |
 
-发布前门槛：六个文件与 `SHA256SUMS.txt` 必须齐全且校验码对应，否则不发布。
+发布前门槛：五个文件与 `SHA256SUMS.txt` 必须齐全且校验码对应，否则不发布。
 
 ## 发布步骤
 
@@ -96,7 +90,7 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
      Setup（`packaging/reuse_full.py`，先按它原来的校验和验证，再以本版本的文件名重新发布），省去重新压缩。
      新用户装上的是上一版的代码，第一次启动时会自动收到约 1–2 MB 的 zip 更新。运行时变了则重新构建完整包。
    - **Linux**：runtime id 相同时同样复用上一版的 deb（`packaging/reuse_deb.py`）：按原校验和验证后，
-     只改写 control 里的 Version，约 1.7 GB 的数据成员原样复制（不到 1 秒），省去 `xz -9` 的约 16 分钟。
+     只改写 control 里的 Version，数据成员原样复制（不到 1 秒），省去重新压缩的时间。
      当前代码写出的 control（Depends、维护脚本、`.desktop`/图标指纹 `X-LT-Extras-SHA256`）与旧包除
      Version 外不完全一致时（例如改了依赖或图标），自动改为完整构建。复用时跳过桌面容器依赖检查和
      24.04 交叉验证（旧包已通过），保留 runner 上的安装 + selftest 与 zip 往返（验证旧程序升级到新版本）。
@@ -112,7 +106,7 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 
 页面正文由 `packaging/release_notes.py` 自动生成，全部为韩语：
 
-1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb、macOS 两个 dmg 的直链）；
+1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb、macOS（Apple Silicon）dmg 的直链）；
 2. 下面是 tag 注释正文，位于 `<!-- notes:start -->` 与 `<!-- notes:end -->` 之间
    （标题由注释自己写，例如 `## 주요 변경 사항`；生成器不再另加标题，也不再附文件说明）；
 3. 最下面是 GitHub 自动列出的 Assets。
@@ -129,7 +123,7 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
   动不了 root 所有的 `/opt`，所以**启动时不会还原**；还原发生在**下一次应用更新**（以 root 运行）时，
   或者重新 `sudo dpkg -i` 安装 deb。
 - **旧版本的备份**（`.update-backup/`）：Windows 在下次启动时删除；Linux 在下一次应用更新时删除。
-- **运行时变了**（torch / CUDA / 模型）：弹窗提示完整包的大小，**不经用户同意不会下载**。
+- **运行时变了**（依赖库 / SAM 模型）：弹窗提示完整包的大小，**不经用户同意不会下载**。
 
 ## 为什么本地和 CI 的结果会一致
 
@@ -138,15 +132,13 @@ runtime id 是对运行时层每个文件的「路径 + 大小」做哈希。以
 - **`packaging/build-lock.txt`** 固定了全部依赖的版本，包括传递依赖。上游发布新版本不会影响构建。
 - **全新的 venv**：CI 不使用 runner 自带的 Python，因为那里预装的 `filelock`、`packaging` 等包的版本
   会随 runner 镜像变化。
-- **git 展开符号链接**（`core.symlinks=true`）：sam2 的仓库里有几个 yaml 是符号链接。
-  没开启时 git 只写出占位文件，构建能通过，但 runtime id 会和 CI 不一样。`local-build.ps1` 会检查这一点。
 - **排除构建机的系统 DLL**：PyInstaller 从构建机的 Windows 或 SDK 里收集的 `api-ms-win-*`、
   `ucrtbase`、`vcruntime140*`、`msvcp140*` 不计入 id（文件本身照常发布）。GitHub 每周更新 runner 镜像，
   这些 DLL 的大小会随之改变。
 - **Linux 在固定的构建镜像里构建**（`packaging/linux/builder.Dockerfile`）：PyInstaller 会把构建机的
   OpenSSL、X11/xcb、glib 等系统库打包进运行时层。以前在 GitHub runner 上直接构建，runner 每次镜像
   更新这些库就变：v0.2.2 → v0.2.3 只因 `libssl.so.3` 打了安全补丁，runtime id 就变了，所有 Linux 用户
-  都被迫下载 1.7 GB 的完整包。现在镜像锁定了三样东西：基础镜像 digest、apt 快照日期
+  都被迫下载完整包。现在镜像锁定了三样东西：基础镜像 digest、apt 快照日期
   （`snapshot.ubuntu.com`）、Python 3.12.10 安装包（核对 SHA-256）。CI 与 `local-build.sh` 使用同一个
   镜像和同一个脚本 `packaging/ci/linux-build.sh`。
 
@@ -196,7 +188,7 @@ Linux 只有一个 deb 和一个 update zip。
 ### 本地完整验证（Linux）
 
 和 Windows 侧的 `local-build.ps1` 对等：`packaging/ci/local-build.sh` 把本应在 CI 里才能发现的
-问题提前到本地，跑一轮约十几分钟并下载数 GB，而不是推 tag 等 18–25 分钟的 CI。**必须在容器里跑**
+问题提前到本地，跑一轮约十几分钟，而不是推 tag 等 18–25 分钟的 CI。**必须在容器里跑**
 ——开发机是 Ubuntu 24.04（glibc 2.39），发布目标是 22.04（glibc 2.35），glibc 只能向前兼容，宿主机
 上直接构建的产物不能代表发布物。脚本检测到不在容器里会直接报错退出，不会误跑。
 
@@ -227,7 +219,7 @@ docker run --rm -v "$PWD:/repo" -v /var/run/docker.sock:/var/run/docker.sock \
 
 | 步骤 | 内容 |
 |---|---|
-| `tests` | 仓库权威测试命令：`pytest tests labeling_tool/tests annotation_tool/tests` |
+| `tests` | 仓库权威测试命令：`pytest tests labeling_tool/tests` |
 | `build` | 运行 `linux-build.sh`：安装锁定的依赖 → PyInstaller → `--selftest=full`（`xvfb-run`）→ 打印 runtime id、校验应用层体积护栏（>20 MB 即失败） |
 | `selftest`、`layers` | 已包含在 `build` 里，保留名字只为与 `local-build.ps1` 对应；不和 `build` 一起指定时会报错 |
 | `deb` | `packaging/deb.py build`，默认快速压缩，产出单个 deb 和 update zip |
@@ -283,7 +275,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 `runtime id: r<8位hex>`。它与 Windows 侧的 runtime id 相互独立（两个平台的运行时层文件列表本来
 就不同），不需要跨平台一致，只需要**同一平台**前后两次构建在运行时未变时保持一致。
 
-### 两份锁文件
+### 锁文件
 
 `packaging/build-lock.txt`（Windows）和 `packaging/build-lock-linux.txt`（Linux）各自独立锁定依赖，
 只影响对应平台的 runtime id。已安装用户在运行时未变的平台上收到约 1–2 MB 的 zip，运行时变了的平台
@@ -291,13 +283,12 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 ## macOS 构建
 
-`.github/workflows/macos.yml` 构建两个 dmg，本身**不发布任何东西**。`release.yml` 把它作为 `build-macos` 任务调用，
+`.github/workflows/macos.yml` 构建 Apple Silicon 的 dmg（v0.2.25 起不再支持 Intel），本身**不发布任何东西**。`release.yml` 把它作为 `build-macos` 任务调用，
 所以正式包和测试包走的是同一套步骤；三个平台全部成功才会发布。
 
-| 架构 | Runner | 变体 | 锁文件 | 产物 |
-|---|---|---|---|---|
-| Apple Silicon | `macos-15` | `full`（含 Few-shot，CPU 推理） | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos-arm64.dmg` |
-| Intel | `macos-15-intel` | `production`（不含 Few-shot） | `packaging/build-lock-macos-x86_64.txt` | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` |
+| 架构 | Runner | 锁文件 | 产物 |
+|---|---|---|---|
+| Apple Silicon | `macos-15` | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos-arm64.dmg` |
 
 ### 怎么运行
 
@@ -326,7 +317,7 @@ LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
    pip 会优先选最新的 wheel（scipy 1.17.1 有一个要求 macOS 14 的版本），装进去之后程序在 macOS 13 上就起不来了。
 2. 测试套件（后台）和 PyInstaller 同时运行。
 3. 把 `build-info.json` 写入 `Contents/Resources`，**然后**做 ad-hoc 签名并验证。签名之后包内任何文件都不能再改。
-4. 对签名后的 `.app` 运行自检（arm64 是 `--selftest=full`，Intel 是 `--selftest=production`），同时生成 dmg，
+4. 对签名后的 `.app` 运行自检（`--selftest=full`），同时生成 dmg，
    并用 `packaging/macho_audit.py` 检查包内每个二进制的架构和最低系统版本。
 5. 只读挂载 dmg，对里面的副本再验证签名、再自检，并用真实窗口启动一次（自检用的是 offscreen，不会加载
    macOS 的窗口插件）。
@@ -344,18 +335,14 @@ LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
 
 ### 锁文件与升级依赖
 
-两份 macOS 锁文件的版本必须与 `build-lock-linux.txt` 一致，只去掉 macOS 上不存在的包（CUDA 运行库、triton），
-Intel 的那份再去掉 Few-shot 相关的包，另外加上 PyInstaller 在 macOS 上才需要的 `macholib`。
+macOS 锁文件的版本必须与 `build-lock-linux.txt` 一致，另外加上 PyInstaller 在 macOS 上才需要的 `macholib`。
 `packaging/lock_parity.py` 的 `compare_macos()` 和 `labeling_tool/tests/test_lock_parity.py` 会检查这一点，
-所以升级依赖时三份文件要一起改。改完后确认每个版本在 macOS 上有可用的文件：
+所以升级依赖时 macOS、Linux 和 Windows 的锁文件要一起改。改完后确认每个版本在 macOS 上有可用的文件：
 
 ```bash
 pip download --no-deps --only-binary=:all: --python-version 3.12 \
     --platform macosx_13_0_arm64 -d /tmp/wheels-arm64 -r packaging/build-lock-macos-arm64.txt
 ```
-
-（`antlr4-python3-runtime` 和 `iopath` 只有源码包，这条命令会在它们那里报错；去掉 `--only-binary=:all:`
-就是构建脚本实际使用的命令。Intel 把 `arm64` 换成 `x86_64`。）
 
 ### 图标
 

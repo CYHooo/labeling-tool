@@ -38,18 +38,30 @@ def test_mac_has_no_app_layer_zip():
         checker.update_asset_name("0.3.0", "r1", checker.MAC_ARM)
 
 
-def test_a_mac_is_offered_its_own_dmg(monkeypatch):
-    names = [checker.full_asset_name("9.0.0", p) for p in (
-        checker.WINDOWS, checker.LINUX, checker.MAC_ARM, checker.MAC_INTEL)]
+def _published(monkeypatch, *platforms):
+    names = [checker.full_asset_name("9.0.0", p) for p in platforms]
     release = {"tag_name": "v9.0.0", "body": "", "assets": [
         {"name": n, "browser_download_url": n, "size": 5}
         for n in [*names, checker.SUMS_ASSET]]}
     sums = "\n".join(f"{'a' * 64}  {n}" for n in names)
     monkeypatch.setattr(checker, "_read", lambda _o, url, _t: (
         sums if url == checker.SUMS_ASSET else json.dumps(release)))
+
+
+def test_a_mac_is_offered_its_own_dmg(monkeypatch):
+    _published(monkeypatch, checker.WINDOWS, checker.LINUX, checker.MAC_ARM)
     info = checker.find_update("0.1.0", "full", runtime="r12345678",
-                               platform=checker.MAC_INTEL)
-    assert (info.kind, info.asset_name) == ("full", names[3])
+                               platform=checker.MAC_ARM)
+    assert (info.kind, info.asset_name) == (
+        "full", checker.full_asset_name("9.0.0", checker.MAC_ARM))
+
+
+@pytest.mark.parametrize("variant", ["production", "full"])
+def test_an_installed_intel_mac_is_offered_nothing(monkeypatch, variant):
+    """Its packages ended with v0.2.24. It must stay quiet and never take the
+    Apple Silicon dmg, which would replace the app with one that cannot run."""
+    _published(monkeypatch, checker.WINDOWS, checker.LINUX, checker.MAC_ARM)
+    assert checker.find_update("0.2.24", variant, platform=checker.MAC_INTEL) is None
 
 
 @pytest.fixture

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
@@ -70,6 +71,7 @@ def test_commit_writes_into_spalling_only():
     c = _canvas()
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c.mousePressEvent(_LeftClick(15, 15))
     edited = []
     c.mask_edited.connect(lambda: edited.append(1))
@@ -151,6 +153,7 @@ def test_sam_commit_when_loaded_mask_mismatched_origin():
     c.set_image(origin, None, spall)
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c.mousePressEvent(_LeftClick(15, 15))
     assert c.has_sam_preview()
     assert c.commit_sam() is True              # no IndexError
@@ -164,6 +167,7 @@ def test_sam_crop_maps_preview_to_full_image(monkeypatch):
     c.set_image(np.full((200, 200, 3), 30, np.uint8), None, None)
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c._sam_add_point(100, 100, 1)                 # image coords; crop centered here
     assert c._sam_crop == (68, 68, 132, 132)      # 64-window around (100,100)
     ys, xs = np.where(c._sam_preview > 0)
@@ -195,6 +199,7 @@ def test_sam_multiblock_accumulates(monkeypatch):
     c.set_image(np.full((200, 200, 3), 30, np.uint8), None, None)
     c.set_sam_predictor(_FakePredictor())
     c.set_sam_mode(True)
+    c.current_class_id = 2                     # spalling
     c._sam_add_point(30, 30, 1)                # region A -> crop (0,0,64,64)
     assert c._sam_crop == (0, 0, 64, 64)
     c._sam_add_point(150, 150, 1)             # region B (far) -> re-crop, A finalized
@@ -370,3 +375,108 @@ def test_a_failed_encode_on_undo_is_logged_not_raised(monkeypatch):
     assert c.undo_sam_point() is True          # back into A: encode fails, no raise
     assert c._sam_points == [(30, 30)]
     assert c.can_redo_sam_point()
+
+
+# ---------------------------------------------------------------- cracks
+class _SizedPredictor(_FakePredictor):
+    def __init__(self, crop_px):
+        super().__init__()
+        self.crop_px = crop_px
+
+
+def _crack_canvas(side=300):
+    """Crack is the current class; crack and area classes have own models."""
+    c = ImageCanvas(); c.resize(side, side)
+    c.set_image(np.full((side, side, 3), 90, np.uint8), None, None)
+    area, crack = _SizedPredictor(1024), _SizedPredictor(512)
+    c.set_sam_predictor(area, crack=crack)
+    c.set_sam_mode(True)
+    c.current_class_id = 1
+    return c, area, crack
+
+
+def test_crack_commit_writes_only_the_crack_layer_at_full_width():
+    c, *_ = _crack_canvas()
+    c.layers[2][:] = 255
+    c._sam_add_point(15, 15, 1)
+    assert c.commit_sam()
+    assert int((c.layers[1] > 0).sum()) == 10 * 20      # the block, not thinned
+    assert (c.layers[2] == 255).all()
+
+
+def test_each_class_uses_its_own_predictor_and_crop():
+    c, area, crack = _crack_canvas(1500)
+    c._sam_add_point(700, 700, 1)
+    assert c._sam_crop == (444, 444, 956, 956) and area.set_image_calls == 0
+    c.leave_sam_class(2); c.current_class_id = 2
+    c._sam_add_point(700, 700, 1)
+    assert c._sam_crop == (188, 188, 1212, 1212)
+    assert (area.set_image_calls, crack.set_image_calls) == (1, 1)
+
+
+def test_leaving_the_crack_class_commits_into_crack_first():
+    c, *_ = _crack_canvas()
+    c._sam_add_point(15, 15, 1)
+    assert c.leave_sam_class(2) is True
+    assert c.layers[1].any() and not c.layers[2].any()
+    assert not c.has_sam_preview() and c.current_class_id == 1
+
+
+def test_leaving_an_area_class_for_crack_commits_into_the_area():
+    c, *_ = _crack_canvas()
+    c.current_class_id = 2
+    c._sam_add_point(15, 15, 1)
+    assert c.leave_sam_class(1) is True
+    assert c.layers[2].any() and not c.layers[1].any()
+
+
+def test_switching_between_area_classes_keeps_the_preview():
+    c, *_ = _crack_canvas()
+    c.current_class_id = 2
+    c._sam_add_point(15, 15, 1)
+    assert c.leave_sam_class(3) is False
+    assert c.has_sam_preview() and not c.layers[2].any()
+
+
+def test_a_commit_is_one_undo_step():
+    c, *_ = _crack_canvas()
+    c._sam_add_point(15, 15, 1)
+    c._sam_add_point(20, 20, 1)
+    c.commit_sam()
+    assert c.undo() and not c.layers[1].any() and not c.can_undo()
+
+
+def test_a_failed_predictor_reports_and_keeps_earlier_regions():
+    c, _, crack = _crack_canvas(1500)
+    seen = []
+    c.sam_notice.connect(seen.append)
+    c._sam_add_point(300, 300, 1)
+    before = c._sam_preview.copy()
+
+    def broken(bgr):
+        raise RuntimeError("model file damaged")
+    crack.set_image = broken
+    c._sam_add_point(1300, 1300, 1)
+    assert seen == ["sam_failed"] and (c._sam_preview == before).all()
+    assert QApplication.overrideCursor() is None
+
+
+def test_many_regions_do_not_keep_a_full_mask_per_click():
+    """Undo steps once held one photo-sized mask each: 78 MB per region on a
+    panorama, with no limit."""
+    import tracemalloc
+    c, *_ = _crack_canvas(3000)                        # 9 MB per full mask
+    spots = [(300 + 600 * (i % 5), 300 + 600 * (i // 5)) for i in range(15)]
+    c._sam_add_point(*spots[0], 1)
+    tracemalloc.start()
+    try:
+        for x, y in spots[1:]:
+            c._sam_add_point(x, y, 1)                  # each outside the last window
+        held = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    assert held < 3 * 9_000_000, f"{held / 1e6:.0f} MB held"
+    assert int((c._sam_preview > 0).sum()) == 15 * 200
+    for _ in spots[1:]:
+        c.undo_sam_point()
+    assert int((c._sam_preview > 0).sum()) == 200

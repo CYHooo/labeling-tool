@@ -3,8 +3,8 @@
 #
 # release.yml builds the Linux app inside the pinned image
 # packaging/linux/builder.Dockerfile. It used to build that image on every
-# tag: ~150 packages from snapshot.ubuntu.com plus the ~3 GB torch/CUDA pip
-# download, because GitHub's caches written on one tag cannot be read by the
+# tag: ~150 packages from snapshot.ubuntu.com plus the pip downloads,
+# because GitHub's caches written on one tag cannot be read by the
 # next tag. v0.2.23 failed four times on a snapshot.ubuntu.com outage.
 #
 # This workflow runs on main instead:
@@ -54,7 +54,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      # Same as release.yml: the torch + CUDA wheels need the room.
+      # Same as release.yml: leave room for the image and the wheels.
       - name: Free disk space
         run: |
           df -h /

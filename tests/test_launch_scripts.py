@@ -2,7 +2,7 @@
 """Contract for the double-click launcher in the repo root.
 
 One launcher pair starts labeling_tool.app, whose login screen selects the
-tool (online / local folder / few-shot): a Windows .bat (CRLF) and a Linux
+tool (online / local folder): a Windows .bat (CRLF) and a Linux
 .sh (LF, executable). Both cd to the repo root, prefer .venv's python and run
 `python -m <module>` with the arguments passed through."""
 import importlib.util

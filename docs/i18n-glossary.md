@@ -4,7 +4,6 @@
 
 - **韩语是生产用户的语言**，取词以建筑/结构检测领域的通用书面语为准，不用外来语音译（除非该音译已是行业惯用）。
 - 现有界面里的韩文多为机器翻译，本表会覆盖它们；下表"现状"列标出会被替换的写法。
-- few-shot 工具的类别名（joint / concrete / scalebar / shoe / distractor）**不翻译**，因为它们对应 `classes.json` 里的像素值定义，翻译后会和数据集对不上。
 
 ## 1. 缺陷与检测对象
 
@@ -14,7 +13,7 @@
 | spalling | **박리** | 剥落 | Spalling | 现为 `Spalling(박리)`。`박리`（表层剥离）比 `박락`（块状脱落）更贴合本工具标注的表层缺陷 |
 | mask | **마스크** | 掩膜 | Mask | 图像处理领域已惯用音译 `마스크`，保留 |
 | 标注（动作/结果） | **라벨링** | 标注 | Labeling | 行业内 `라벨링` 已通用；`주석` 多指文字注释，不采用 |
-| 类别（损伤类别） | **카테고리** (균열 · 박리 · 사용자 추가) | 类别 | Category | 保留现状。下拉框 + 「+」；数字键 1～9；新类别名称原样显示不翻译；SAM 只能选面状类别。「+」对话框：이름 · 색상 · 추가 / 취소（名称 · 颜色 · 添加 / 取消；Name · Color · Add / Cancel） |
+| 类别（损伤类别） | **카테고리** (균열 · 박리 · 사용자 추가) | 类别 | Category | 保留现状。下拉框 + 「+」；数字键 1～9；新类别名称原样显示不翻译；SAM 可选全部类别，裂缝使用专用模型。「+」对话框：이름 · 색상 · 추가 / 취소（名称 · 颜色 · 添加 / 取消；Name · Color · Add / Cancel） |
 
 ## 2. 任务与数据
 
@@ -54,8 +53,9 @@
 | brush / eraser | **브러시** / **지우개** | 画笔 / 橡皮擦 | Brush / Eraser | |
 | undo / redo | **실행 취소** / **다시 실행** | 撤销 / 重做 | Undo / Redo | 掩码编辑（画笔、SAM 确认、복원）；Ctrl+Z / Ctrl+Y。所有工具含义相同：SAM / 보수 구역 先撤销未确认的点（SAM 포인트 / 점），再撤销掩码编辑 |
 | confirm / clear all | **확정** (Enter) / **전체 취소** (Esc) | 确认 / 全部取消 | Confirm / Clear all | Enter 在 SAM 与 보수 구역 都是确认；Esc 丢弃全部未确认的点 |
+| job list (button in the labeling window) | **작업 목록** | 任务列表 | Job list | 左上角按钮：保存并关闭当前任务，回到任务列表，不需要重新登录 |
 | pan the view | **휠 버튼 드래그** / Ctrl+드래그 (보기: 왼쪽 드래그) | 中键拖动 / Ctrl+拖拽（查看：左键拖动） | Middle-drag / Ctrl+drag (View tool: left-drag) | 中键拖动在所有工具可用；左键拖动只在보기。macOS 上键名由程序自动转换，文案表仍写 PC 键名：`Ctrl+S` → `⌘S`、`Ctrl+Shift+Z` → `⇧⌘Z`、`Ctrl+드래그` → `⌘+드래그`、`Del` → `⌫`（`core/i18n/key_names.py`） |
-| auto-confirm on switch | **확정하지 않은 SAM 영역 / 보수 구역** | 未确认的 SAM 区域 / 修补区域 | Unconfirmed SAM selection / repair area | 换照片或关闭窗口时自动确认并保存，状态栏提示 |
+| auto-confirm on switch | **확정하지 않은 SAM 영역 / 보수 구역** | 未确认的 SAM 区域 / 修补区域 | Unconfirmed SAM selection / repair area | 换照片、关闭窗口、离开 SAM 工具，或在裂缝与其他类别之间切换时自动确认，状态栏提示 |
 
 ## 4. 程序与更新
 
@@ -69,7 +69,7 @@
 | weights（模型权重） | **가중치** | 权重 | Weights | |
 | lite / full（安装包变体） | **lite / full** | lite / full | lite / full | 不翻译，与下载文件名一致 |
 | loading（模型加载） | **로딩** | 加载 | Loading | 指把权重载入内存的过程；进行中用 `로딩 중…`，句尾省略号统一用 `…` |
-| full reinstall（完整重装） | **전체 설치** | 完整重装 | Full reinstall | 仅当运行时层（torch/CUDA）变化时需要，约 1.5 GB；应用层更新只有几十 MB |
+| full reinstall（完整重装） | **전체 설치** | 完整重装 | Full reinstall | 仅当运行时层（依赖库 / SAM 模型）变化时需要，约 250 MB；应用层更新只有几 MB |
 | Applications folder（macOS） | **‘응용 프로그램’ 폴더** | 「应用程序」文件夹 | Applications folder | 与 macOS 各语言界面里的文件夹名称一致；韩语用 ‘ ’、中文用「」括起 |
 | installer file（macOS 的 dmg） | **설치 파일(dmg)** | 安装文件（dmg） | installer file (dmg) | 不说「磁盘映像 / 디스크 이미지」；`dmg` 不翻译 |
 | cannot update itself（macOS） | **자동으로 업데이트할 수 없습니다** | 无法自动更新 | cannot update itself | macOS 更新前的检查（`update_mac_blocked_*`）：先说不能更新，再说原因，最后说怎么办。不在「应用程序」文件夹 / 直接在 dmg 里运行 → 让用户把程序移入「应用程序」文件夹后重新打开；没有文件夹权限或其他情况 → 给出下载地址 |
@@ -84,6 +84,6 @@
 - **中文**：简体，按钮用动词（`保存`、`打开`），句末不加句号。
 - **English**：句首大写、其余小写（sentence case），按钮不加句号。
 - **占位符**：三语必须使用同一组 `{name}`，顺序可不同。测试会校验。
-- **技术标识符不翻译**：`sessionId`、`BASE URL`、`X-Viewer-Api-Key`、`SHA256`、文件名与路径、few-shot 类别名。
+- **技术标识符不翻译**：`sessionId`、`BASE URL`、`X-Viewer-Api-Key`、`SHA256`、文件名与路径。
 - **日志与异常文本保持英文**（`vapi.log`、堆栈信息），便于检索排查。
 - **菜单快捷字母（mnemonic，如英文 `&File`）只在英文里保留 `&`**：Alt 加字母的菜单快捷键（如 Alt+F）依赖该字母出现在标签文字里，中/韩文标签（`파일`/`文件`）没有这样的字母，所以中/韩文不使用 `&`，也没有等效的 Alt 快捷键。

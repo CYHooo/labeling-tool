@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Build, sign, test and package the macOS app on the machine it is for:
-# Apple Silicon builds the `full` variant, Intel builds `production` (no
-# few-shot tool: PyPI has no torch 2.5.1 for Intel Macs). One .app in one
-# dmg per architecture. .github/workflows/macos.yml runs this on macos-15
-# and macos-15-intel; it runs the same way on a developer's Mac.
+# Build, sign, test and package the macOS app, on and for Apple Silicon: one
+# .app in one dmg. .github/workflows/macos.yml runs this on macos-15; it runs
+# the same way on a developer's Mac.
 # Design: docs/superpowers/specs/2026-12-22-macos-support-design.md.
 #
 # Run from anywhere:
@@ -42,13 +40,9 @@
 # own limit. Written for the bash 3.2 that macOS ships.
 set -euo pipefail
 
-SAM2_COMMIT="2b90b9f5ceec907a1c18123530e92e794ad901a4"
 # Info.plist's LSMinimumSystemVersion (packaging/labeling_tool.spec).
 MIN_MACOS="13.0"
 APP_NAME="LM_LabelingTool"
-# Source distributions the lock may bring; everything else must be a wheel.
-# Both are pure Python and only the few-shot stack needs them.
-SDIST_OK="antlr4-python3-runtime iopath"
 LAUNCH_SECONDS="${LT_LAUNCH_SECONDS:-30}"
 # Between SIGTERM and SIGKILL when a bounded command is stopped.
 KILL_GRACE="${LT_KILL_GRACE:-3}"
@@ -132,12 +126,12 @@ bounded() {
     wait_bounded "$secs" "$desc" "$!"
 }
 
-# check_wheelhouse <dir> <variant> <lock>: what pip downloaded is exactly the
+# check_wheelhouse <dir> <lock>: what pip downloaded is exactly the
 # lock, as wheels that run on MIN_MACOS. Without --only-binary pip falls
 # back to a source distribution when no wheel fits, and would then compile
 # opencv or Qt on the runner instead of saying so.
 check_wheelhouse() {
-    local dir="$1" variant="$2" lock="$3" file name pkg allowed found=0 want
+    local dir="$1" lock="$2" file name found=0 want
     local max_major="${MIN_MACOS%%.*}"
     for file in "$dir"/*; do
         [ -e "$file" ] || continue
@@ -151,16 +145,8 @@ check_wheelhouse() {
                 fi
                 ;;
             *.tar.gz|*.zip)
-                allowed=0
-                if [ "$variant" = "full" ]; then
-                    for pkg in $SDIST_OK; do
-                        case "$name" in "$pkg"-[0-9]*) allowed=1 ;; esac
-                    done
-                fi
-                if [ "$allowed" -ne 1 ]; then
-                    echo "$name: no wheel for macOS $MIN_MACOS, pip fell back to the source" >&2
-                    return 1
-                fi
+                echo "$name: no wheel for macOS $MIN_MACOS, pip fell back to the source" >&2
+                return 1
                 ;;
             *)
                 echo "unexpected file in the wheelhouse: $name" >&2
@@ -175,20 +161,20 @@ check_wheelhouse() {
     fi
 }
 
-# run_selftest <app> <variant>: the app's own import-level smoke test. The
+# run_selftest <app>: the app's own import-level smoke test. The
 # windowed binary has no console; its report is in the user data folder.
 run_selftest() {
-    local app="$1" variant="$2" code=0
+    local app="$1" code=0
     local log="$HOME/Library/Application Support/lm-labeling-tool/selftest.log"
     rm -f "$log"
-    bounded 300 "selftest of $app" "$app/Contents/MacOS/$APP_NAME" "--selftest=$variant" || code=$?
+    bounded 300 "selftest of $app" "$app/Contents/MacOS/$APP_NAME" --selftest=full || code=$?
     if [ -f "$log" ]; then cat "$log"; else echo "selftest.log not found (early crash?)"; fi
     if [ "$code" -ne 0 ]; then
         echo "selftest of $app failed with exit code $code" >&2
         return 1
     fi
-    if ! { grep -q "^selftest variant=$variant " "$log" && grep -q "^RESULT: PASS$" "$log"; }; then
-        echo "selftest of $app exited 0 without a passing $variant report" >&2
+    if ! { grep -q "^selftest variant=full " "$log" && grep -q "^RESULT: PASS$" "$log"; }; then
+        echo "selftest of $app exited 0 without a passing report" >&2
         return 1
     fi
 }
@@ -283,10 +269,10 @@ main() {
     [ "$(uname -s)" = "Darwin" ] || die "this script builds on macOS only"
     cd "$REPO_ROOT"
 
-    local arch variant
+    local arch
     case "$(uname -m)" in
-        arm64) arch="arm64"; variant="full" ;;
-        x86_64) arch="x86_64"; variant="production" ;;
+        arm64) arch="arm64" ;;
+        x86_64) die "Intel Macs are not supported (dropped after v0.2.24)" ;;
         *) die "unsupported architecture: $(uname -m)" ;;
     esac
     local platform_id="macos-$arch"
@@ -303,7 +289,7 @@ main() {
     esac
     trap cleanup EXIT
 
-    step "Clean build environment ($platform_id, $variant, $LT_VERSION)"
+    step "Clean build environment ($platform_id, $LT_VERSION)"
     "$python" -c 'import platform, sys
 want = sys.argv[1]
 if sys.version_info[:2] != (3, 12):
@@ -318,27 +304,18 @@ print("Python", platform.python_version(), platform.machine(), "on macOS", platf
     bounded 300 "python -m venv" "$python" -m venv "$venv"
     local py="$venv/bin/python"
     export PATH="$venv/bin:$PATH" PIP_DISABLE_PIP_VERSION_CHECK=1
-    # sam2's repo has symlinks (sam2/sam2_hiera_*.yaml); see linux-build.sh.
-    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.symlinks GIT_CONFIG_VALUE_0=true
-    export SAM2_BUILD_CUDA=0
 
     step "Download the locked packages as macOS $MIN_MACOS wheels"
     # --no-deps: the lock already lists every package, and with a platform
     # given pip insists on it. What came down is checked right after.
     bounded 1200 "pip download" "$py" -m pip download --no-deps --dest "$wheels" \
         --python-version 3.12 --platform "macosx_${MIN_MACOS/./_}_$arch" -r "$lock"
-    check_wheelhouse "$wheels" "$variant" "$lock"
+    check_wheelhouse "$wheels" "$lock"
     ls "$wheels" > "$diag/wheelhouse-$platform_id.txt"
 
     step "Install from the lock, and nothing else"
     bounded 1500 "pip install" "$py" -m pip install --no-index --find-links "$wheels" \
         --no-deps -r "$lock"
-    if [ "$variant" = "full" ]; then
-        # sam2's build needs the torch installed above (no CUDA extension).
-        bounded 900 "pip install sam2" "$py" -m pip install --no-index --find-links "$wheels" \
-            --no-deps --no-build-isolation \
-            "git+https://github.com/facebookresearch/sam2.git@$SAM2_COMMIT"
-    fi
     # Installed without the resolver, so let pip say whether the lock is a
     # complete set for this platform.
     bounded 300 "pip check" "$py" -m pip check
@@ -355,17 +332,13 @@ print(checker.full_asset_name(version, platform_id))' "$version" "$platform_id")
     echo "package: $dmg_name"
 
     step "Test suite (in the background) and PyInstaller"
-    local test_dirs="tests labeling_tool/tests"
-    [ "$variant" != "full" ] || test_dirs="$test_dirs annotation_tool/tests"
-    # shellcheck disable=SC2086  # test_dirs is a list of words
     # -v names each test as it starts and a hung one ends the run: a killed
     # run prints no summary, and its log would not say what had failed.
-    env QT_QPA_PLATFORM=offscreen "$py" -m pytest $test_dirs -v --tb=short -p no:cacheprovider \
+    env QT_QPA_PLATFORM=offscreen "$py" -m pytest tests labeling_tool/tests -v --tb=short -p no:cacheprovider \
         -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true > "$diag/pytest-$platform_id.log" 2>&1 &
     TESTS_PID=$!
-    # The spec reads both: the variant decides what is collected, the version
-    # goes into Info.plist.
-    export LT_VARIANT="$variant" LT_VERSION
+    # The spec puts the version into Info.plist.
+    export LT_VERSION
     bounded 2400 "PyInstaller" \
         "$py" -m PyInstaller --noconfirm --log-level WARN packaging/labeling_tool.spec
     [ -x "$app/Contents/MacOS/$APP_NAME" ] || die "PyInstaller wrote no $app"
@@ -375,10 +348,10 @@ print(checker.full_asset_name(version, platform_id))' "$version" "$platform_id")
     # Contents/Resources, where app_paths.build_info_dir() looks; codesign
     # treats whatever sits in Contents/MacOS as code.
     "$py" -c 'import json, sys
-path, version, variant, commit = sys.argv[1:]
+path, version, commit = sys.argv[1:]
 with open(path, "w", encoding="utf-8") as fh:
-    json.dump({"version": version, "variant": variant, "commit": commit}, fh)' \
-        "$app/Contents/Resources/build-info.json" "$version" "$variant" "$LT_COMMIT"
+    json.dump({"version": version, "variant": "full", "commit": commit}, fh)' \
+        "$app/Contents/Resources/build-info.json" "$version" "$LT_COMMIT"
     cat "$app/Contents/Resources/build-info.json"; echo
     # Ad hoc ("-"): there is no Developer ID. It is what lets the app run at
     # all on Apple Silicon; the first-open prompt stays (see the README).
@@ -387,11 +360,11 @@ with open(path, "w", encoding="utf-8") as fh:
     "$py" -c 'import sys
 from pathlib import Path
 from labeling_tool.update.version import read_build_info
-resources, version, variant = sys.argv[1:]
+resources, version = sys.argv[1:]
 info = read_build_info(Path(resources))
-if (info.version, info.variant) != (version, variant):
+if (info.version, info.variant) != (version, "full"):
     sys.exit(f"the app would read {info} from its build-info.json")
-print("build info reads back as", info)' "$app/Contents/Resources" "$version" "$variant"
+print("build info reads back as", info)' "$app/Contents/Resources" "$version"
 
     step "Selftest of the .app, while the dmg is written and the binaries are checked"
     make_dmg "$app" "$dmg" "$work" > "$diag/hdiutil-$platform_id.log" 2>&1 &
@@ -399,7 +372,7 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version" "$
     "$py" packaging/macho_audit.py "$app" --max-macos "$MIN_MACOS" --arch "$arch" \
         > "$diag/macho-audit-$platform_id.txt" 2>&1 &
     local audit_pid=$!
-    run_selftest "$app" "$variant"
+    run_selftest "$app"
     if ! wait_bounded 300 "binary audit" "$audit_pid"; then
         note_problem "a binary in the .app is for another architecture or needs macOS newer than $MIN_MACOS (diag/macho-audit-$platform_id.txt)"
     fi
@@ -421,7 +394,7 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version" "$
     [ "$(readlink "$MOUNT_POINT/Applications")" = "/Applications" ] \
         || die "the dmg has no link to /Applications"
     verify_signature "$copy"
-    run_selftest "$copy" "$variant"
+    run_selftest "$copy"
     if ! launch_and_capture "$copy" "$diag/sign-in-$platform_id.png" "$diag/launch-$platform_id.log"; then
         note_problem "the app did not stay open for ${LAUNCH_SECONDS}s when started with a window (diag/launch-$platform_id.log)"
     fi
@@ -434,7 +407,7 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version" "$
     step "Update round trip: the updater replaces a copy from this dmg"
     if ! bounded 900 "update round trip" update_round_trip "$app" "$dmg" "$version" "$work"; then
         note_problem "the app's own updater could not replace a copy of the app from the dmg"
-    elif ! run_selftest "$work/round-trip/$APP_NAME.app" "$variant"; then
+    elif ! run_selftest "$work/round-trip/$APP_NAME.app"; then
         note_problem "the app does not work after replacing itself from the dmg"
     fi
 

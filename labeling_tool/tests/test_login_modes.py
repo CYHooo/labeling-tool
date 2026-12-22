@@ -1,5 +1,5 @@
-"""Login screen tool selection: online / downloaded job (로컬 작업) /
-few-shot, and app.py opening the matching window."""
+"""Login screen: a new job or a downloaded one (로컬 작업), and app.py
+opening the matching window."""
 
 import json
 
@@ -57,11 +57,9 @@ def _job(root, sid, base="https://srv.example.com", name=None, mtime=1000):
     os.utime(mf, (mtime, mtime))
 
 
-def test_labeling_and_fewshot_are_the_only_tabs():
+def test_the_jobs_page_holds_the_job_list_but_not_the_server():
     dlg = ld.LoginDialog()
-    assert dlg.tabs.count() == 2
-    assert dlg.tabs.currentIndex() == ld.TAB_LABELING
-    page = dlg.tabs.widget(ld.TAB_LABELING)
+    page = dlg.pages.widget(ld.PAGE_WORK)
     for w in (dlg.tbl_jobs, dlg.btn_new_job, dlg.btn_open_job):
         assert page.isAncestorOf(w)
     assert not page.isAncestorOf(dlg.btn_log_out)   # bottom row (test_sign_in.py)
@@ -386,113 +384,6 @@ def test_open_job_with_unloadable_manifest_warns_and_stays_open(monkeypatch, tmp
     assert warnings
 
 
-def test_fewshot_tab_enabled_when_torch_installed(monkeypatch):
-    monkeypatch.setattr(ld, "fewshot_available", lambda: True)
-    dlg = ld.LoginDialog()
-    assert dlg.btn_fewshot.isEnabled()
-    seen = []
-    dlg.fewshotRequested.connect(lambda: seen.append(True))
-    dlg.btn_fewshot.click()
-    # app.py drives the load and only then accepts; the click itself just
-    # asks for it.
-    assert seen == [True]
-
-
-def test_fewshot_tab_disabled_without_torch(monkeypatch):
-    monkeypatch.setattr(ld, "fewshot_available", lambda: False)
-    dlg = ld.LoginDialog()
-    assert not dlg.btn_fewshot.isEnabled()
-    assert "requirements-gpu.txt" in dlg.lbl_fewshot_hint.text()
-
-
-def test_an_intel_mac_is_not_told_to_install_a_full_build(monkeypatch):
-    """There is none for it."""
-    import labeling_tool.core.app_paths as app_paths
-    from labeling_tool.core import i18n
-    from labeling_tool.update import checker
-    monkeypatch.setattr(ld, "fewshot_available", lambda: False)
-    monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
-    monkeypatch.setattr(checker, "current_platform", lambda: checker.MAC_INTEL)
-    dlg = ld.LoginDialog()
-    assert dlg.lbl_fewshot_hint.text() == i18n.tr("login_fewshot_hint_mac_intel")
-    assert "Intel" in dlg.lbl_fewshot_hint.text()
-
-
-def test_fewshot_tab_source_run_description_mentions_sam3(monkeypatch):
-    monkeypatch.setattr(ld, "fewshot_available", lambda: True)
-    import labeling_tool.core.app_paths as app_paths
-    monkeypatch.setattr(app_paths, "is_frozen", lambda: False)
-    dlg = ld.LoginDialog()
-    fewshot_page = dlg.tabs.widget(ld.TAB_FEWSHOT)
-    text = fewshot_page.findChild(QLabel).text()
-    assert "SAM3 / SAM2.1" in text
-
-
-def test_fewshot_tab_frozen_description_says_sam21_only(monkeypatch):
-    monkeypatch.setattr(ld, "fewshot_available", lambda: True)
-    import labeling_tool.core.app_paths as app_paths
-    monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
-    dlg = ld.LoginDialog()
-    fewshot_page = dlg.tabs.widget(ld.TAB_FEWSHOT)
-    text = fewshot_page.findChild(QLabel).text()
-    assert "SAM2.1" in text
-    assert "SAM3" not in text
-
-
-def test_fewshot_tab_frozen_hint_points_to_full_build(monkeypatch):
-    from labeling_tool.update import checker
-    monkeypatch.setattr(checker, "current_platform", lambda: checker.WINDOWS)
-    monkeypatch.setattr(ld, "fewshot_available", lambda: False)
-    import labeling_tool.core.app_paths as app_paths
-    monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
-    dlg = ld.LoginDialog()
-    assert not dlg.btn_fewshot.isEnabled()
-    hint = dlg.lbl_fewshot_hint.text()
-    assert "lite" in hint
-    assert "full" in hint
-    assert "pip install" not in hint
-
-
-def test_fewshot_available_does_not_import_torch(monkeypatch):
-    import importlib.util
-    import sys
-    seen = []
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: seen.append(name) or None)
-    monkeypatch.delitem(sys.modules, "torch", raising=False)
-    assert ld.fewshot_available() is False
-    assert "torch" in seen and "torch" not in sys.modules
-
-
-def test_load_fewshot_window_builds_it(monkeypatch):
-    from labeling_tool import app
-    import annotation_tool.ui.main_window as fs_mw
-
-    class _FakeFewShot:
-        def __init__(self):
-            self.opened = True
-
-    monkeypatch.setattr(fs_mw, "MainWindow", _FakeFewShot)
-    win, err = app.load_fewshot_window()
-    assert isinstance(win, _FakeFewShot)
-    assert err is None
-
-
-def test_load_fewshot_window_failure_reports_inline(monkeypatch):
-    """The failure comes back as text for the login dialog to show; a modal
-    QMessageBox here would hang the suite under offscreen Qt."""
-    from labeling_tool import app
-    import annotation_tool.ui.main_window as fs_mw
-
-    def _boom():
-        raise FileNotFoundError("./checkpoint/sam3.pt")
-
-    monkeypatch.setattr(fs_mw, "MainWindow", _boom)
-    win, err = app.load_fewshot_window()
-    assert win is None
-    assert "sam3.pt" in err
-    assert QApplication.overrideCursor() is None  # busy cursor restored
-
-
 def test_login_shows_version_and_check_button(monkeypatch):
     from labeling_tool.update.version import BuildInfo
     monkeypatch.setattr(ld, "read_build_info", lambda: BuildInfo("1.2.3", "full", None))
@@ -567,10 +458,10 @@ def test_language_combo_switches_live(monkeypatch, tmp_path):
     dlg = ld.LoginDialog()
     assert [dlg.cmb_language.itemData(i) for i in range(dlg.cmb_language.count())] \
         == list(i18n.LANGUAGES)
-    ko_title = dlg.tabs.tabText(ld.TAB_LABELING)
+    ko_title = dlg.lbl_jobs_title.text()
     dlg.cmb_language.setCurrentIndex(list(i18n.LANGUAGES).index("en"))
     assert i18n.current_language() == "en"
-    assert dlg.tabs.tabText(ld.TAB_LABELING) != ko_title
+    assert dlg.lbl_jobs_title.text() != ko_title
     assert dlg.btn_new_job.text() == i18n.tr("login_new_job")
 
 
@@ -612,3 +503,13 @@ def test_closed_dialog_stops_listening_for_language_changes(monkeypatch, tmp_pat
 
     assert dead_calls == []
     assert live_calls == [1]
+
+
+def test_the_jobs_page_has_no_tab_bar():
+    from PyQt5.QtWidgets import QTabWidget
+    dlg = ld.LoginDialog()
+    try:
+        assert not dlg.findChildren(QTabWidget)
+        assert dlg.pages.widget(ld.PAGE_WORK).isAncestorOf(dlg.tbl_jobs)
+    finally:
+        dlg.close()

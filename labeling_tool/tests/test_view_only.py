@@ -6,6 +6,7 @@ import pytest
 from PyQt5.QtCore import QThreadPool
 from PyQt5.QtWidgets import QApplication
 
+from labeling_tool.ui.derived_mask_worker import wait_for_derived
 from labeling_tool.session import mask_store, naming
 from labeling_tool.session.manifest import Manifest, PhotoEntry
 from labeling_tool.session.workspace import Workspace
@@ -46,6 +47,7 @@ def _settle():
     """Let the background derived masks finish and reach the window."""
     for _ in range(3):
         assert QThreadPool.globalInstance().waitForDone(10_000)
+        wait_for_derived()
         QApplication.processEvents()
 
 

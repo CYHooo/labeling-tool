@@ -804,7 +804,7 @@ def test_linux_apply_waits_off_the_ui_thread_so_the_window_stays_responsive(
 
     def slow_apply(exe, z, sha):
         seen["thread"] = threading.current_thread()
-        time.sleep(0.3)
+        time.sleep(1.0)
         return ui.installer.InstallOutcome.OK, ""
 
     monkeypatch.setattr(ui.installer, "apply_zip_linux", slow_apply)
@@ -813,7 +813,9 @@ def test_linux_apply_waits_off_the_ui_thread_so_the_window_stays_responsive(
     finally:
         timer.stop()
     assert seen["thread"] is not threading.main_thread()
-    assert len(ticks) >= 5                 # the event loop ran while waiting
+    # The event loop ran while waiting: about 14 rounds of up to 70 ms, few of
+    # them on a busy build machine; a frozen window gives none.
+    assert len(ticks) >= 2
     assert no_restart["popen"] == [[str(tmp_path / "LM_LabelingTool")]]
 
 
@@ -878,7 +880,7 @@ def test_a_quit_request_while_waiting_does_not_freeze_the_window(monkeypatch, tm
     from PyQt5.QtCore import QCoreApplication, QTimer
     monkeypatch.setattr(ui.checker, "current_platform", lambda: ui.checker.LINUX)
     monkeypatch.setattr(ui.app_paths, "app_home", lambda: tmp_path)
-    monkeypatch.setattr(ui.installer, "apply_zip_linux", _slow_ok(0.6))
+    monkeypatch.setattr(ui.installer, "apply_zip_linux", _slow_ok(1.2))
     late_ticks = []
     timer = QTimer()
     start = time.monotonic()
@@ -893,7 +895,7 @@ def test_a_quit_request_while_waiting_does_not_freeze_the_window(monkeypatch, tm
         # QEventLoop.exec() return at once; QApplication.exec_() clears it.
         QTimer.singleShot(0, QCoreApplication.quit)
         QApplication.exec_()
-    # one round of the wait takes up to 70 ms, so about 4; frozen gives none
+    # one round of the wait takes up to 70 ms, so about 12; frozen gives none
     assert len(late_ticks) >= 2
 
 

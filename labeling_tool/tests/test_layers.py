@@ -23,7 +23,6 @@ def test_app_layer_covers_exe_and_own_packages():
     # hold the same on any host, not just when run on a Windows machine.
     assert layers.is_app_layer("LM_LabelingTool.exe", layers.WINDOWS)
     assert layers.is_app_layer("_internal/labeling_tool/core/settings.pyc")
-    assert layers.is_app_layer("_internal/annotation_tool/configs.py")
     # models/ is deliberately NOT here any more -- see
     # test_onnx_models_are_runtime_layer
 
@@ -63,8 +62,8 @@ def test_onnx_models_are_runtime_layer():
     before this. A frozen build ships them at _internal/models/, beside the
     package rather than inside it, so they fall outside the app-layer
     prefixes naturally AND survive the installer clearing labeling_tool/."""
-    assert not layers.is_app_layer("_internal/models/sam/mobile_sam_encoder.onnx")
-    assert not layers.is_app_layer("_internal/models/sam/mobile_sam_decoder.onnx")
+    assert not layers.is_app_layer("_internal/models/sam/sam2.1_small_generic_encoder.onnx")
+    assert not layers.is_app_layer("_internal/models/sam/sam2.1_small_generic_decoder.onnx")
 
 
 def test_our_code_under_the_same_package_is_still_app_layer():
@@ -80,7 +79,7 @@ def test_our_own_modules_are_never_mistaken_for_bundled_data():
 
 
 def test_changing_a_model_moves_the_runtime_id(tmp_path):
-    """Replacing MobileSAM is a full reinstall, consistent with the rule
+    """Replacing a SAM model is a full reinstall, consistent with the rule
     that swapping a big file means everyone re-downloads."""
     base = {"LM_LabelingTool.exe": b"app", "_internal/torch/a.dll": b"x" * 10}
     one = _make_dist(tmp_path / "one", {**base, "_internal/models/sam/m.onnx": b"m" * 100})
@@ -354,9 +353,9 @@ def test_shared_app_layer_prefixes_hold_on_both_platforms():
     for platform in (layers.WINDOWS, layers.LINUX):
         assert layers.is_app_layer("build-info.json", platform) is True
         assert layers.is_app_layer("_internal/labeling_tool/app.py", platform) is True
-        assert layers.is_app_layer("_internal/annotation_tool/x.py", platform) is True
+        assert layers.is_app_layer("_internal/annotation_tool/x.py", platform) is False
         assert layers.is_app_layer("_internal/torch/lib/c10.so", platform) is False
-        assert layers.is_app_layer("_internal/models/sam/mobile_sam.onnx", platform) is False
+        assert layers.is_app_layer("_internal/models/sam/sam2.1_small_crack_decoder.onnx", platform) is False
 
 
 def test_build_machine_files_are_a_windows_only_concept():

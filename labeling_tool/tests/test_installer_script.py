@@ -148,7 +148,7 @@ def test_ci_builds_in_a_clean_pinned_environment(workflow):
     lock = (WORKFLOW.parent.parent.parent / "packaging" / "build-lock.txt").read_text(encoding="utf-8")
     pins = [l for l in lock.splitlines() if l and not l.startswith("#")]
     assert pins and all("==" in l for l in pins), "every lock line must pin an exact version"
-    for must in ("torch==", "numpy==", "filelock==", "PyQt5=="):
+    for must in ("onnxruntime==", "numpy==", "scipy==", "PyQt5=="):
         assert any(l.startswith(must) for l in pins), f"{must} is not pinned"
 
 
@@ -205,14 +205,6 @@ def test_no_string_interpolation_runs_into_a_colon(powershell_source):
         for m in re.finditer(r"\$([A-Za-z_]\w*):", line):
             assert m.group(1).lower() in ("env", "script", "global", "using"), (
                 f"${m.group(1)}: reads as a scope-qualified name: {line.strip()}")
-
-
-def test_ci_resolves_git_symlinks_when_installing_sam2(workflow):
-    """sam2's repo holds symlinked yaml files. A git with core.symlinks=false
-    writes placeholders instead, and local and CI runtime ids part ways
-    (run 36682820480: r1970c21b locally vs r88c8d3f0)."""
-    assert "GIT_CONFIG_KEY_0: core.symlinks" in workflow
-    assert 'GIT_CONFIG_VALUE_0: "true"' in workflow
 
 
 def test_helper_caches_the_handle_before_waiting():
@@ -335,14 +327,14 @@ def test_release_needs_every_build():
     assert "uses: ./.github/workflows/macos.yml" in text
 
 
-def test_release_asserts_all_six_assets_are_present():
+def test_release_asserts_all_five_assets_are_present():
     # A build that fails on one platform must not produce a release carrying
     # only the other: clients look for one name and find nothing, silently.
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "LM_LabelingTool-Setup-v" in text
     release = text[text.index("\n  release:"):]
-    assert release.count("checker.full_asset_name(") == 4
-    assert "checker.MAC_ARM" in release and "checker.MAC_INTEL" in release
+    assert release.count("checker.full_asset_name(") == 3
+    assert "checker.MAC_ARM" in release and "checker.MAC_INTEL" not in release
     assert release.count("checker.update_asset_name(") == 2
 
 

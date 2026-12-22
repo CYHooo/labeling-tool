@@ -71,6 +71,12 @@ class ViewerMainWindow(CoreMainWindow):
         # below, once the core window is built; hooks the core calls while
         # building (header, retranslate) check this first.
         self._surface_ui_on = False
+        # The "job list" button: app.py shows the list again once this window
+        # has closed with return_to_jobs set. The request may have to wait
+        # for an upload ("upload and close") and ends when the user stays.
+        self.return_to_jobs = False
+        self._back_requested = False
+        self._close_after_upload = False
         super().__init__()
 
         # Saving should be fast: only the editable mask + bbox JSON are needed.
@@ -309,17 +315,16 @@ class ViewerMainWindow(CoreMainWindow):
         self._apply_class_registry(merged, status)
 
     def _init_sam(self):
-        """Load the MobileSAM predictor and wire it to the canvas; if it's
-        unavailable (onnxruntime/models missing), disable the SAM toggle."""
-        from labeling_tool.core.sam.predictor import MobileSamPredictor
-        predictor = None
-        try:
-            predictor = MobileSamPredictor.try_load()
-        except Exception:
-            predictor = None
-        self.canvas.set_sam_predictor(predictor)
+        """Wire the SAM2.1 predictors to the canvas (each opens its model on
+        first use); without the model files, disable the SAM toggle."""
+        from labeling_tool.core.sam import sam2_predictor
+        available = sam2_predictor.models_available()
+        if available:
+            self.canvas.set_sam_predictor(
+                sam2_predictor.LazySam2Predictor("generic"),
+                crack=sam2_predictor.LazySam2Predictor("crack"))
         btn = getattr(self, "_btn_sam_toggle", None)
-        if btn is not None and predictor is None:
+        if btn is not None and not available:
             btn.setEnabled(False)
             self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
         self._refresh_tools()
@@ -749,6 +754,14 @@ class ViewerMainWindow(CoreMainWindow):
             self.file_list.blockSignals(False)
 
     # ------------------------------------------------------------ closing
+    def _on_back_to_jobs(self):
+        """Close this job the usual way -- save, ask about photos not
+        uploaded yet -- and go back to the job list."""
+        self._back_requested = True
+        self.close()
+        if self.isVisible() and not self._close_after_upload:
+            self._back_requested = False
+
     def closeEvent(self, event):
         """Closing with photos still ● asks first: upload and close / close /
         cancel. An upload still running keeps the window open: its thread
@@ -780,8 +793,10 @@ class ViewerMainWindow(CoreMainWindow):
             return
         if choice != "close":
             event.ignore()
+            self._back_requested = False
             return
         super().closeEvent(event)
+        self.return_to_jobs = self._back_requested
 
     def _pending_upload_count(self) -> int:
         """Listed photos marked ● -- what an upload from here would send (a
@@ -935,6 +950,7 @@ class ViewerMainWindow(CoreMainWindow):
 
     def _on_upload_error(self, err):
         self._close_after_upload = False      # a failed upload never closes
+        self._back_requested = False
         self._close_busy_notice()
         self._saved_during_upload = None
         self._upload_bar.setVisible(False)

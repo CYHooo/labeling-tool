@@ -242,8 +242,8 @@ def test_an_open_session_is_never_quit_under_the_user(on_mac, monkeypatch, tmp_p
 # ------------------------------------------------------------ the prompt text
 
 @pytest.mark.parametrize("lang", ["ko", "zh", "en"])
-def test_the_prompt_does_not_blame_torch_on_a_mac(on_mac, monkeypatch, tmp_path, lang):
-    # Every macOS update is the whole dmg; "torch / CUDA changed" is untrue.
+def test_the_prompt_does_not_blame_the_runtime_on_a_mac(on_mac, monkeypatch, tmp_path, lang):
+    # Every macOS update is the whole dmg; "the runtime changed" is untrue.
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path)
     i18n.set_language(lang)
     assert ui.prompt_text(INFO) == i18n.tr("update_available", version="1.0.1") \

@@ -78,7 +78,7 @@ def test_runs_the_three_test_directories():
     # The repository's authoritative command; labeling_tool/tests alone
     # misses the top-level tests/ directory.
     text = SH.read_text(encoding="utf-8")
-    assert "tests labeling_tool/tests annotation_tool/tests" in text
+    assert "tests labeling_tool/tests" in text
 
 
 def test_refuses_to_run_outside_a_container():

@@ -12,12 +12,13 @@
 | 2026-06-17-integer-label-mask-format | 단일 채널 정수 라벨 마스크 | 유효 |
 | 2026-06-17-login-fetch-split | 로그인 / 가져오기 화면 분리 | 유효 (로그인 화면은 이후 탭 구조로 확장) |
 | 2026-06-17-remove-rebuild | rebuild 기능 제거 | 완료된 일회성 마이그레이션 |
-| 2026-06-18-mobilesam-spalling / -phase1 / -phase2 | MobileSAM ONNX 추론 | 유효 |
+| 2026-06-18-mobilesam-spalling / -phase1 / -phase2 | MobileSAM ONNX 추론 | 대체됨 (2026-12-22 SAM2.1) |
 | 2026-06-29-auto-bbox-from-15cm | 15cm 기준 자동 bbox | 유효 |
 | 2026-07-01-sam-crop-around-click | 대형 이미지 SAM 크롭 | 유효 |
-| 2026-09-21-windows-exe-packaging | Windows exe (lite / full) 패키징 | 유효 (§0 개정: exe 는 SAM2.1 전용) |
+| 2026-09-21-windows-exe-packaging | Windows exe (lite / full) 패키징 | 유효 (few-shot 도구와 torch 는 2026-12-22 제거) |
 | 2026-09-23-installer-and-auto-update | Windows 설치 프로그램 + 인앱 자동 업데이트 | 유효 |
 | 2026-09-24-ui-language-settings | 앱 전체 UI 다국어(ko/zh/en) 지원 및 언어 설정 | 유효 (`docs/i18n-glossary.md` 용어표 병행) |
+| 2026-12-22-crack-sam-integration | SAM2.1 균열 클릭 선택, few-shot 도구 제거 (두 점 잇기는 제거됨) | 유효 |
 
 ## archive/
 

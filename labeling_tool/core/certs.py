@@ -2,8 +2,7 @@
 
 Python on macOS reads only the certificate path OpenSSL was compiled with.
 The build machine has it; a user's Mac does not, so there every urllib
-request (update check, update download, few-shot weights) would fail
-verification. requests brings certifi's file along, and that file is in the
+request (update check, update download) would fail verification. requests brings certifi's file along, and that file is in the
 package anyway. Windows and Linux use the system's certificates.
 """
 

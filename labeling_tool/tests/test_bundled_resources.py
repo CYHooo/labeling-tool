@@ -34,21 +34,20 @@ def test_bundled_path_when_frozen_sits_outside_labeling_tool(monkeypatch):
 
 def test_onnx_paths_use_the_bundled_location(monkeypatch):
     import sys
-    from labeling_tool.core.sam import predictor
+    from labeling_tool.core.sam import sam2_predictor
     monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
     monkeypatch.setattr(sys, "_MEIPASS", r"C:\app\_internal", raising=False)
-    enc, dec = predictor.default_model_paths()
+    enc, dec = sam2_predictor.model_paths("crack")
     assert enc.parent == Path(r"C:\app\_internal") / "models" / "sam"
-    assert enc.name == "mobile_sam_encoder.onnx"
-    assert dec.name == "mobile_sam_decoder.onnx"
+    assert enc.name == "sam2.1_small_crack_encoder.int8.onnx"
+    assert dec.name == "sam2.1_small_crack_decoder.onnx"
 
 
 def test_onnx_from_source_still_resolves(monkeypatch):
     """Source runs keep the repo layout: labeling_tool/models/sam/."""
-    from labeling_tool.core.sam import predictor
+    from labeling_tool.core.sam import sam2_predictor
     monkeypatch.setattr(app_paths, "is_frozen", lambda: False)
-    enc, dec = predictor.default_model_paths()
-    assert enc.is_file() and dec.is_file()
+    assert sam2_predictor.models_available()
 
 
 def test_frozen_models_are_runtime_layer():
@@ -57,7 +56,7 @@ def test_frozen_models_are_runtime_layer():
     import sys as _s
     _s.path.insert(0, str(Path(__file__).resolve().parents[2] / "packaging"))
     import layers
-    assert not layers.is_app_layer("_internal/models/sam/mobile_sam_encoder.onnx")
+    assert not layers.is_app_layer("_internal/models/sam/sam2.1_small_crack_encoder.int8.onnx")
     assert layers.is_app_layer("_internal/labeling_tool/core/sam/predictor.pyc")
 
 

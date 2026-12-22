@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Launch the labeling tool; pick online / local job / few-shot on the login screen.
+# Launch the labeling tool; pick online / local job on the login screen.
 # Run from anywhere: ./run.sh [args...]  (arguments are passed through)
 # Uses .venv/bin/python when present, otherwise python3 / python on PATH.
 
-# Work from the repo root so the package and relative paths (./checkpoint) resolve.
+# Work from the repo root so the package and relative paths resolve.
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 
 if [ -x .venv/bin/python ]; then

@@ -27,15 +27,9 @@ mkdir -p "$HOME"
 [ -x /tmp/buildenv/bin/python ] || python3.12 -m venv /tmp/buildenv
 export PATH="/tmp/buildenv/bin:$PATH"
 
-# sam2's repo has symlinks (sam2/sam2_hiera_*.yaml); without core.symlinks
-# git writes 30-byte placeholder files and the runtime id differs.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.symlinks GIT_CONFIG_VALUE_0=true
-export SAM2_BUILD_CUDA=0 PIP_DISABLE_PIP_VERSION_CHECK=1
+export PIP_DISABLE_PIP_VERSION_CHECK=1
 lock=(-c packaging/build-constraints.txt -c packaging/build-lock-linux.txt)
 python -m pip install "${lock[@]}" -r requirements-dev.txt pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.7
-python -m pip install "${lock[@]}" torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
-# sam2's build needs the torch installed above (no CUDA extension: SAM2_BUILD_CUDA=0)
-python -m pip install "${lock[@]}" --no-build-isolation "git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
 if [ "${LT_INSTALL_ONLY:-}" = "1" ]; then
     exit 0
 fi

@@ -54,9 +54,3 @@ def test_existing_file_survives_failure(server, tmp_path):
     with pytest.raises(ValueError):
         net_download.download_file(server, dest, "0" * 64)
     assert dest.read_bytes() == b"old"
-
-
-def test_weights_module_reuses_it():
-    from annotation_tool.segmenter import weights
-    assert weights.download_weights is net_download.download_file
-    assert weights.DownloadCancelled is net_download.DownloadCancelled

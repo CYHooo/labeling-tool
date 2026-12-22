@@ -1,11 +1,10 @@
-"""Labeling tool entry point (single launcher for every tool).
+"""Labeling tool entry point.
 
-The login screen's tabs pick the tool:
+The login screen leads to one of:
   * online:  login + data-fetch dialogs (fetch + download) -> main labeling
              window wired to the per-session workspace -> manual batch upload
   * session: an already-fetched job opened from the Labeling tab -> main
              window (uploads when URL + key were given)
-  * fewshot: annotation_tool (SAM3/SAM2, needs torch; imported only on demand)
 Run on a LOCAL PC (not the AI server).
 """
 
@@ -20,76 +19,15 @@ from pathlib import Path
 # original labeling GUI uses).
 os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"] = ""
 
-from PyQt5.QtCore import QSize, Qt, QTimer
+from PyQt5.QtCore import QSize, QTimer
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication
 
-from labeling_tool.core.i18n import tr
 from labeling_tool.logging_setup import alog, vlog
-from labeling_tool.ui.login_dialog import LoginDialog, MODE_FEWSHOT
+from labeling_tool.ui.login_dialog import LoginDialog
 from labeling_tool.ui.fetch_dialog import FetchDialog
 from labeling_tool.ui.main_window import ViewerMainWindow
 from labeling_tool.api.client import ViewerApiClient
-
-
-def _ensure_weights() -> bool:
-    """True when the SAM2.1 weights are present (or not needed).
-
-    Split out so tests can stub it without reaching into the weights
-    dialog."""
-    from annotation_tool import configs as fewshot_configs
-    if fewshot_configs.BACKEND != "sam2":
-        return True
-    from labeling_tool.ui.sam2_weights_dialog import ensure_sam2_weights
-    return ensure_sam2_weights()
-
-
-def _build_fewshot_main_window():
-    """Import the few-shot tool and build its window.
-
-    Imported lazily: pulls in torch, which production PCs may not have."""
-    from annotation_tool.ui import main_window as fewshot_main_window
-    return fewshot_main_window.MainWindow()
-
-
-def load_fewshot_window() -> tuple[object | None, str | None]:
-    """Build the few-shot window: (window, None) or (None, message).
-
-    Weights are the caller's business -- see open_fewshot_from_login, which
-    settles them before any loading notice goes up.
-
-    Building the window loads the SAM model synchronously and blocks the UI
-    thread; the caller shows the login dialog's inline loading area first."""
-    QApplication.setOverrideCursor(Qt.WaitCursor)
-    try:
-        return _build_fewshot_main_window(), None
-    except Exception as exc:  # noqa: BLE001 - any load failure is reported
-        vlog().exception("few-shot tool failed to open")
-        return None, tr("login_loading_failed",
-                        type=type(exc).__name__, exc=exc)
-    finally:
-        QApplication.restoreOverrideCursor()
-
-
-def open_fewshot_from_login(dlg):
-    """Drive the few-shot open from the login dialog. Returns the window
-    (the dialog has been accepted) or None (the dialog stays open).
-
-    Ordering matters: ensure_sam2_weights() puts up its own modal question
-    and download dialog, so it has to finish BEFORE the loading area claims
-    the model is being loaded -- otherwise that modal stacks on top of a
-    notice describing the wrong thing for the whole download."""
-    if not _ensure_weights():
-        return None  # declined -- nothing was shown, nothing to report
-    dlg.enter_loading_state(tr("app_fewshot_loading"),
-                            tr("login_loading_detail"))
-    win, err = load_fewshot_window()
-    if win is None:
-        dlg.exit_loading_state(err)
-        return None
-    dlg.mode = MODE_FEWSHOT
-    dlg.accept()
-    return win
 
 
 # The deb's .desktop file name (packaging/deb.py PACKAGE). Linux docks map a
@@ -141,6 +79,32 @@ def _start_app_logging() -> None:
     logging_setup.install_exception_hooks()
     logging_setup.install_qt_message_handler()
     logging_setup.log_startup(read_build_info(), i18n.current_language())
+
+
+def _choose_job(user):
+    """The login / job list screen and, for a new job, the fetch screen.
+    Returns ((workspace, manifest, focus, base, key), user), or (None, user)
+    when the user closed one of them."""
+    while True:
+        login = LoginDialog(user=user)
+        accepted = login.exec_()
+        user = login.user
+        if not accepted:
+            return None, user
+        if login.workspace is not None:
+            # a job already on this PC, with its remembered range, if any
+            return (login.workspace, login.manifest, getattr(login, "focus", None),
+                    login.base, login.key), user
+        fetch = FetchDialog(base=login.base, key=login.key)
+        if not fetch.exec_():
+            if fetch.go_back:
+                continue
+            return None, user
+        if fetch.workspace is None or fetch.manifest is None:
+            return None, user
+        # a range fetch opens on just those photos
+        return (fetch.workspace, fetch.manifest, getattr(fetch, "focus", None),
+                login.base, login.key), user
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,71 +211,30 @@ def main(argv: list[str] | None = None) -> int:
     if leftovers_of is not None:
         _clean_up_after_update_later(leftovers_of)
 
-    base = key = ""
-    workspace = manifest = focus = None
-    # Signed in once per run: a reopened dialog (back from the fetch screen,
-    # a failed few-shot load) starts on its jobs page until the user logs out.
+    # Signed in once per run: a reopened dialog (back from the fetch screen or
+    # from a job) starts on its jobs page until the user logs out.
     user = None
     while True:
-        login = LoginDialog(user=user)
-        # The few-shot model loads while this dialog is still up, so the
-        # notice lives inside it. `holder` carries the built window out of
-        # the callback; the dialog only accepts once it exists.
-        holder = {}
-
-        def _on_fewshot(dlg=login, holder=holder):
-            win = open_fewshot_from_login(dlg)
-            if win is not None:
-                holder["win"] = win
-
-        login.fewshotRequested.connect(_on_fewshot)
-
-        accepted = login.exec_()
-        user = login.user
-        if not accepted:
+        job, user = _choose_job(user)
+        if job is None:
             wait_for_checks()
             return 0  # user cancelled
+        workspace, manifest, focus, base, key = job
 
-        if login.mode == MODE_FEWSHOT:
-            tool_win = holder["win"]
-            tool_win.show()
-            code = app.exec_()
-            prompt_pending_update()
+        client = None
+        if base and key:
+            client = ViewerApiClient(base_url=base, api_key=key)
+
+        alog().info("labeling window: job %s (%d photos, %s)", workspace.session_id,
+                    len(manifest.photos), "online" if client is not None else "offline")
+        win = ViewerMainWindow(workspace, manifest, client, focus=focus, user=user)
+        win.show()
+        code = app.exec_()
+        alog().info("labeling window closed")
+        # True = an update is being installed: the app has to quit for it.
+        if prompt_pending_update() or not getattr(win, "return_to_jobs", False):
             return code
-
-        base, key = login.base, login.key
-        if login.workspace is not None:
-            # offline: a downloaded session was opened directly
-            workspace, manifest = login.workspace, login.manifest
-            focus = getattr(login, "focus", None)  # its remembered range, if any
-            break
-
-        # online: creds entered -> fetch screen
-        fetch = FetchDialog(base=base, key=key)
-        if not fetch.exec_():
-            if fetch.go_back:
-                continue  # back to login screen, reopen LoginDialog
-            wait_for_checks()
-            return 0
-        if fetch.workspace is None or fetch.manifest is None:
-            wait_for_checks()
-            return 0
-        workspace, manifest = fetch.workspace, fetch.manifest
-        focus = getattr(fetch, "focus", None)     # a range fetch: open on those photos
-        break
-
-    client = None
-    if base and key:
-        client = ViewerApiClient(base_url=base, api_key=key)
-
-    alog().info("labeling window: job %s (%d photos, %s)", workspace.session_id,
-                len(manifest.photos), "online" if client is not None else "offline")
-    win = ViewerMainWindow(workspace, manifest, client, focus=focus, user=user)
-    win.show()
-    code = app.exec_()
-    alog().info("labeling window closed")
-    prompt_pending_update()
-    return code
+        win.deleteLater()       # the next job gets a window of its own
 
 
 if __name__ == "__main__":

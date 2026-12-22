@@ -73,9 +73,6 @@ class MainWindow(QMainWindow):
 
         self.class_registry = ClassRegistry()
         self._class_sync_status = "offline"
-        # SAM moved crack -> spalling when it was turned on; leaving SAM
-        # gives crack back unless the user picked another category there.
-        self._sam_took_crack = False
 
         self._build_ui()
         self.canvas.set_class_registry(self.class_registry)
@@ -139,6 +136,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(self.tr_("window_title"))
         self._refresh_job_info()
         self._btn_help.setToolTip(self.tr_("group_hint"))
+        self._btn_back_to_jobs.setText(self.tr_("btn_back_to_jobs"))
         self._refresh_list_column_tips()
         if not self._btn_sam_toggle.isEnabled():
             self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
@@ -173,7 +171,6 @@ class MainWindow(QMainWindow):
             else self.tr_("btn_bbox_on"))
         self._btn_sam_toggle.setText(self.tr_("btn_sam"))
         self._lbl_brush_size.setText(self.tr_("lbl_brush_size"))
-        self._chk_fine_annotation.setText(self.tr_("btn_fine_annotation"))
         self._btn_brush_reset.setText(self.tr_("btn_brush_reset"))
         self._btn_undo.setText(self.tr_("btn_undo"))
         self._btn_redo.setText(self.tr_("btn_redo"))
@@ -357,11 +354,6 @@ class MainWindow(QMainWindow):
             self.tr_("btn_brush_off") if checked else self.tr_("btn_brush_on"))
         self.canvas.update()
 
-    def _on_fine_annotation_toggle(self, checked: bool):
-        """Fine mode: keep the crack stroke's painted thickness (skip the 1px
-        thinning) so width metrics reflect the real drawn width."""
-        self.canvas.fine_annotation = bool(checked)
-
     # ------------------------------------------------------------------
     # Manual scale measurement (fallback when ArUco is not auto-detected)
     # ------------------------------------------------------------------
@@ -517,6 +509,8 @@ class MainWindow(QMainWindow):
                 self._dispatch_derived(filename, snap, scale)
             else:
                 from labeling_tool.core.derived_masks import generate_derived_layers
+                from labeling_tool.ui.derived_mask_worker import wait_for_derived
+                wait_for_derived()      # an older job must not write after this
                 hi_path = (str(self.highlight_dir / mask_store.mask_name(filename))
                            if self.highlight_dir is not None else None)
                 r15_path = (str(self.repair15_dir / mask_store.mask_name(filename))
@@ -595,10 +589,8 @@ class MainWindow(QMainWindow):
         # Ids found in a photo but unknown to the registry are not listed:
         # they cannot be chosen and only show grey on the canvas.
         ok, tip = self._can_add_class()
-        for picker, disabled in ((self._class_picker_brush, frozenset()),
-                                 (self._class_picker_sam, frozenset({CRACK_ID}))):
-            shown = cur if cur not in disabled else SPALLING_ID
-            picker.set_classes(entries, shown, disabled)
+        for picker in (self._class_picker_brush, self._class_picker_sam):
+            picker.set_classes(entries, cur)
             picker.set_add_enabled(ok, tip)
             picker.retranslate(self.tr_("lbl_class"))
 
@@ -613,21 +605,31 @@ class MainWindow(QMainWindow):
             # class and put the pickers back on it.
             self._show_current_class()
             return
-        if self.canvas.sam_mode and not reg.is_area(cid):
-            cid = SPALLING_ID                      # SAM selects areas only
+        # Cracks and areas have different SAM models: an unconfirmed selection
+        # is written into the class it was made for before the class changes.
+        left = self.canvas.current_class_id
+        committed = self.canvas.leave_sam_class(cid)
         self.canvas.current_class_id = cid
         self._show_current_class()
         self.canvas.update()
-        self.status.showMessage(self.tr_(
-            "status_category_changed", cat=reg.display_name(cid, self.tr_)))
+        message = self.tr_("status_category_changed",
+                           cat=reg.display_name(cid, self.tr_))
+        if committed:
+            message = f"{self._sam_committed_to(left)} · {message}"
+        self.status.showMessage(message)
 
     def _show_current_class(self) -> None:
-        """Point both pickers at the current class; the SAM picker cannot
-        show the crack line, so it shows spalling while crack is current."""
+        """Point both pickers at the current class."""
         cid = self.canvas.current_class_id
         self._class_picker_brush.set_current(cid)
-        self._class_picker_sam.set_current(
-            cid if self.class_registry.is_area(cid) else SPALLING_ID)
+        self._class_picker_sam.set_current(cid)
+
+    def _sam_committed_to(self, cid: int) -> str:
+        return self.tr_("sam_committed_to",
+                        cat=self.class_registry.display_name(cid, self.tr_))
+
+    def _on_sam_notice(self, key: str) -> None:
+        self.status.showMessage(self.tr_(key))
 
     def _select_class_by_index(self, i: int) -> None:
         """Number key i+1: the i-th class in list order; nothing if absent."""
@@ -644,8 +646,7 @@ class MainWindow(QMainWindow):
 
     def _dispatch_derived(self, filename: str, layers: dict, scale: float) -> None:
         """Start the async highlight+repair15 generation for one image."""
-        from PyQt5.QtCore import QThreadPool
-        from labeling_tool.ui.derived_mask_worker import DerivedMaskRunnable
+        from labeling_tool.ui.derived_mask_worker import DerivedMaskRunnable, start_derived
         if self.highlight_dir is not None:
             self.highlight_dir.mkdir(parents=True, exist_ok=True)
         if self.repair15_dir is not None:
@@ -654,7 +655,7 @@ class MainWindow(QMainWindow):
                    if self.highlight_dir is not None else None)
         r15_path = (str(self.repair15_dir / mask_store.mask_name(filename))
                     if self.repair15_dir is not None else None)
-        QThreadPool.globalInstance().start(DerivedMaskRunnable(
+        start_derived(DerivedMaskRunnable(
             layers=layers, px_per_cm=scale,
             highlight_path=hi_path, repair15_path=r15_path,
             token=filename, signals=self._derived_signals))
@@ -787,14 +788,11 @@ class MainWindow(QMainWindow):
                 self._btn_bbox_toggle.setChecked(False)
             if self._btn_measure.isChecked():
                 self._btn_measure.setChecked(False)
+        if not checked and self.canvas.commit_sam():
+            # like changing photos: what was selected is kept, not dropped
+            self.status.showMessage(
+                self._sam_committed_to(self.canvas.current_class_id))
         self.canvas.set_sam_mode(bool(checked))
-        if checked and not self.class_registry.is_area(self.canvas.current_class_id):
-            self._set_current_class(SPALLING_ID)       # SAM selects areas only
-            self._sam_took_crack = self.canvas.current_class_id == SPALLING_ID
-        elif not checked:
-            took, self._sam_took_crack = self._sam_took_crack, False
-            if took and self.canvas.current_class_id == SPALLING_ID:
-                self._set_current_class(CRACK_ID)
         self._btn_sam_commit.setEnabled(bool(checked))
         self._btn_sam_cancel.setEnabled(bool(checked))
         self._btn_sam_undo.setEnabled(bool(checked))
@@ -852,6 +850,7 @@ class MainWindow(QMainWindow):
         list_column = build_list_column(self)
         side_panel = build_side_panel(self)
         self.canvas.history_changed.connect(self._refresh_undo_buttons)
+        self.canvas.sam_notice.connect(self._on_sam_notice)
         self._refresh_nav_tooltips()
         self._refresh_list_column_tips()
         self._refresh_tools()
@@ -939,6 +938,10 @@ class MainWindow(QMainWindow):
             return
         right = sizes[2]
         self._splitter.setSizes([width, max(total - width - right, 1), right])
+
+    def _on_back_to_jobs(self):
+        """The "job list" button. Overridable: here it only closes."""
+        self.close()
 
     def _collapse_list_column(self):
         if self._list_collapsed:

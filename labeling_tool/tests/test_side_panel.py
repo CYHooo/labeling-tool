@@ -5,10 +5,12 @@ selected tool IS the editing mode (its how-to and options below it), a
 display/scale group, and the upload button pinned to the bottom."""
 import cv2
 import numpy as np
+import pytest
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QLabel, QMessageBox, QPushButton, QScrollArea, QWidget,
 )
 
+from labeling_tool.ui import derived_mask_worker as dmw
 from labeling_tool.core.i18n.key_names import platform_key_names
 from labeling_tool.core import i18n
 from labeling_tool.core.window import ui_builder
@@ -30,9 +32,8 @@ def _make_window(tmp_path, monkeypatch, *, inspection_name: str | None = "교량
     home = settings_home if settings_home is not None else tmp_path / "settings"
     monkeypatch.setattr(i18n, "_settings_home", lambda: home)
     i18n.set_language("ko")
-    from labeling_tool.core.sam import predictor as sam_predictor
-    monkeypatch.setattr(sam_predictor.MobileSamPredictor, "try_load",
-                        classmethod(lambda cls: object() if sam_available else None))
+    from labeling_tool.core.sam import sam2_predictor
+    monkeypatch.setattr(sam2_predictor, "models_available", lambda: sam_available)
     ws = Workspace(root=tmp_path, session_id=45)
     ws.origin_dir.mkdir(parents=True)
     manifest = Manifest(session_id=45, base="", inspection_name=inspection_name)
@@ -581,32 +582,96 @@ def test_both_pickers_follow_the_current_class(tmp_path, monkeypatch):
         win.close()
 
 
-def test_sam_cannot_use_the_crack_line(tmp_path, monkeypatch):
+def test_sam_can_use_the_crack_line(tmp_path, monkeypatch):
     win = _make_window(tmp_path, monkeypatch)
     try:
         win._set_current_class(1)
         win._tool_picker.setCurrentIndex(SAM)
         QApplication.processEvents()
-        assert win.canvas.current_class_id == 2                   # moved to 박리
-        model = win._class_picker_sam.combo.model()
-        assert not model.item(win._class_picker_sam.combo.findData(1)).isEnabled()
-        win._set_current_class(1)                                 # e.g. key 1 in SAM
-        assert win.canvas.current_class_id == 2
+        assert win.canvas.current_class_id == 1
+        assert win._class_picker_sam.current_class() == 1
+        combo = win._class_picker_sam.combo
+        assert combo.model().item(combo.findData(1)).isEnabled()
+        win._tool_picker.setCurrentIndex(BRUSH)
+        QApplication.processEvents()
+        assert win.canvas.current_class_id == 1
     finally:
         win.close()
 
 
-def test_leaving_sam_gives_back_the_crack_line(tmp_path, monkeypatch):
+def test_a_number_key_switch_commits_the_pending_crack_first(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
     win = _make_window(tmp_path, monkeypatch)
     try:
-        win._set_current_class(1)
-        win._tool_picker.setCurrentIndex(SAM)
+        c = win.canvas
+        _sam_with_points(win, (2, 2, 1), cid=1)
+        _key(win, Qt.Key_2)
+        assert c.current_class_id == 2 and not c.has_sam_preview()
+        assert c.brush_mask_crack.any() and not c.brush_mask_spalling.any()
+        # names the class it went into, not the one just chosen
+        assert i18n.tr("sam_committed_to", cat=i18n.tr("cat_crack")) in win.status.currentMessage()
+        assert win._edited                                        # will be saved
+    finally:
+        win.close()
+
+
+@pytest.mark.parametrize("tool", [VIEW, BRUSH, BBOX])
+def test_leaving_sam_keeps_an_unconfirmed_selection(tmp_path, monkeypatch, tool):
+    # "SAM failed; use the brush instead" must not cost the parts already
+    # selected: leaving the tool confirms them, as changing photos does.
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        c = win.canvas
+        _sam_with_points(win, (2, 2, 1), cid=1)
+        win._tool_picker.setCurrentIndex(tool)
         QApplication.processEvents()
-        assert win.canvas.current_class_id == 2                   # SAM chose 박리
+        assert not c.sam_mode and c.brush_mask_crack.any() and win._edited
+        assert i18n.tr("sam_committed_to", cat=i18n.tr("cat_crack")) in win.status.currentMessage()
+        assert c.undo() and not c.brush_mask_crack.any()
+    finally:
+        win.close()
+
+
+def test_leaving_sam_after_a_cancel_writes_nothing(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        _sam_with_points(win, (2, 2, 1), cid=1)
+        _key(win, Qt.Key_Escape)
         win._tool_picker.setCurrentIndex(BRUSH)
-        QApplication.processEvents()
-        assert win.canvas.current_class_id == 1
-        assert win._class_picker_brush.current_class() == 1
+        assert not win.canvas.brush_mask_crack.any() and not win._edited
+    finally:
+        win.close()
+
+
+def test_sam_notices_show_in_the_status_bar(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        win.canvas.sam_notice.emit("sam_failed")
+        assert win.status.currentMessage() == i18n.tr("sam_failed")
+    finally:
+        win.close()
+
+
+def test_a_user_class_takes_a_sam_selection(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    from labeling_tool.core import classes as C
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        win._apply_class_registry(
+            C.ClassRegistry([C.LabelClass(3, "백태", "area", "#3C8CFF")]), "ok")
+        _sam_with_points(win, (2, 2, 1), cid=3)
+        _key(win, Qt.Key_Return)
+        assert win.canvas.layers[3].any() and not win.canvas.brush_mask_spalling.any()
+    finally:
+        win.close()
+
+
+def test_the_window_wires_one_model_per_kind_of_class(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        c = win.canvas
+        assert (c._sam_predictor.crop_px, c._sam_crack_predictor.crop_px) == (1024, 512)
     finally:
         win.close()
 
@@ -961,6 +1026,7 @@ def test_a_sam_commit_can_be_undone(tmp_path, monkeypatch):
     try:
         c = win.canvas
         blank = c.brush_mask_spalling.copy()
+        c.current_class_id = 2
         c._sam_preview = np.full_like(blank, 0)
         c._sam_preview[2:5, 2:5] = 255
         assert c.commit_sam()
@@ -1325,10 +1391,11 @@ def _key(win, key):
     QApplication.processEvents()
 
 
-def _sam_with_points(win, *points):
+def _sam_with_points(win, *points, cid=2):
     win._tool_picker.setCurrentIndex(SAM)
     QApplication.processEvents()
     win.canvas.set_sam_predictor(_BlockPredictor())
+    win._set_current_class(cid)
     for x, y, label in points:
         win.canvas._sam_add_point(x, y, label)
 
@@ -2160,6 +2227,7 @@ def test_a_surface_change_starts_the_refresh_in_the_background(tmp_path, monkeyp
         win._manifest.get(_THREE[1]).surface_edit = "wall"
         win._finish_upload(_result(surface_timestamps=[2]))
         QThreadPool.globalInstance().waitForDone(5000)
+        dmw.wait_for_derived()
         _settle()
         assert win.file_list.item(1).text() == "45-7"
     finally:
@@ -2672,4 +2740,74 @@ def test_a_list_not_proven_whole_flags_nothing_missing(tmp_path, monkeypatch):
         assert not any(e.server_missing for e in win._manifest.photos.values())
         assert win.file_list.item(1).text() == "45-2"
     finally:
+        win.close()
+
+
+# ---------------------------------------------------------------- back to the job list
+def test_the_back_button_closes_the_job_and_asks_for_the_job_list(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    assert win._btn_back_to_jobs.isVisible()
+    assert win._btn_back_to_jobs.text() == i18n.tr("btn_back_to_jobs")
+    assert not win.return_to_jobs
+    win._btn_back_to_jobs.click()
+    assert not win.isVisible() and win.return_to_jobs
+
+
+def test_an_ordinary_close_does_not_ask_for_the_job_list(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    win.close()
+    assert not win.isVisible() and not win.return_to_jobs
+
+
+def test_going_back_saves_the_photo_on_screen(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    monkeypatch.setattr(win, "_ask_close_unuploaded", lambda n: "close")
+    _sam_with_points(win, (2, 2, 1), cid=1)              # not even confirmed
+    win._btn_back_to_jobs.click()
+    saved = list((tmp_path / "session_45" / "Labeling").glob("*.png"))
+    assert win.return_to_jobs and len(saved) == 1
+    assert (cv2.imread(str(saved[0]), cv2.IMREAD_UNCHANGED) == 1).any()
+
+
+def test_cancelling_the_question_stays_and_forgets_the_way_back(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    answers = ["cancel", "close"]
+    monkeypatch.setattr(win, "_ask_close_unuploaded", lambda n: answers.pop(0))
+    _stroke(win)
+    win._btn_back_to_jobs.click()
+    assert win.isVisible() and not win.return_to_jobs
+    win.close()                                           # later: the title-bar x
+    assert not win.isVisible() and not win.return_to_jobs
+
+
+@pytest.mark.parametrize("worked", [True, False])
+def test_upload_first_then_back(tmp_path, monkeypatch, worked):
+    win = _make_window(tmp_path, monkeypatch)
+    answers = ["upload", "close"]
+    monkeypatch.setattr(win, "_ask_close_unuploaded", lambda n: answers.pop(0))
+    monkeypatch.setattr(win, "_on_upload", lambda: setattr(win, "_upload_worker", object()))
+    _stroke(win)
+    win._btn_back_to_jobs.click()
+    assert win.isVisible() and not win.return_to_jobs     # uploading
+    if worked:
+        monkeypatch.setattr(win, "_finish_upload", lambda result: None)
+        win._on_upload_done(None)
+        QApplication.processEvents()
+        assert not win.isVisible() and win.return_to_jobs
+    else:
+        win._on_upload_error("network down")
+        assert win.isVisible()
+        win.close()
+        assert not win.return_to_jobs                     # a plain close by then
+
+
+def test_the_back_button_does_not_take_the_keyboard(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        assert win._btn_back_to_jobs.focusPolicy() == Qt.NoFocus
+        i18n.set_language("en")
+        assert win._btn_back_to_jobs.text() == i18n.tr("btn_back_to_jobs")
+    finally:
+        i18n.set_language("ko")
         win.close()

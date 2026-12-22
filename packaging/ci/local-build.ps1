@@ -14,15 +14,10 @@
 # One-time setup (Python 3.12.10 and Inno Setup 6 installed). The venv must
 # be FRESH -- stray packages in it get bundled and move the runtime id:
 #   & "C:\Program Files\Python312\python.exe" -m venv C:\lt\venv
-#   $env:SAM2_BUILD_CUDA = "0"
-#   # sam2's repo has symlinks; without this git writes placeholders (see CI)
-#   $env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.symlinks"; $env:GIT_CONFIG_VALUE_0 = "true"
 #   $pip = "C:\lt\venv\Scripts\pip.exe"
 #   & $pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt -r requirements-dev.txt "pyinstaller==6.22.3"
-#   & $pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt "torch==2.5.1" "torchvision==0.20.1" --index-url https://download.pytorch.org/whl/cu124
-#   & $pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt --no-build-isolation "git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
 #
-# Build on a local disk: a 4 GB onedir tree over a network share is slow.
+# Build on a local disk: the onedir tree over a network share is slow.
 #
 # Usage, from the repository root:
 #   powershell -File packaging\ci\local-build.ps1 -Venv C:\lt\venv
@@ -64,18 +59,11 @@ function Step([string] $name, [scriptblock] $body) {
 }
 
 Step "tests" {
-    & $py -m pytest tests labeling_tool/tests annotation_tool/tests -q -p no:cacheprovider --color=no
+    & $py -m pytest tests labeling_tool/tests -q -p no:cacheprovider --color=no
     if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 }
 
 Step "build" {
-    # sam2 installed with core.symlinks=false carries 30-byte placeholders
-    # where CI has the real yaml; the build would work but its runtime id
-    # would never match the release's.
-    $probe = Join-Path $Venv "Lib\site-packages\sam2\sam2_hiera_l.yaml"
-    if ((Test-Path $probe) -and (Get-Item $probe).Length -lt 1000) {
-        throw "sam2 was installed without git symlinks ($probe is a placeholder); reinstall it as in the setup notes at the top of this script"
-    }
     Remove-Item -Recurse -Force build, $dist -ErrorAction SilentlyContinue
     & (Join-Path $Venv "Scripts\pyinstaller.exe") --noconfirm --log-level WARN packaging/labeling_tool.spec
     if ($LASTEXITCODE -ne 0) { throw "pyinstaller failed" }
@@ -159,7 +147,7 @@ Step "smoke" {
     $code = Invoke-Bounded -Path "$target\LM_LabelingTool.exe" -CallArgs @("--selftest=full") -TimeoutSec 300 -What "selftest after the full install"
     if ($code -ne 0) { Get-Content "$target\selftest.log"; throw "selftest after the full install failed" }
     Write-Host "full install: selftest PASS"
-    $sentinels = @("$target\_internal\torch\version.py", "$target\_internal\sam2\build_sam.py",
+    $sentinels = @("$target\_internal\onnxruntime\capi\onnxruntime_pybind11_state.pyd",
                    "$target\_internal\PyQt5\QtWidgets.pyd") | Where-Object { Test-Path $_ }
     # Damage one installed app-layer file, then let the zip repair it.
     # (build-info.json must stay intact: the update reads its runtime id.)

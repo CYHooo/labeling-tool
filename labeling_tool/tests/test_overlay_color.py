@@ -38,3 +38,24 @@ def test_compute_highlight_halo_excludes_original_mask():
     assert halo[3, 3] == 0          # original mask pixel -> NOT in halo
     assert halo[2, 2] == 255        # ring pixel (dilated, outside mask) -> halo
     assert compute_highlight_halo(None, crack, None) is None
+
+
+def test_layer_overlays_use_the_class_colours():
+    """Red and blue were swapped: cracks showed blue while the category list
+    showed red, and user classes had the wrong colour too."""
+    from labeling_tool.core.canvas.overlay_painter import paint_layer_overlays
+    w = h = 20
+    vp = Viewport()
+    vp.set_image_size(w, h)
+    vp.scale = 1.0
+    vp.offset = QPoint(0, 0)
+    for rgb in ((255, 60, 60), (60, 230, 60), (60, 140, 255)):
+        target = QImage(w, h, QImage.Format_RGBA8888)
+        target.fill(0)
+        painter = QPainter(target)
+        paint_layer_overlays(painter, vp, w, h,
+                             [(np.full((h, w), 255, np.uint8), rgb)])
+        painter.end()
+        c = target.pixelColor(10, 10)
+        got = (c.red(), c.green(), c.blue())
+        assert all(abs(a - b) <= 2 for a, b in zip(got, rgb)), (got, rgb)

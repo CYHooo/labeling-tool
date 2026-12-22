@@ -155,9 +155,8 @@ def test_full_update_text_warns_about_the_reinstall(monkeypatch):
     assert i18n.tr("update_full_warning") in text
 
 
-def test_the_warning_names_the_runtime_layer_not_the_variant():
-    """The lite/full variant is gone in v1.3.0; the reason a reinstall is
-    needed is now that torch/CUDA changed."""
+def test_the_warning_names_no_variant_and_no_removed_component():
+    """The lite/full variant is gone since v1.3.0, torch / CUDA since the
+    few-shot tool was removed."""
     warning = i18n.tr("update_full_warning")
-    assert "torch" in warning or "CUDA" in warning
-    assert "lite" not in warning
+    assert not any(word in warning for word in ("lite", "torch", "CUDA"))

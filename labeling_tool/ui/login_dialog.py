@@ -1,33 +1,28 @@
-"""Startup login screen and tool selector.
+"""Startup login screen and job list.
 
 A signed-in user comes first: page 1 asks for ID / PW (labeling_tool.auth)
-and the server (BASE URL + API key); page 2 is the jobs page, whose tabs pick
-which labeling tool to open:
-  * Labeling (default): the jobs already fetched to this PC
-    (labeling_tool/data/session_<id>/). "Fetch a new job" goes on to the
-    fetch screen with page 1's server; "Open" reopens a fetched job,
-    uploading to the server it came from when a key is entered.
-  * Few-shot labeling: the torch-based annotation_tool (only when torch is installed).
+and the server (BASE URL + API key); page 2 lists the jobs already fetched to
+this PC (labeling_tool/data/session_<id>/). "Fetch a new job" goes on to the
+fetch screen with page 1's server; "Open" reopens a fetched job, uploading to
+the server it came from when a key is entered.
 
 Outputs for app.py (`self.mode`):
   * MODE_ONLINE:  self.base / self.key set, self.workspace is None -> FetchDialog
   * MODE_SESSION: self.workspace / self.manifest set -> go straight to main window
                   (self.base / self.key set only when uploading is possible)
-  * MODE_FEWSHOT: no session; app.open_fewshot_from_login(dialog)
 """
 
 from __future__ import annotations
 
-import importlib.util
 from datetime import datetime
 from urllib.parse import urlparse
 
 from PyQt5 import sip
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
     QDialog, QFormLayout, QLineEdit, QPushButton, QHBoxLayout, QVBoxLayout, QStackedWidget,
-    QLabel, QMessageBox, QTabWidget, QWidget, QTableWidget,
-    QTableWidgetItem, QAbstractItemView, QHeaderView, QComboBox, QFrame,
+    QLabel, QMessageBox, QWidget, QTableWidget,
+    QTableWidgetItem, QAbstractItemView, QHeaderView, QComboBox,
     QApplication,
 )
 
@@ -47,9 +42,7 @@ from labeling_tool.update.version import read_build_info
 
 MODE_ONLINE = "online"
 MODE_SESSION = "session"
-MODE_FEWSHOT = "fewshot"
 
-TAB_LABELING, TAB_FEWSHOT = 0, 1
 PAGE_SIGN_IN, PAGE_WORK = 0, 1
 
 # Translation keys for the job table's column headers, in display order.
@@ -81,39 +74,7 @@ class _SortableItem(QTableWidgetItem):
             return super().__lt__(other)
 
 
-def fewshot_available() -> bool:
-    """True when the few-shot tool can run (torch installed).
-
-    Uses find_spec only, so torch is never imported just to draw the login
-    screen on production PCs that don't have it."""
-    return importlib.util.find_spec("torch") is not None
-
-
-def _tool_page(description: QLabel, button: QPushButton, hint: QLabel | None = None) -> QWidget:
-    """A simple tab page: description text, optional hint, one action button."""
-    page = QWidget()
-    lay = QVBoxLayout(page)
-    lbl = description
-    lbl.setWordWrap(True)
-    lay.addWidget(lbl)
-    if hint is not None:
-        hint.setWordWrap(True)
-        hint.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        lay.addWidget(hint)
-    lay.addStretch(1)
-    row = QHBoxLayout()
-    row.addStretch(1)
-    row.addWidget(button)
-    lay.addLayout(row)
-    return page
-
-
 class LoginDialog(QDialog):
-    # Emitted when the user picks the few-shot tool. app.py connects this and
-    # drives the loading state; the dialog cannot import app.py itself
-    # (circular import), so the ordering lives on the app side.
-    fewshotRequested = pyqtSignal()
-
     def __init__(self, parent=None, user: auth.User | None = None,
                  authenticator: auth.Authenticator | None = None):
         super().__init__(parent)
@@ -139,50 +100,19 @@ class LoginDialog(QDialog):
         # remembered build info, so retranslate() can rebuild the version
         # label without calling read_build_info() again.
         self._build_info = read_build_info()
-        # True between enter_loading_state() and exit_loading_state(); a
-        # close during that window is ignored (see closeEvent).
-        self._loading = False
-
         cfg = load_config()
 
         sign_in_page = self._build_sign_in_page(cfg)
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_labeling_page(cfg), "")
-        self.tabs.addTab(self._build_fewshot_page(), "")
-        self.tabs.setCurrentIndex(TAB_LABELING)
+        jobs_page = self._build_labeling_page(cfg)
 
         root = QVBoxLayout(self)
         self.pages = QStackedWidget()
         self.pages.addWidget(sign_in_page)
-        self.pages.addWidget(self.tabs)
+        self.pages.addWidget(jobs_page)
         self.pages.setCurrentIndex(PAGE_WORK if user is not None else PAGE_SIGN_IN)
         root.addWidget(self.pages)
         # The ID is usually remembered: start typing the password.
         (self.ed_password if self.ed_user.text() else self.ed_user).setFocus()
-
-        # Inline loading area, shown while the few-shot model loads. Hidden
-        # until enter_loading_state() is called. This replaces the old
-        # free-floating QLabel splash, which rendered as grey-on-white
-        # because a parentless QLabel picks up the theme's color rule but
-        # not its background.
-        self._loading_box = QFrame()
-        self._loading_box.setObjectName("loadingBox")
-        loading_lay = QVBoxLayout(self._loading_box)
-        loading_lay.setContentsMargins(16, 14, 16, 14)
-        loading_lay.setSpacing(10)
-        self._lbl_loading = QLabel("")
-        self._lbl_loading.setWordWrap(True)
-        # Deliberately no progress bar: the model load blocks the UI thread,
-        # so an animated bar would freeze mid-sweep and read as a hung
-        # program (Windows adds "(Not Responding)" to the title bar). Text
-        # that admits the wait beats motion the event loop cannot deliver.
-        self._lbl_loading_detail = QLabel("")
-        self._lbl_loading_detail.setWordWrap(True)
-        self._lbl_loading_detail.setObjectName("loadingDetail")
-        loading_lay.addWidget(self._lbl_loading)
-        loading_lay.addWidget(self._lbl_loading_detail)
-        self._loading_box.setVisible(False)
-        root.addWidget(self._loading_box)
 
         # bottom row: language selector, build identity, manual update check
         self.lbl_language = QLabel("")
@@ -214,7 +144,7 @@ class LoginDialog(QDialog):
 
         self.retranslate()
         # app.py's login loop recreates LoginDialog() on every retry (failed
-        # fetch, failed few-shot open); disconnect from the process-wide
+        # fetch); disconnect from the process-wide
         # LanguageManager singleton once this dialog is done so dead dialogs
         # don't keep piling up as listeners.
         self._lang_conn = i18n.language_manager().languageChanged.connect(
@@ -240,13 +170,6 @@ class LoginDialog(QDialog):
             self._lang_conn = None
 
     def closeEvent(self, event) -> None:
-        # The model load blocks the UI thread, so a close during loading
-        # cannot be honoured anyway -- ignore it rather than let the window
-        # look frozen. Checked before the disconnect below: a dialog that
-        # stays open must keep listening for language changes.
-        if getattr(self, "_loading", False):
-            event.ignore()
-            return
         # accept()/reject() (the exec_() path used by app.py) already emit
         # `finished`, but a plain close() (e.g. the window's [x] button, or
         # a test) does not -- cover that path here too.
@@ -272,9 +195,6 @@ class LoginDialog(QDialog):
             w.setVisible(on_work_page)
         self.lbl_jobs_title.setText(f"{i18n.tr('login_jobs_title')}  ({len(self._jobs)})")
         self.lbl_language.setText(i18n.tr("language"))
-        self.tabs.setTabText(TAB_LABELING, i18n.tr("login_tab_labeling"))
-        self.tabs.setTabText(TAB_FEWSHOT, i18n.tr("login_tab_fewshot"))
-
         self.lbl_field_base.setText(i18n.tr("login_field_base"))
         self.lbl_field_key.setText(i18n.tr("login_field_key"))
         self._refresh_job_headers()
@@ -284,9 +204,6 @@ class LoginDialog(QDialog):
                 i18n.tr("login_jobs_empty", button=i18n.tr("login_new_job")))
         self.btn_open_job.setText(i18n.tr("login_open"))
         self._update_upload_state()
-
-        self._update_fewshot_texts()
-        self.btn_fewshot.setText(i18n.tr("login_open"))
 
         info = self._build_info
         # One package per platform now: no "(full)" suffix.
@@ -533,83 +450,7 @@ class LoginDialog(QDialog):
         self._update_upload_state()
         return page
 
-    def _build_fewshot_page(self) -> QWidget:
-        """Tab 2: few-shot annotation tool (annotation_tool, needs torch)."""
-        self.btn_fewshot = QPushButton("")
-        self.btn_fewshot.setIcon(icons.icon("wand-sparkles"))
-        self.btn_fewshot.clicked.connect(self.fewshotRequested.emit)
-        self.lbl_fewshot_hint = QLabel("")
-        self.lbl_fewshot_desc = QLabel("")
-        self.lbl_fewshot_desc.setWordWrap(True)
-        self._update_fewshot_texts()
-        return _tool_page(self.lbl_fewshot_desc, self.btn_fewshot, self.lbl_fewshot_hint)
-
-    def _update_fewshot_texts(self) -> None:
-        """(Re)build the few-shot tab's description/hint/button in the
-        current language. Called from __init__ and from retranslate()."""
-        from labeling_tool.core.app_paths import is_frozen
-        from labeling_tool.update import checker
-
-        if not fewshot_available():
-            self.btn_fewshot.setEnabled(False)
-            self.lbl_fewshot_hint.setStyleSheet("color: #e0a040;")
-            if is_frozen() and checker.current_platform() == checker.MAC_INTEL:
-                # no other build to install: PyTorch has none for Intel Macs
-                self.lbl_fewshot_hint.setText(i18n.tr("login_fewshot_hint_mac_intel"))
-            elif is_frozen():
-                self.lbl_fewshot_hint.setText(i18n.tr("login_fewshot_hint_lite"))
-            else:
-                self.lbl_fewshot_hint.setText(i18n.tr("login_fewshot_hint_no_torch"))
-        else:
-            self.btn_fewshot.setEnabled(True)
-            self.lbl_fewshot_hint.setText("")
-        self.lbl_fewshot_desc.setText(
-            i18n.tr("login_fewshot_desc_lite") if is_frozen()
-            else i18n.tr("login_fewshot_desc_full"))
-
     # -------------------------------------------------------------- actions
-    def enter_loading_state(self, message: str, detail: str = "") -> None:
-        """Show the inline loading area and lock the dialog down.
-
-        The model load blocks the UI thread, so everything that would open a
-        second modal (update check) or rewrite the loading text (language
-        switch) is disabled for the duration."""
-        self._lbl_loading.setText(message)
-        self._lbl_loading.setStyleSheet("")
-        self._lbl_loading_detail.setText(detail)
-        self._lbl_loading_detail.setVisible(bool(detail))
-        self._loading_box.setVisible(True)
-        self.tabs.setEnabled(False)
-        self.cmb_language.setEnabled(False)
-        self.btn_check_update.setEnabled(False)
-        # outside the disabled tabs since it moved to the bottom row
-        self.btn_log_out.setEnabled(False)
-        self._loading = True
-        QApplication.processEvents()
-
-    def exit_loading_state(self, error: str | None = None) -> None:
-        """Unlock the dialog. With `error`, keep the area visible and show
-        the message there instead of in a QMessageBox -- a modal box under
-        offscreen Qt hangs the test suite, and an inline error lets the user
-        pick another tab without restarting."""
-        self.tabs.setEnabled(True)
-        self.cmb_language.setEnabled(True)
-        self.btn_log_out.setEnabled(True)
-        self.btn_check_update.setEnabled(True)
-        self._loading = False
-        if error:
-            self._lbl_loading.setText(error)
-            self._lbl_loading.setStyleSheet("color: #e06c6c;")
-            self._lbl_loading_detail.setVisible(False)
-            self._loading_box.setVisible(True)
-        else:
-            self._loading_box.setVisible(False)
-
-    def _accept_mode(self, mode: str) -> None:
-        self.mode = mode
-        vlog().info("login: tool selected -> %s", mode)
-        self.accept()
-
     def _on_new_job(self):
         base = self.ed_base.text().strip()
         key = self.ed_key.text().strip()

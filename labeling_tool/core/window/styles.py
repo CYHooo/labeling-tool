@@ -8,15 +8,6 @@ STYLESHEET_TEMPLATE = """
             color: #e0e0e0;
         }
         QLabel { color: #e0e0e0; }
-        QFrame#loadingBox {
-            background-color: #181b20;
-            border: 1px solid #2c313a;
-            border-radius: 6px;
-        }
-        QLabel#loadingDetail {
-            color: #9ea3aa;
-            font-size: 11px;
-        }
         QLabel#hintText {
             color: #9ea3aa;
             font-size: 10px;

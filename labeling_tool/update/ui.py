@@ -141,10 +141,9 @@ def prompt_pending_update() -> bool:
 
 
 def _session_in_progress() -> bool:
-    """True once a labeling/few-shot main window is open.
+    """True once the labeling window is open.
 
-    The login dialog is a QDialog; ViewerMainWindow and the few-shot tool's
-    MainWindow are both QMainWindow subclasses. Used to avoid prompting to
+    The login dialog is a QDialog; ViewerMainWindow is a QMainWindow. Used to avoid prompting to
     install (and therefore calling QApplication.quit()) once the user has an
     active session with unsaved work, even if the found signal arrives late.
     """
@@ -167,7 +166,7 @@ def prompt_text(info) -> str:
     if info.kind == "full":
         text += tr("update_download_size", size=info.total_size // (1024 * 1024))
         if not checker.is_mac():
-            # macOS takes the whole dmg every time: "torch / CUDA changed"
+            # macOS takes the whole dmg every time: "the runtime changed"
             # would be untrue there.
             text += tr("update_full_warning")
     return text

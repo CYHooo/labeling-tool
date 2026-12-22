@@ -15,8 +15,9 @@ from labeling_tool.core.app_paths import build_info_dir
 BUILD_INFO_NAME = "build-info.json"
 DEV_VERSION = "0.0.0-dev"
 # The lite variant was dropped in v1.3.0; see the rebrand design doc 2.1.
-# "production": the Intel Mac package, without the few-shot tool (no torch
-# wheel for it).
+# Every build is "full" now. "production" is what Intel Mac packages carried
+# while a few-shot tool existed that they lacked; an installed one must still
+# read as a release build, or it would never be offered an update.
 VARIANTS = ("full", "production")
 
 

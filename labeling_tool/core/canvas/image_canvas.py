@@ -2,7 +2,7 @@
 
 import numpy as np
 import cv2
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtWidgets import QApplication, QWidget
 from PyQt5.QtCore import Qt, QPoint, QPointF, pyqtSignal
 from PyQt5.QtGui import QPainter, QPen, QColor, QBrush, QPixmap
 
@@ -12,7 +12,6 @@ from labeling_tool.core.qt_utils import numpy_to_qpixmap
 from labeling_tool.core.canvas.viewport import Viewport
 from labeling_tool.core.canvas.overlay_painter import paint_layer_overlays
 from labeling_tool.core.bbox import BBoxInteraction, paint_bboxes
-from labeling_tool.core.canvas.stroke_thinning import thin_stroke_into
 from labeling_tool.core.canvas.mask_history import MaskHistory
 from labeling_tool.core.sam.predictor import crop_window, SAM_CROP_PX
 from labeling_tool.core.wheel_zoom import wheel_zoom_factor
@@ -46,6 +45,7 @@ class ImageCanvas(QWidget):
     bbox_edited = pyqtSignal()
     measure_completed = pyqtSignal(float)   # pixel distance of the 2-point line
     history_changed = pyqtSignal()          # undo / redo availability changed
+    sam_notice = pyqtSignal(str)            # i18n key of a SAM problem to show
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -66,19 +66,10 @@ class ImageCanvas(QWidget):
         self.class_registry = ClassRegistry()
         self.brush_mode: bool = False
         self.brush_size: int = BRUSH_DEFAULT_SIZE
-        # Fine-annotation: when True a crack stroke keeps its painted thickness
-        # (no 1px thinning on mouse release), so width metrics reflect the real
-        # drawn width. Default False = the original 1px-centerline behaviour.
-        self.fine_annotation: bool = False
-
         self._brushing: bool = False
         self._brush_erase: bool = False
         self._brush_last_pt: tuple[int, int] | None = None
         self._mouse_pos_widget: tuple[int, int] | None = None
-
-        # Coarse-annotation: a crack paint stroke is tracked separately so it
-        # can be thinned to a 1-px centerline on mouse release.
-        self._crack_stroke: np.ndarray | None = None
 
         # Overlay cache: the (expensive) mask overlay is rebuilt only when the
         # masks or the viewport change, not on every brush-cursor move.
@@ -111,20 +102,23 @@ class ImageCanvas(QWidget):
         self.show_highlight: bool = False
         self.show_repair15: bool = True
 
-        # ----- SAM (MobileSAM point-select for spalling) -----
+        # ----- SAM point selection -----
         self.sam_mode: bool = False
         self._sam_predictor = None                 # injected; None = unavailable
+        self._sam_crack_predictor = None           # for line classes (the crack)
         self._origin_bgr: np.ndarray | None = None  # kept for predictor.set_image
         self._sam_points: list[tuple[int, int]] = []
         self._sam_labels: list[int] = []
         self._sam_preview: np.ndarray | None = None
         self._sam_crop: tuple[int, int, int, int] | None = None
         self._sam_encoded_crop: tuple[int, int, int, int] | None = None  # predictor holds it
-        self._sam_accum: np.ndarray | None = None    # finalized-not-committed regions
-        self._sam_current: np.ndarray | None = None  # current region's own mask
+        # Selected parts as (x0, y0, mask) patches, never photo-sized masks:
+        # every undo step keeps them, and a panorama mask is ~80 MB.
+        self._sam_accum: tuple = ()                  # finalized-not-committed parts
+        self._sam_current: tuple | None = None       # the current region's patch
         # Unconfirmed point steps, so Ctrl+Z / Ctrl+Y walk SAM clicks like any
         # other edit. Each entry is the state before (undo) / after (redo) one
-        # click: (points, labels, crop, accum); the masks are re-predicted.
+        # click (see _sam_step_state); the masks are re-predicted.
         self._sam_undo: list[tuple] = []
         self._sam_redo: list[tuple] = []
 
@@ -158,7 +152,6 @@ class ImageCanvas(QWidget):
 
         self._brushing = False
         self._brush_last_pt = None
-        self._crack_stroke = None
         self.bbox_interaction.clear_for_image_switch()
         self._aruco_corners = None    # cleared until caller sets fresh ones
         self._measure_points = []     # stale measurement line off the new image
@@ -331,9 +324,29 @@ class ImageCanvas(QWidget):
             self.unsetCursor()
         self.update()
 
-    def set_sam_predictor(self, predictor) -> None:
-        """Inject the MobileSAM predictor (None when unavailable)."""
+    def set_sam_predictor(self, predictor, crack=None) -> None:
+        """Inject the SAM predictors (None when unavailable): `predictor`
+        for area classes, `crack` for line classes (default: the same)."""
         self._sam_predictor = predictor
+        self._sam_crack_predictor = crack if crack is not None else predictor
+
+    def _active_sam_predictor(self):
+        return (self._sam_predictor
+                if self.class_registry.is_area(self.current_class_id)
+                else self._sam_crack_predictor)
+
+    def leave_sam_class(self, new_cid: int) -> bool:
+        """Call before current_class_id changes to `new_cid`. Lines and areas
+        have different models, so going from one to the other first writes the
+        unconfirmed selection into the class it was made for; returns True if
+        something was written. Between two areas the selection is kept."""
+        if (self.class_registry.is_area(new_cid)
+                == self.class_registry.is_area(self.current_class_id)):
+            return False
+        committed = self.commit_sam()
+        self._clear_sam_state()
+        self.update()
+        return committed
 
     def set_sam_mode(self, enabled: bool) -> None:
         self.sam_mode = bool(enabled)
@@ -348,7 +361,7 @@ class ImageCanvas(QWidget):
         self._sam_preview = None
         self._sam_crop = None
         self._sam_encoded_crop = None
-        self._sam_accum = None
+        self._sam_accum = ()
         self._sam_current = None
         self._sam_undo = []
         self._sam_redo = []
@@ -359,7 +372,8 @@ class ImageCanvas(QWidget):
         return self._sam_preview is not None
 
     def _sam_add_point(self, ix: int, iy: int, label: int) -> None:
-        if self._sam_predictor is None or self._origin_bgr is None:
+        predictor = self._active_sam_predictor()
+        if predictor is None or self._origin_bgr is None:
             return
         # A positive click OUTSIDE the current crop means a NEW region: finalize
         # the current region into the accumulated preview (keeping earlier
@@ -372,14 +386,15 @@ class ImageCanvas(QWidget):
             self._finalize_current_region()
         if self._sam_crop is None:
             h, w = self._origin_bgr.shape[:2]
-            self._sam_crop = crop_window(h, w, int(ix), int(iy), SAM_CROP_PX)
+            self._sam_crop = crop_window(h, w, int(ix), int(iy),
+                                         getattr(predictor, "crop_px", SAM_CROP_PX))
         self._sam_points.append((int(ix), int(iy)))
         self._sam_labels.append(int(label))
         self._sam_recompute()
         self.history_changed.emit()
 
     def _sam_step_state(self) -> tuple:
-        # accum is never written in place, so keeping a reference is safe
+        # patches are never written in place, so keeping references is safe
         return (tuple(self._sam_points), tuple(self._sam_labels),
                 self._sam_crop, self._sam_accum)
 
@@ -398,7 +413,11 @@ class ImageCanvas(QWidget):
         # a failed encode may leave the predictor half-updated: re-encode next time
         self._sam_encoded_crop = None
         # native-resolution crop -> SAM sees full detail at the click
-        self._sam_predictor.set_image(self._origin_bgr[y0:y1, x0:x1])
+        QApplication.setOverrideCursor(Qt.WaitCursor)       # about a second
+        try:
+            self._active_sam_predictor().set_image(self._origin_bgr[y0:y1, x0:x1])
+        finally:
+            QApplication.restoreOverrideCursor()
         self._sam_encoded_crop = self._sam_crop
 
     def _point_in_crop(self, ix: int, iy: int) -> bool:
@@ -410,22 +429,21 @@ class ImageCanvas(QWidget):
     def _finalize_current_region(self) -> None:
         """Fold the current region's mask into the accumulated preview and reset
         the current-region state (earlier regions are kept for multi-block select)."""
-        # a new array, never in place: undo steps hold the old accum
-        self._sam_accum = self._combine_preview(self._sam_accum, self._sam_current)
+        if self._sam_current is not None:
+            self._sam_accum = (*self._sam_accum, self._sam_current)
         self._sam_points = []
         self._sam_labels = []
         self._sam_crop = None
         self._sam_current = None
 
-    @staticmethod
-    def _combine_preview(accum, current):
-        """OR the accumulated regions with the current one (either may be None)."""
-        if accum is None:
-            return current
-        if current is None:
-            return accum
-        out = accum.copy()
-        out[current > 0] = 255
+    def _render_sam_patches(self, patches) -> np.ndarray | None:
+        """The photo-sized preview of (x0, y0, mask) patches; None for none."""
+        if not patches:
+            return None
+        out = np.zeros(self._origin_bgr.shape[:2], np.uint8)
+        for x0, y0, mask in patches:
+            h, w = mask.shape
+            out[y0:y0 + h, x0:x0 + w][mask > 0] = 255
         return out
 
     def _sam_recompute(self) -> None:
@@ -440,19 +458,20 @@ class ImageCanvas(QWidget):
                         for (px, py) in self._sam_points]
             try:
                 self._sam_encode_crop()
-                mask_crop = self._sam_predictor.predict(crop_pts, self._sam_labels)
+                mask_crop = self._active_sam_predictor().predict(
+                    crop_pts, self._sam_labels)
                 if mask_crop.shape[:2] != (ch, cw):     # defensive: never desync sizes
                     mask_crop = cv2.resize(mask_crop, (cw, ch),
                                            interpolation=cv2.INTER_NEAREST)
-                h, w = self._origin_bgr.shape[:2]
-                current = np.zeros((h, w), np.uint8)
-                current[y0:y1, x0:x1] = mask_crop
+                current = (x0, y0, mask_crop)
             except Exception:
                 from labeling_tool.logging_setup import vlog
                 vlog().exception("SAM predict failed")
+                self.sam_notice.emit("sam_failed")
                 current = None
         self._sam_current = current
-        self._sam_preview = self._combine_preview(self._sam_accum, current)
+        self._sam_preview = self._render_sam_patches(
+            self._sam_accum if current is None else (*self._sam_accum, current))
         self.update()
 
     def can_undo_sam_point(self) -> bool:
@@ -481,10 +500,9 @@ class ImageCanvas(QWidget):
         return True
 
     def commit_sam(self) -> bool:
-        """OR the preview into the current area class (spalling when the
-        current class is the crack line); returns True if anything written."""
-        cid = (self.current_class_id
-               if self.class_registry.is_area(self.current_class_id) else SPALLING_ID)
+        """OR the preview into the current class, at the width it was
+        selected with; returns True if anything written."""
+        cid = self.current_class_id
         if self._sam_preview is None or self._ensure_layer(cid) is None:
             return False
         self._begin_mask_edit()
@@ -598,6 +616,7 @@ class ImageCanvas(QWidget):
             paint_single_color_overlay(
                 painter, self.viewport, self.width(), self.height(),
                 self._sam_preview, (60, 220, 90), alpha=110)
+        if self._pixmap is not None and self.sam_mode:
             self._paint_sam_points(painter)
 
         # bbox overlay (always visible, including when bbox_mode is off)
@@ -734,12 +753,6 @@ class ImageCanvas(QWidget):
                 self.current_class_id,
                 lambda layer: cv2.line(layer, (x1, y1), (x2, y2), 0,
                                        thickness=thickness, lineType=cv2.LINE_8))
-        # Mirror the crack paint into the stroke layer so it can be thinned
-        # to a 1-px line when the mouse is released.
-        if (self._crack_stroke is not None and not self._brush_erase
-                and self.current_class_id == CRACK_ID):
-            cv2.line(self._crack_stroke, (x1, y1), (x2, y2),
-                     255, thickness=thickness, lineType=cv2.LINE_8)
         self._touch_mask()
 
     # ------------------------------------------------------------------
@@ -811,10 +824,6 @@ class ImageCanvas(QWidget):
             if event.button() == Qt.LeftButton:
                 self._brushing = True
                 self._brush_erase = False
-                # Start tracking this crack paint stroke for release-time thinning.
-                if (self.current_class_id == CRACK_ID
-                        and self.brush_mask_crack is not None):
-                    self._crack_stroke = np.zeros_like(self.brush_mask_crack)
             elif event.button() == Qt.RightButton:
                 self._brushing = True
                 self._brush_erase = True
@@ -907,16 +916,6 @@ class ImageCanvas(QWidget):
             return
         self._brushing = False
         self._brush_last_pt = None
-        # Coarse-annotation: collapse the just-drawn crack stroke to a
-        # 1-px centerline (only this stroke; existing crack untouched).
-        # In fine-annotation mode this thinning is skipped, so the painted
-        # thickness — already in brush_mask_crack — is kept as-is.
-        if self._crack_stroke is not None:
-            if self.brush_mask_crack is not None and not self.fine_annotation:
-                thin_stroke_into(self.brush_mask_crack, self._crack_stroke)
-                self._touch_mask()
-                self.mask_edited.emit()
-            self._crack_stroke = None
         self._end_mask_edit()
         self.update()
 

@@ -11,7 +11,7 @@ STRINGS = {
     "btn_brush_off":      "退出画笔模式",
     "btn_brush_reset":    "恢复",
     "lbl_brush_size":     "大小 (px)",
-    "btn_fine_annotation": "精细标注 (保留粗细)",
+    "btn_back_to_jobs": "任务列表",
     "brush_hint":
         "左键拖拽    绘制(写入当前类别通道)\n"
         "右键拖拽    擦除(仅当前类别)\n"
@@ -127,10 +127,13 @@ STRINGS = {
     "sam_undone":      "已撤回上一个 SAM 点。",
     "sam_redone":      "已恢复 SAM 点。",
     "sam_hint":        "左键=加入、右键=排除;Enter 确认(写入所选类别);Ctrl+Z 撤回上一点;Esc 全部取消。",
+    "sam_committed_to": "已将未确认的 SAM 区域写入「{cat}」。",
     "sam_auto_committed": "已将未确认的 SAM 区域写入所选类别。",
     "bbox_auto_committed": "已自动确认修补区域。",
     "bbox_auto_dropped": "没有比例尺，已丢弃未确认的修补区域点。",
     "sam_committed":   "已将 SAM 区域写入所选类别。",
+    "sam_failed":
+        "SAM 运行失败，请用画笔标注。详情见日志。",
     "sam_unavailable": "SAM 不可用(缺 onnxruntime 或 models/sam/*.onnx)。",
 
     # --- fetch/progress (shared, used across future screens too) ---
@@ -138,7 +141,6 @@ STRINGS = {
 
     # --- login ---
     "login_title":                    "登录",
-    "login_tab_fewshot":              "Few-shot 标注",
     "login_field_base":               "BASE URL",
     "login_field_key":                "X-Viewer-Api-Key",
     "login_col_job":                  "任务",
@@ -146,7 +148,6 @@ STRINGS = {
     "login_col_photos":               "照片 / 已上传",
     "login_col_modified":             "最近修改",
     "login_jobs_empty": "还没有本地任务。请点击「{button}」获取数据。",
-    "login_tab_labeling": "标注",
     "login_new_job": "获取新任务",
     "login_jobs_title": "本地任务（本机已获取的任务）",
     "fetch_existing_title": "已获取的任务",
@@ -176,21 +177,6 @@ STRINGS = {
     "login_signed_in_as": "已登录: {user}",
     "signin_server_required": "要获取新任务，请填写服务器（BASE URL / Key）后重新登录。",
     "login_open":                     "打开",
-    "login_fewshot_hint_lite":
-        "⚠ 此构建为 lite 版本，无法使用 few-shot 工具。\n"
-        "需要 few-shot 工具时请安装 full 构建。",
-    "login_fewshot_hint_mac_intel":
-        "⚠ Intel Mac 上无法使用 few-shot 工具。\n"
-        "请在 Apple Silicon Mac、Windows 或 Linux 上使用。",
-    "login_fewshot_hint_no_torch":
-        "⚠ 未安装 torch，无法使用。\n"
-        "安装: pip install -r annotation_tool/requirements-gpu.txt",
-    "login_fewshot_desc_lite":
-        "基于 SAM2.1 的多类别半自动标注工具 (用于 few-shot 训练数据)。\n"
-        "需要 GPU(torch) 和 SAM 权重，首次打开时模型加载需要一些时间。",
-    "login_fewshot_desc_full":
-        "基于 SAM3 / SAM2.1 的多类别半自动标注工具 (用于 few-shot 训练数据)。\n"
-        "需要 GPU(torch) 和 SAM 权重，首次打开时模型加载需要一些时间。",
     "login_upload_possible": "上传: 可以 → {host}",
     "login_upload_impossible": "上传: 不可 — 仅本地保存 (退出登录后填写服务器即可上传)",
     "login_warn_no_manifest_title":    "未找到",
@@ -201,9 +187,6 @@ STRINGS = {
     "login_version":                  "版本 {version}",
     "login_check_update":             "检查更新",
 
-    "login_loading_detail":            "正在将 SAM2.1 权重载入内存，最长约需 1 分钟，\n"
-        "其间窗口可能无响应。",
-    "login_loading_failed":            "无法打开 Few-shot 工具：{type}：{exc}",
     # --- fetch dialog ---
     "fetch_job_label":                 "任务 ID",
     "fetch_job_placeholder":           "输入任务 ID",
@@ -229,26 +212,12 @@ STRINGS = {
     "fetch_partial_failed_title":      "部分失败",
     "fetch_partial_failed_msg":        "{count} 个下载失败，其余可正常使用。",
 
-    # --- SAM2.1 weights dialog ---
-    "weights_title":                   "下载 SAM2.1 模型",
-    "weights_confirm":
-        "Few-shot 标注需要 SAM2.1 模型（约 {size} MB）。\n"
-        "只需下载一次，之后即可直接使用。\n\n"
-        "保存位置：{path}\n\n是否现在下载？",
-    "weights_progress_label":          "正在下载 SAM2.1 模型…",
-    "weights_progress_template":       "正在下载 SAM2.1 模型… {done} / {total} MB",
-    "weights_cancel":                  "取消",
-    "weights_failed_title":            "下载失败",
-    "weights_failed_msg":
-        "未能下载 SAM2.1 模型。\n{type}: {exc}\n\n"
-        "请检查网络连接，或手动下载文件并放到 {path}：\n{url}",
-
     # --- update dialog ---
     "update_title":                    "更新",
     "update_available":                "有新版本可用：v{version}",
     "update_download_size":            "\n下载大小：约 {size} MB",
     "update_full_warning":
-        "\n\n⚠ torch / CUDA 组成已变更，需下载完整安装包。"
+        "\n\n⚠ 运行环境组件已变更，需下载完整安装包。"
         "请确认网络和磁盘空间充足。",
     "update_informative":              "安装后将自动重启。\n\n{notes}",
     "update_btn_update":               "立即更新",
@@ -298,70 +267,6 @@ STRINGS = {
         "请退出程序，然后打开同一文件夹里的「{name}」，它会自动恢复原状。"
         "如果打不开，请手动下载并重新安装：\n{url}",
     "update_mac_restart_msg":          "更新已安装，请重新打开程序。",
-
-    # --- app / startup ---
-    "app_fewshot_loading":             "正在加载 Few-shot 模型…请稍候。",
-    "app_fewshot_error_title":         "无法打开 Few-shot 工具",
-    "app_fewshot_error_msg":
-        "{type}: {exc}\n\n请检查 SAM 权重（./checkpoint）和 torch 安装"
-        "（参见 annotation_tool/USAGE.md）。",
-
-    # --- few-shot tool (annotation_tool/ui/main_window.py) ---
-    # Class names themselves (joint, concrete, scalebar, shoe, distractor,
-    # and any user-added class) are never translated: they are the identities
-    # stored in classes.json and map to pixel values in the training data.
-    "fs_status_choose_folder":
-        "请用 File ▸ Open Folder (Ctrl+O) 选择存放图片的文件夹",
-    "fs_classes_corrupt":
-        "类别文件损坏，已使用默认类别，修改不会被保存：{exc}",
-    "fs_save_classes_failed_title":     "保存类别失败",
-    "fs_add_class_title":               "添加类别",
-    "fs_add_class_label":               "类别名称：",
-    "fs_choose_color_title":            "选择类别颜色",
-    "fs_add_class_failed_title":        "添加类别失败",
-    "fs_status_class_added":            "已添加类别 {cid}：{name}",
-    "fs_rename_class_title":            "重命名类别",
-    "fs_rename_class_label":            "类别 {cid} 的新名称：",
-    "fs_rename_failed_title":           "重命名失败",
-    "fs_class_color_title":             "类别 {cid}：{name} 的颜色",
-    "fs_btn_add":                       "添加",
-    "fs_tip_add":                       "添加新类别",
-    "fs_btn_rename":                    "重命名",
-    "fs_tip_rename":                    "重命名当前类别",
-    "fs_btn_priority_up":               "提升优先级 ↑",
-    "fs_tip_priority_up":               "提高当前类别的导出优先级（覆盖其他类）",
-    "fs_btn_priority_down":             "↓",
-    "fs_tip_priority_down":             "降低当前类别的导出优先级",
-    "fs_section_tool":                  "工具",
-    "fs_tool_sam":                      "SAM 点/框 [V]",
-    "fs_tool_brush":                    "画笔 [B]",
-    "fs_tool_eraser":                   "橡皮擦 [E]",
-    "fs_label_brush":                   "笔刷",
-    "fs_confirm":                       "确认 (Enter)",
-    "fs_save":                          "保存 (Ctrl+S)",
-    "fs_tip_swatch":                    "点击修改颜色",
-    "fs_export_order":                  "导出优先级（低→高）：{order}",
-    "fs_menu_file":                     "文件",
-    "fs_action_open_folder":            "打开文件夹…",
-    "fs_dialog_select_folder":          "选择图片文件夹（直接读取该文件夹中的图片）",
-    "fs_invalid_folder_title":          "文件夹无效",
-    "fs_folder_not_found":              "未找到文件夹：\n{dir}",
-    "fs_window_title":                  "ConcJoint Annotator — {name}（{count} 张图片）",
-    "fs_status_dataset_loaded":
-        "{count} 张图片，{n_masks} 张已有标注；mask 目录：{mask_dir}",
-    "fs_no_images_title":               "没有图片",
-    "fs_no_images_msg":                 "在 {dir} 中未直接找到图片文件",
-    "fs_mask_read_error":               "无法读取 mask {name}：{exc}",
-    "fs_mask_size_mismatch":
-        "mask {name} 尺寸 {mw}x{mh} 与图片 {w}x{h} 不一致，未加载；"
-        "为保护原文件，本图禁止保存",
-    "fs_mask_unknown_pixels":
-        "警告：mask 中含未定义的像素值 {values}，保存时会被清除；请先添加对应类别",
-    "fs_save_blocked_title":            "禁止保存",
-    "fs_status_saved":                  "已保存 {name}",
-    "fs_inference_error_title":         "推理错误",
-    "fs_dock_images":                   "图片",
-    "fs_dock_classes":                  "类别",
 
     # --- viewer main window (labeling_tool/ui/main_window.py) ---
     "vmw_btn_upload":                  "上传到 EC2",

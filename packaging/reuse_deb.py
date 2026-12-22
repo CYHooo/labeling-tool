@@ -1,7 +1,7 @@
 """Re-ship the previous release's deb under a new version, without
 recompressing it.
 
-The deb's xz -9 payload is ~1.7 GB of torch + CUDA and takes ~16 of the
+The deb's xz -9 payload was ~1.7 GB while it held torch + CUDA and took ~16 of the
 Linux job's ~28 minutes to compress. On a code-only release that payload is
 the same as the previous release's (same runtime id, see reuse_full.py), so
 only the small control member is rewritten -- its Version field -- and the

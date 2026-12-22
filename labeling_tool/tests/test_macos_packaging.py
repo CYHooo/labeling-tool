@@ -100,7 +100,6 @@ def test_make_icon_reproduces_the_committed_icns(tmp_path):
 
 # ---- labeling_tool.spec ------------------------------------------------------
 SPEC = REPO / "packaging" / "labeling_tool.spec"
-FEWSHOT_PACKAGES = ("annotation_tool", "sam2", "hydra", "omegaconf")
 
 
 def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None):
@@ -114,14 +113,9 @@ def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None)
 
     monkeypatch.setattr(hooks, "collect_submodules",
                         lambda pkg, filter=None: [f"{pkg}.sub"])
-    monkeypatch.setattr(hooks, "collect_data_files",
-                        lambda pkg, excludes=None: [(f"{pkg}/data.bin", pkg)])
-    monkeypatch.setattr(hooks, "collect_all",
-                        lambda pkg: ([(f"{pkg}/all.yaml", pkg)], [(f"{pkg}/lib.so", pkg)], [f"{pkg}.hidden"]))
     monkeypatch.setattr(sys, "platform", platform_name)
     monkeypatch.setattr(platform, "machine", lambda: machine)
-    for name in ("LT_VARIANT", "LT_VERSION"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("LT_VERSION", raising=False)
     for name, value in (env or {}).items():
         monkeypatch.setenv(name, value)
 
@@ -141,31 +135,20 @@ def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None)
     return calls
 
 
-def _collected_packages(analysis_kwargs) -> set[str]:
-    names = {h.split(".")[0] for h in analysis_kwargs["hiddenimports"]}
-    names |= {Path(src).parts[0] for src, _ in analysis_kwargs["datas"] if not Path(src).is_absolute()}
-    names |= {Path(src).parts[0] for src, _ in analysis_kwargs["binaries"]}
-    return names
-
-
 @pytest.mark.parametrize("platform_name", ["linux", "win32"])
 def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(monkeypatch, platform_name):
     """The Windows and Linux runtime ids hash the bundle's paths and sizes:
-    a changed argument here is a 1.5 GB update for every user. The macOS
-    environment variables are set to show they are not even read."""
+    a changed argument here is a full update for every user. LT_VERSION is
+    set to show it is not even read."""
     calls = _run_spec(monkeypatch, platform_name, machine="arm64",
-                      env={"LT_VARIANT": "production", "LT_VERSION": "v9.9.9"})
+                      env={"LT_VERSION": "v9.9.9"})
     assert set(calls) == {"Analysis", "PYZ", "EXE", "COLLECT"}, "BUNDLE is macOS only"
 
     args, kwargs = calls["Analysis"]
     assert args == ([str(REPO / "labeling_tool" / "app.py")],)
-    assert set(kwargs) == {"pathex", "binaries", "datas", "hiddenimports", "excludes", "noarchive"}
+    assert set(kwargs) == {"pathex", "datas", "hiddenimports", "noarchive"}
     assert kwargs["pathex"] == [str(REPO)] and kwargs["noarchive"] is True
-    assert kwargs["excludes"] == ["sam3", "triton", "timm", "nvidia.nccl", "nvidia.cuda_cupti"]
-    assert kwargs["hiddenimports"] == ["labeling_tool.sub", "annotation_tool.sub",
-                                       "sam2.hidden", "hydra.hidden", "omegaconf.hidden"]
-    assert kwargs["binaries"] == [("sam2/lib.so", "sam2"), ("hydra/lib.so", "hydra"),
-                                  ("omegaconf/lib.so", "omegaconf")]
+    assert kwargs["hiddenimports"] == ["labeling_tool.sub"]
     resources = REPO / "labeling_tool" / "resources"
     assert kwargs["datas"] == (
         [(str(REPO / "labeling_tool" / "models" / "sam" / "*.onnx"), str(Path("models") / "sam"))]
@@ -173,9 +156,7 @@ def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(monkeypatch, pl
            for px in (16, 32, 48, 256)]
         + [(str(resources / "icons" / "*.svg"), str(Path("labeling_tool") / "resources" / "icons")),
            (str(resources / "icons" / "LICENSE-lucide.txt"),
-            str(Path("labeling_tool") / "resources" / "icons"))]
-        + [("annotation_tool/data.bin", "annotation_tool")]
-        + [(f"{pkg}/all.yaml", pkg) for pkg in ("sam2", "hydra", "omegaconf")])
+            str(Path("labeling_tool") / "resources" / "icons"))])
 
     assert calls["PYZ"] == (("Analysis.pure",), {})
     args, kwargs = calls["EXE"]
@@ -187,13 +168,11 @@ def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(monkeypatch, pl
     assert kwargs == {"strip": False, "upx": False, "name": "LM_LabelingTool"}
 
 
-def test_on_apple_silicon_the_spec_builds_the_full_app_bundle(monkeypatch):
-    calls = _run_spec(monkeypatch, "darwin", machine="arm64", env={"LT_VERSION": "v0.2.24"})
-    analysis = calls["Analysis"][1]
-    assert set(FEWSHOT_PACKAGES) <= _collected_packages(analysis)
-    assert "torch" not in analysis["excludes"] and "annotation_tool" not in analysis["excludes"]
+@pytest.mark.parametrize("arch", ["arm64", "x86_64"])
+def test_on_macos_the_spec_builds_the_app_bundle(monkeypatch, arch):
+    calls = _run_spec(monkeypatch, "darwin", machine=arch, env={"LT_VERSION": "v0.2.24"})
     exe = calls["EXE"][1]
-    assert exe["target_arch"] == "arm64"
+    assert exe["target_arch"] == arch
     assert exe["icon"] == str(ICNS) and exe["console"] is False
 
     args, bundle = calls["BUNDLE"]
@@ -208,24 +187,6 @@ def test_on_apple_silicon_the_spec_builds_the_full_app_bundle(monkeypatch):
     assert plist["NSHighResolutionCapable"] is True
     # dark-mode-safe: one appearance whatever the system setting
     assert plist["NSRequiresAquaSystemAppearance"] is True
-
-
-def test_on_intel_the_spec_builds_production_without_the_fewshot_stack(monkeypatch):
-    calls = _run_spec(monkeypatch, "darwin", machine="x86_64")
-    analysis = calls["Analysis"][1]
-    assert not set(FEWSHOT_PACKAGES) & _collected_packages(analysis)
-    assert "labeling_tool" in _collected_packages(analysis)
-    for name in (*FEWSHOT_PACKAGES, "torch", "torchvision"):
-        assert name in analysis["excludes"], name
-    assert calls["EXE"][1]["target_arch"] == "x86_64"
-    assert calls["BUNDLE"][1]["name"] == "LM_LabelingTool.app"
-
-
-def test_the_variant_can_be_named_but_only_a_known_one(monkeypatch):
-    calls = _run_spec(monkeypatch, "darwin", machine="arm64", env={"LT_VARIANT": "production"})
-    assert "torch" in calls["Analysis"][1]["excludes"]
-    with pytest.raises(SystemExit):
-        _run_spec(monkeypatch, "darwin", machine="arm64", env={"LT_VARIANT": "lite"})
 
 
 @pytest.mark.parametrize("lt_version, plist_version", [
@@ -332,12 +293,8 @@ def test_the_build_script_is_executable_and_parses():
 
 def test_the_build_script_keeps_the_pins_it_shares_with_the_other_platforms():
     text = _script()
-    commit = re.search(r"sam2\.git@([0-9a-f]{40})", LINUX_SH.read_text(encoding="utf-8")).group(1)
-    assert f'SAM2_COMMIT="{commit}"' in text
-    assert "git+https://github.com/facebookresearch/sam2.git@$SAM2_COMMIT" in text
     assert 'lock="packaging/build-lock-macos-$arch.txt"' in text
-    for pin in ("GIT_CONFIG_KEY_0=core.symlinks", "SAM2_BUILD_CUDA=0",
-                "packaging/labeling_tool.spec", "--python-version 3.12"):
+    for pin in ("packaging/labeling_tool.spec", "--python-version 3.12"):
         assert pin in text, pin
     # the lock decides the PyInstaller version; the script must not name another
     assert not re.search(r"pyinstaller==", text, re.I)
@@ -351,21 +308,13 @@ def test_the_minimum_macos_is_one_number_in_the_script_and_the_plist():
     assert '--max-macos "$MIN_MACOS" --arch "$arch"' in _script()
 
 
-def test_each_architecture_builds_its_own_variant():
-    text = _script()
-    assert 'arm64) arch="arm64"; variant="full" ;;' in text
-    assert 'x86_64) arch="x86_64"; variant="production" ;;' in text
-    assert '"--selftest=$variant"' in text
-    assert 'export LT_VARIANT="$variant" LT_VERSION' in text
-
-
 def test_packages_are_downloaded_capped_then_installed_from_that_folder_only():
     """pip on macOS 15 prefers scipy's macOS 14 wheel; installing from the
     capped download is what keeps the app able to start on macOS 13."""
     commands = [c for c in _commands(_script()) if "-m pip " in c]
     downloads = [c for c in commands if "pip download" in c]
     installs = [c for c in commands if "pip install" in c]
-    assert len(downloads) == 1 and len(installs) == 2
+    assert len(downloads) == 1 and len(installs) == 1
     assert "--no-deps" in downloads[0] and "--platform" in downloads[0] and '-r "$lock"' in downloads[0]
     for command in installs:
         assert '--no-index --find-links "$wheels"' in command, command
@@ -378,13 +327,13 @@ def test_packages_are_downloaded_capped_then_installed_from_that_folder_only():
 
 def test_build_info_is_written_before_signing_and_nothing_touches_the_app_after():
     body = _main_body()
-    order = ['"$app/Contents/Resources/build-info.json" "$version" "$variant" "$LT_COMMIT"',
+    order = ['"$app/Contents/Resources/build-info.json" "$version" "$LT_COMMIT"',
              'codesign --force --deep -s - "$app"',
              'verify_signature "$app"',
-             'run_selftest "$app" "$variant"',
+             'run_selftest "$app"',
              'hdiutil attach -nobrowse -readonly',
              'verify_signature "$copy"',
-             'run_selftest "$copy" "$variant"',
+             'run_selftest "$copy"',
              'launch_and_capture "$copy"',
              'shasum -a 256 "$dmg_name" > SHA256SUMS.txt']
     positions = [body.index(marker) for marker in order]
@@ -422,7 +371,7 @@ def test_every_wait_in_the_build_script_is_bounded():
     for needle in ("-m pip download", "-m pip install", "-m pip check", "-m PyInstaller",
                    "-m venv", "codesign --force", "codesign --verify", "hdiutil create",
                    "hdiutil attach", 'hdiutil detach "$MOUNT_POINT"', "screencapture -x",
-                   '"--selftest=$variant"'):
+                   '--selftest=full'):
         hits = [c for c in commands if needle in c and not c.startswith("echo ")]
         assert hits, needle
         for command in hits:
@@ -453,8 +402,7 @@ def test_tests_and_pyinstaller_run_side_by_side_and_failures_are_reported_late()
     assert body.index("SHA256SUMS.txt") < body.index('wait_bounded 1800 "the test suite"')
     tail = body[body.index('step "Summary"'):]
     assert 'if [ -n "$PROBLEMS" ]; then' in tail and "exit 1" in tail
-    # the production build has no few-shot tool, so it does not run its tests
-    assert '[ "$variant" != "full" ] || test_dirs="$test_dirs annotation_tool/tests"' in body
+    assert "-m pytest tests labeling_tool/tests " in body
 
 
 @needs_bash
@@ -514,15 +462,11 @@ def test_the_wheelhouse_check_accepts_exactly_the_lock_as_macos_13_wheels(tmp_pa
     wheels, lock = _wheelhouse(tmp_path, [
         "numpy-1.26.4-cp312-cp312-macosx_11_0_arm64.whl",
         "opencv_python-4.11.0.86-cp37-abi3-macosx_13_0_arm64.whl",
-        "requests-2.34.2-py3-none-any.whl",
-        "iopath-0.1.10.tar.gz", "antlr4-python3-runtime-4.9.3.tar.gz"])
-    lock.write_text("# comment\nnumpy==1.26.4\nopencv-python==4.11.0.86\nrequests==2.34.2\n"
-                    "iopath==0.1.10\nantlr4-python3-runtime==4.9.3\n", encoding="utf-8")
-    result = _bash(f'check_wheelhouse "{wheels}" full "{lock}"; echo "code=$?"')
+        "requests-2.34.2-py3-none-any.whl"])
+    lock.write_text("# comment\nnumpy==1.26.4\nopencv-python==4.11.0.86\nrequests==2.34.2\n",
+                    encoding="utf-8")
+    result = _bash(f'check_wheelhouse "{wheels}" "{lock}"; echo "code=$?"')
     assert "code=0" in result.stdout, result.stderr
-    # a source distribution is never acceptable in the build without few-shot
-    result = _bash(f'check_wheelhouse "{wheels}" production "{lock}"; echo "code=$?"')
-    assert "code=1" in result.stdout and "fell back to the source" in result.stderr
 
 
 @needs_bash
@@ -535,7 +479,7 @@ def test_the_wheelhouse_check_accepts_exactly_the_lock_as_macos_13_wheels(tmp_pa
 def test_the_wheelhouse_check_refuses_what_would_break_the_package(tmp_path, extra, complaint):
     wheels, lock = _wheelhouse(tmp_path, ["numpy-1.26.4-cp312-cp312-macosx_11_0_arm64.whl", extra])
     lock.write_text("numpy==1.26.4\n", encoding="utf-8")
-    result = _bash(f'check_wheelhouse "{wheels}" full "{lock}"; echo "code=$?"')
+    result = _bash(f'check_wheelhouse "{wheels}" "{lock}"; echo "code=$?"')
     assert "code=1" in result.stdout, result.stdout + result.stderr
     assert complaint in result.stderr
 
@@ -580,16 +524,16 @@ def test_the_workflow_can_read_the_repository_and_nothing_more():
         assert publishing not in code, publishing
 
 
-def test_the_matrix_builds_each_architecture_on_its_own_runner():
+def test_the_matrix_builds_apple_silicon_only():
     job = _workflow()["jobs"]["build-macos"]
     matrix = job["strategy"]["matrix"]["include"]
     assert {(m["runner"], m["platform"]) for m in matrix} == {
-        ("macos-15", "macos-arm64"), ("macos-15-intel", "macos-x86_64")}
+        ("macos-15", "macos-arm64")}
     assert job["runs-on"] == "${{ matrix.runner }}"
     assert job["strategy"]["fail-fast"] is False
     from labeling_tool.update import checker
     for m in matrix:
-        assert m["platform"] in (checker.MAC_ARM, checker.MAC_INTEL)
+        assert m["platform"] == checker.MAC_ARM
         assert (REPO / "packaging" / f"build-lock-{m['platform']}.txt").is_file()
 
 

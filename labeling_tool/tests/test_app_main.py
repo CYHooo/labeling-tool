@@ -45,17 +45,10 @@ class _FakeApp:
         pass
 
 
-class _FakeSignal:
-    """Just connectable -- main() wires the few-shot signal before exec_()."""
-    def connect(self, _slot):
-        pass
-
-
 class _RejectingLoginDialog:
     """A login dialog whose exec_() reports "cancelled" so main() returns
     right after building QApplication, without opening any real window."""
     def __init__(self, *a, **k):
-        self.fewshotRequested = _FakeSignal()
         self.user = None
 
     def exec_(self):
@@ -139,7 +132,6 @@ def test_a_reopened_login_keeps_the_signed_in_user(monkeypatch):
 
     class _Login:
         def __init__(self, *a, user=None, **k):
-            self.fewshotRequested = _FakeSignal()
             seen.append(user)
             self.user = user or auth.User("admin")
             self.mode, self.base, self.key = ld.MODE_ONLINE, "https://a", "k"
@@ -172,7 +164,6 @@ def test_a_range_fetch_opens_the_window_on_those_photos(monkeypatch):
 
     class _Login:
         def __init__(self, *a, user=None, **k):
-            self.fewshotRequested = _FakeSignal()
             self.user = auth.User("admin")
             self.mode, self.base, self.key = ld.MODE_ONLINE, "https://a", "k"
             self.workspace = self.manifest = None
@@ -205,3 +196,44 @@ def test_a_range_fetch_opens_the_window_on_those_photos(monkeypatch):
     monkeypatch.setattr(update_ui, "prompt_pending_update", lambda: None)
     app_module.main([])
     assert made == [focus]
+
+
+@pytest.mark.parametrize("updating", [False, True])
+def test_going_back_reopens_the_job_list_for_the_same_user(monkeypatch, updating):
+    from labeling_tool import auth
+    from labeling_tool.ui import login_dialog as ld
+    users, opened, deleted = [], [], []
+
+    class _Login:
+        def __init__(self, *a, user=None, **k):
+            users.append(user)
+            self.user = auth.User("admin")
+            self.mode, self.base, self.key = ld.MODE_SESSION, "", ""
+            self.workspace = type("W", (), {"session_id": len(users)})()
+            self.manifest = type("M", (), {"photos": {}})()
+
+        def exec_(self):
+            return 1
+
+    class _Window:
+        def __init__(self, workspace, *a, **k):
+            opened.append(workspace.session_id)
+            self.return_to_jobs = len(opened) == 1        # back once, then close
+
+        def show(self):
+            pass
+
+        def deleteLater(self):
+            deleted.append(len(opened))
+
+    monkeypatch.setattr(app_module, "QApplication", _FakeApp)
+    monkeypatch.setattr(app_module, "LoginDialog", _Login)
+    monkeypatch.setattr(app_module, "ViewerMainWindow", _Window)
+    monkeypatch.setattr(_FakeApp, "exec_", lambda self: 0, raising=False)
+    monkeypatch.setattr(update_ui, "prompt_pending_update", lambda: updating)
+    assert app_module.main([]) == 0
+    if updating:                                          # the app has to quit
+        assert opened == [1]
+    else:
+        assert opened == [1, 2] and deleted == [1]
+        assert users == [None, auth.User("admin")]

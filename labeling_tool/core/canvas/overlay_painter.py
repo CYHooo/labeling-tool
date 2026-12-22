@@ -88,9 +88,9 @@ def paint_layer_overlays(
         # Display-only minimum thickness; never touches the stored mask.
         binimg = _screen_thicken(binimg)
         rgba = np.zeros((wsh, wsw, 4), dtype=np.uint8)
-        rgba[..., 0] = rgb[2]
+        rgba[..., 0] = rgb[0]
         rgba[..., 1] = rgb[1]
-        rgba[..., 2] = rgb[0]
+        rgba[..., 2] = rgb[2]
         rgba[..., 3] = (binimg.astype(np.float32) * 0.5).astype(np.uint8)
         qimg = QImage(rgba.data, wsw, wsh, wsw * 4, QImage.Format_RGBA8888)
         painter.drawImage(QPointF(px, py), qimg)
