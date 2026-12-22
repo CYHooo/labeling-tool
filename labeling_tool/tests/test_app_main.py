@@ -35,6 +35,9 @@ class _FakeApp:
     def setDesktopFileName(self, *_a):
         pass
 
+    def setStyle(self, *_a):           # macOS only
+        pass
+
     def setStyleSheet(self, *_a, **_k):
         pass
 
@@ -90,8 +93,10 @@ def test_main_applies_an_update_and_reports_failure(monkeypatch, tmp_path, capsy
 
 def test_main_recovers_an_interrupted_update_before_anything_else(monkeypatch):
     from labeling_tool import selftest
-    from labeling_tool.update import patch
+    from labeling_tool.update import checker, patch
     order = []
+    # a Mac replaces the whole bundle instead: test_update_mac_ui.py
+    monkeypatch.setattr(checker, "current_platform", lambda: checker.WINDOWS)
     monkeypatch.setattr("labeling_tool.core.app_paths.is_frozen", lambda: True)
     monkeypatch.setattr(patch, "recover", lambda root: order.append("recover") or False)
     monkeypatch.setattr(patch, "cleanup", lambda root: order.append("cleanup"))

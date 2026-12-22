@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QLabel, QMessageBox, QPushButton, QScrollArea, QWidget,
 )
 
+from labeling_tool.core.i18n.key_names import platform_key_names
 from labeling_tool.core import i18n
 from labeling_tool.core.window import ui_builder
 from labeling_tool.session.manifest import Manifest, PhotoEntry
@@ -806,7 +807,7 @@ def test_ctrl_s_saves_too(tmp_path, monkeypatch):
         win.canvas.setFocus()
         QTest.keyClick(win.canvas, Qt.Key_S, Qt.ControlModifier)
         assert saves
-        assert "Ctrl+S" in win.btn_save.toolTip()
+        assert platform_key_names("Ctrl+S") in win.btn_save.toolTip()
     finally:
         win.close()
 
@@ -943,7 +944,8 @@ def test_undo_buttons_sit_on_their_own_row_in_the_brush_options(tmp_path, monkey
         QApplication.processEvents()
         assert win._btn_undo.isVisible() and win._btn_redo.isVisible()
         assert win._btn_undo.text() == i18n.tr("btn_undo")
-        assert "Ctrl+Z" in win._btn_undo.toolTip() and "Ctrl+Y" in win._btn_redo.toolTip()
+        assert platform_key_names("Ctrl+Z") in win._btn_undo.toolTip()
+        assert platform_key_names("Ctrl+Y") in win._btn_redo.toolTip()
         y = lambda b: b.mapTo(win, b.rect().topLeft()).y()
         assert y(win._btn_undo) == y(win._btn_redo) > y(win._btn_brush_reset)
         _stroke(win)

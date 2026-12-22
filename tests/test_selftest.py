@@ -121,3 +121,76 @@ def test_a_finished_run_leaves_no_hang_file(monkeypatch, tmp_path):
     monkeypatch.setattr(selftest, "_checks", lambda variant: iter([("ok", lambda: None)]))
     assert selftest.run_selftest("full") == 0
     assert not (tmp_path / "selftest-hang.txt").exists()
+
+
+# ---- production: the Intel Mac package, built without the few-shot stack ----
+
+def test_production_runs_the_common_checks_only():
+    full = [name for name, _ in selftest._checks("full")]
+    production = [name for name, _ in selftest._checks("production")]
+    for mod in selftest.COMMON_MODULES:
+        assert f"import {mod}" in production
+    for name in ("MobileSAM ONNX models", "Qt login dialog (offscreen)", "SVG icons render"):
+        assert name in production
+    for mod in selftest.FULL_MODULES:
+        assert f"import {mod}" not in production
+    for name in ("SAM2 hydra config composes", "exe backend is sam2", "few-shot stack available"):
+        assert name in full and name not in production
+    assert "few-shot reported unavailable" in production
+    assert "few-shot reported unavailable" not in full
+
+
+def test_full_check_list_is_unchanged():
+    """`full` is what the Windows and Linux releases run: pinned name by name."""
+    assert [name for name, _ in selftest._checks("full")] == (
+        [f"import {mod}" for mod in selftest.COMMON_MODULES]
+        + ["MobileSAM ONNX models", "Qt login dialog (offscreen)", "SVG icons render"]
+        + [f"import {mod}" for mod in selftest.FULL_MODULES]
+        + ["SAM2 hydra config composes", "exe backend is sam2", "few-shot stack available"])
+
+
+def _stub_common(monkeypatch, tmp_path):
+    monkeypatch.setattr(selftest, "user_data_home", lambda: tmp_path)
+    monkeypatch.setattr(selftest, "COMMON_MODULES", ())
+    monkeypatch.setattr(selftest, "_check_onnx", lambda: None)
+    monkeypatch.setattr(selftest, "_check_login_dialog", lambda: None)
+    monkeypatch.setattr(selftest, "_check_svg_icons", lambda: None)
+
+
+def test_production_passes_when_fewshot_is_reported_unavailable(monkeypatch, tmp_path):
+    _stub_common(monkeypatch, tmp_path)
+    monkeypatch.setattr("labeling_tool.ui.login_dialog.fewshot_available", lambda: False)
+    assert selftest.run_selftest("production") == 0
+    log = (tmp_path / "selftest.log").read_text(encoding="utf-8")
+    assert "selftest variant=production" in log
+    assert "OK   few-shot reported unavailable" in log
+    assert "RESULT: PASS" in log
+
+
+def test_production_fails_when_the_fewshot_stack_was_bundled(monkeypatch, tmp_path):
+    """torch in a production bundle means the spec's excludes stopped
+    working: the package is hundreds of MB larger and offers a tool whose
+    other half (sam2, annotation_tool) is not there."""
+    _stub_common(monkeypatch, tmp_path)
+    monkeypatch.setattr("labeling_tool.ui.login_dialog.fewshot_available", lambda: True)
+    assert selftest.run_selftest("production") == 1
+    log = (tmp_path / "selftest.log").read_text(encoding="utf-8")
+    assert "FAIL few-shot reported unavailable" in log
+
+
+def test_unknown_variant_names_the_known_ones(monkeypatch, tmp_path):
+    monkeypatch.setattr(selftest, "user_data_home", lambda: tmp_path)
+    assert selftest.run_selftest("medium") == 2
+    log = (tmp_path / "selftest.log").read_text(encoding="utf-8")
+    assert "full" in log and "production" in log
+
+
+def test_selftest_variants_match_the_build_variants():
+    from labeling_tool.update.version import VARIANTS
+    assert set(selftest.SELFTEST_VARIANTS) == set(VARIANTS)
+
+
+def test_app_main_dispatches_the_production_selftest(monkeypatch):
+    from labeling_tool import app
+    monkeypatch.setattr(selftest, "run_selftest", lambda variant: {"production": 5}.get(variant, 3))
+    assert app.main(["--selftest=production"]) == 5

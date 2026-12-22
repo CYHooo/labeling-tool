@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
 
 from annotation_tool.configs import CLASS_COLORS, OVERLAY_ALPHA, EXPORT_ORDER
 from annotation_tool.ui.geometry import clamp_point
+from labeling_tool.core.wheel_zoom import wheel_zoom_factor
 
 
 def _pil_to_qpixmap(pil_img: Image.Image) -> QPixmap:
@@ -239,8 +240,10 @@ class ImageCanvas(QGraphicsView):
 
     # --- mouse / zoom ---
     def wheelEvent(self, event):
-        factor = 1.25 if event.angleDelta().y() > 0 else 0.8
-        self.scale(factor, factor)
+        angle = event.angleDelta()
+        factor = wheel_zoom_factor(angle.x(), angle.y(), 1.25)
+        if factor is not None:
+            self.scale(factor, factor)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Space:

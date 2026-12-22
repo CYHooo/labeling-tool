@@ -307,6 +307,11 @@ class LoginDialog(QDialog):
             self.btn_check_update.setEnabled(True)
         else:
             thread.finished.connect(lambda: self.btn_check_update.setEnabled(True))
+            if not thread.isRunning():
+                # over before the connect above: `finished` will not come.
+                # (isRunning() turns False before the signal is sent, so one
+                # of the two always applies.)
+                self.btn_check_update.setEnabled(True)
 
     # ---------------------------------------------------------------- tabs
     def _build_sign_in_page(self, cfg: dict) -> QWidget:
@@ -543,11 +548,15 @@ class LoginDialog(QDialog):
         """(Re)build the few-shot tab's description/hint/button in the
         current language. Called from __init__ and from retranslate()."""
         from labeling_tool.core.app_paths import is_frozen
+        from labeling_tool.update import checker
 
         if not fewshot_available():
             self.btn_fewshot.setEnabled(False)
             self.lbl_fewshot_hint.setStyleSheet("color: #e0a040;")
-            if is_frozen():
+            if is_frozen() and checker.current_platform() == checker.MAC_INTEL:
+                # no other build to install: PyTorch has none for Intel Macs
+                self.lbl_fewshot_hint.setText(i18n.tr("login_fewshot_hint_mac_intel"))
+            elif is_frozen():
                 self.lbl_fewshot_hint.setText(i18n.tr("login_fewshot_hint_lite"))
             else:
                 self.lbl_fewshot_hint.setText(i18n.tr("login_fewshot_hint_no_torch"))

@@ -1,5 +1,5 @@
-# Build and publish a release of LM_LabelingTool for BOTH supported
-# platforms -- Windows and Linux (.deb) -- from a single tag.
+# Build and publish a release of LM_LabelingTool for every supported
+# platform -- Windows, Linux (.deb) and macOS (.dmg) -- from a single tag.
 #
 # Windows verification -- the test suite, the launch smoke test, the
 # install / zip update / uninstall smoke test -- runs locally before
@@ -26,16 +26,18 @@
 # 24.04 cross-validation step in build-linux exists to catch exactly that
 # class of mistake before it ships.
 #
-# Each platform publishes exactly two assets: the one full package a user
-# installs by hand (Setup exe / deb) and the app-layer update zip the
-# installed app applies to itself. The release page is generated from the
-# tag's annotation, which must be Korean (packaging/release_notes.py).
+# Windows and Linux publish exactly two assets each: the one full package a
+# user installs by hand (Setup exe / deb) and the app-layer update zip the
+# installed app applies to itself. macOS publishes one dmg per architecture,
+# which is both: a signed .app cannot be patched in place. The release page
+# is generated from the tag's annotation, which must be Korean
+# (packaging/release_notes.py).
 #
-# Triggers: a version tag (v*) builds and publishes both platforms. A
+# Triggers: a version tag (v*) builds and publishes every platform. A
 # manual run builds with fast compression and uploads the packages and
 # zips as workflow artifacts only -- a dry run of the release job's input.
 # Tick release_compression on a manual run to rehearse a tag exactly:
-# release compression on both platforms, and the asset size ceilings
+# release compression on Windows and Linux, and the asset size ceilings
 # enforced -- still without publishing anything.
 name: release
 
@@ -780,8 +782,15 @@ jobs:
           path: diag/runtime-manifest-linux.txt
           retention-days: 30   # small; kept for diffing two runs' runtime ids
 
+  # Both dmgs, by the same workflow that makes the test builds. When GitHub
+  # has no free Apple Silicon runner for 15 minutes it cancels that job
+  # ("not acquired by Runner"): re-run the failed jobs, nothing is published
+  # until every build is there.
+  build-macos:
+    uses: ./.github/workflows/macos.yml
+
   release:
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, build-macos]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     permissions:
@@ -802,21 +811,19 @@ jobs:
         with:
           # Only the packages and zips: the runtime manifests are diagnostics,
           # not something to publish. No merge-multiple here on purpose --
-          # each platform's artifact lands in its own
-          # artifacts/<artifact-name>/ subdirectory, so the two platforms'
-          # same-named SHA256SUMS.txt files do not collide before they are
-          # merged below.
+          # each build's artifact lands in its own
+          # artifacts/<artifact-name>/ subdirectory, so the same-named
+          # SHA256SUMS.txt files do not collide before they are merged below.
           pattern: LM_LabelingTool-*
           path: artifacts
 
-      - name: Merge the two platforms' assets and checksums into one release
+      - name: Merge every platform's assets and checksums into one release
         run: |
           set -euo pipefail
           # The client only ever reads ONE SHA256SUMS.txt (see
-          # labeling_tool/update/checker.py's SUMS_ASSET), but build-windows
-          # and build-linux each produced their own. Skipping this merge
-          # would leave half the assets with no published checksum, and the
-          # updater would silently never offer them.
+          # labeling_tool/update/checker.py's SUMS_ASSET), but every build
+          # job produced its own. Skipping this merge would leave most assets
+          # with no published checksum, and the updater would silently never offer them.
           mkdir -p out
           find artifacts -mindepth 2 -maxdepth 2 -type f ! -name 'SHA256SUMS.txt' -exec cp {} out/ \;
           # `cat a b` silently glues a's last line to b's first line if a
@@ -842,11 +849,11 @@ jobs:
           # each line matches the file it names before anything is published.
           (cd out && sha256sum -c SHA256SUMS.txt)
 
-      - name: Assert all four release assets, and their checksums, are present
+      - name: Assert all six release assets, and their checksums, are present
         run: |
           set -euo pipefail
           # A build failing on one platform must never publish a release
-          # carrying only the other's assets -- the client looks for one
+          # carrying only the others' assets -- the client looks for one
           # exact name per platform and finds nothing, silently. And an
           # empty/truncated checksum step must not slip through either: the
           # client's find_update() skips any asset missing from
@@ -871,6 +878,8 @@ jobs:
           exact = {
               'Windows full installer': checker.full_asset_name(ver, checker.WINDOWS),
               'Linux deb': checker.full_asset_name(ver, checker.LINUX),
+              'macOS dmg (Apple Silicon)': checker.full_asset_name(ver, checker.MAC_ARM),
+              'macOS dmg (Intel)': checker.full_asset_name(ver, checker.MAC_INTEL),
           }
           # The zips carry the runtime id in their names; any id will do.
           globs = {
@@ -893,7 +902,7 @@ jobs:
 
           if missing:
               sys.exit('missing release assets or checksums:\n  ' + '\n  '.join(missing))
-          print('all four release assets and their checksums are present')
+          print('all six release assets and their checksums are present')
           " "$ver"
 
       - name: Release page

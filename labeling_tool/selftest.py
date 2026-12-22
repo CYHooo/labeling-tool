@@ -4,6 +4,10 @@ CI runs it on the packaged exe right after PyInstaller to catch modules and
 data files missing from the bundle (the usual failure with torch / SAM). It
 never shows a window. The windowed exe has no console, so the report is also
 written to ``<user_data_home>/selftest.log``.
+
+``--selftest=production`` is for the build without the few-shot tool (the
+Intel Mac package: no torch wheel exists for it). It runs the common checks
+and requires that few-shot is reported unavailable.
 """
 
 from __future__ import annotations
@@ -12,8 +16,9 @@ import faulthandler
 import importlib
 import importlib.util
 import os
+import sys
 
-from labeling_tool.core.app_paths import user_data_home
+from labeling_tool.core.app_paths import is_frozen, user_data_home
 
 COMMON_MODULES = (
     "numpy", "cv2", "skimage", "onnxruntime", "requests",
@@ -29,6 +34,9 @@ FULL_MODULES = (
     "annotation_tool.segmenter.weights",
     "labeling_tool.ui.sam2_weights_dialog",
 )
+
+# One per build variant (labeling_tool.update.version.VARIANTS).
+SELFTEST_VARIANTS = ("full", "production")
 
 _qt_app = None  # keep the QApplication alive for the whole run
 
@@ -94,6 +102,27 @@ def _check_fewshot_available() -> None:
         raise RuntimeError("fewshot_available() is False in a full build")
 
 
+def _check_fewshot_unavailable() -> None:
+    """A production build must say so itself: the sign-in window decides
+    from fewshot_available() whether to offer the tool."""
+    from labeling_tool.ui.login_dialog import fewshot_available
+    if fewshot_available():
+        raise RuntimeError("fewshot_available() is True in a production build "
+                           "(torch was bundled)")
+
+
+def _check_certificates() -> None:
+    """macOS: urllib finds the packaged CA certificates (core/certs.py). The
+    build machine has its own, so a download there would prove nothing."""
+    import ssl
+    import certifi
+    if os.environ.get("SSL_CERT_FILE") != certifi.where():
+        raise RuntimeError(f"SSL_CERT_FILE is {os.environ.get('SSL_CERT_FILE')!r}")
+    count = ssl.create_default_context().cert_store_stats()["x509_ca"]
+    if not count:
+        raise RuntimeError(f"no CA certificates in {certifi.where()}")
+
+
 def _checks(variant: str):
     """(name, callable) pairs; each callable raises on failure."""
     for mod in COMMON_MODULES:
@@ -101,6 +130,11 @@ def _checks(variant: str):
     yield "MobileSAM ONNX models", _check_onnx
     yield "Qt login dialog (offscreen)", _check_login_dialog
     yield "SVG icons render", _check_svg_icons
+    if is_frozen() and sys.platform == "darwin":
+        yield "CA certificates for downloads", _check_certificates
+    if variant == "production":
+        yield "few-shot reported unavailable", _check_fewshot_unavailable
+        return
     for mod in FULL_MODULES:
         yield f"import {mod}", lambda mod=mod: importlib.import_module(mod)
     yield "SAM2 hydra config composes", _check_sam2_cfg
@@ -115,8 +149,9 @@ def run_selftest(variant: str) -> int:
     # because the exe's own directory always exists.
     home = user_data_home()
     home.mkdir(parents=True, exist_ok=True)
-    if variant != "full":
-        message = f"unknown selftest variant: {variant!r} (use full)\n"
+    if variant not in SELFTEST_VARIANTS:
+        message = (f"unknown selftest variant: {variant!r} "
+                   f"(use {' or '.join(SELFTEST_VARIANTS)})\n")
         print(message, end="")
         (home / "selftest.log").write_text(message, encoding="utf-8")
         return 2

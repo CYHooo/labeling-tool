@@ -405,6 +405,19 @@ def test_fewshot_tab_disabled_without_torch(monkeypatch):
     assert "requirements-gpu.txt" in dlg.lbl_fewshot_hint.text()
 
 
+def test_an_intel_mac_is_not_told_to_install_a_full_build(monkeypatch):
+    """There is none for it."""
+    import labeling_tool.core.app_paths as app_paths
+    from labeling_tool.core import i18n
+    from labeling_tool.update import checker
+    monkeypatch.setattr(ld, "fewshot_available", lambda: False)
+    monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
+    monkeypatch.setattr(checker, "current_platform", lambda: checker.MAC_INTEL)
+    dlg = ld.LoginDialog()
+    assert dlg.lbl_fewshot_hint.text() == i18n.tr("login_fewshot_hint_mac_intel")
+    assert "Intel" in dlg.lbl_fewshot_hint.text()
+
+
 def test_fewshot_tab_source_run_description_mentions_sam3(monkeypatch):
     monkeypatch.setattr(ld, "fewshot_available", lambda: True)
     import labeling_tool.core.app_paths as app_paths
@@ -427,6 +440,8 @@ def test_fewshot_tab_frozen_description_says_sam21_only(monkeypatch):
 
 
 def test_fewshot_tab_frozen_hint_points_to_full_build(monkeypatch):
+    from labeling_tool.update import checker
+    monkeypatch.setattr(checker, "current_platform", lambda: checker.WINDOWS)
     monkeypatch.setattr(ld, "fewshot_available", lambda: False)
     import labeling_tool.core.app_paths as app_paths
     monkeypatch.setattr(app_paths, "is_frozen", lambda: True)
@@ -499,13 +514,15 @@ def test_check_update_button_reenables_immediately_when_no_thread_started(monkey
 
 
 def test_check_update_button_disables_while_running_and_reenables(monkeypatch):
+    import threading
     from PyQt5.QtCore import QThread
+    over = threading.Event()
 
-    class NoopThread(QThread):
+    class CheckThread(QThread):
         def run(self):
-            pass  # finishes immediately once started
+            over.wait(5)
 
-    thread = NoopThread()
+    thread = CheckThread()
 
     def fake_check(parent, force=False):
         thread.start()
@@ -515,8 +532,31 @@ def test_check_update_button_disables_while_running_and_reenables(monkeypatch):
     dlg = ld.LoginDialog()
     dlg.btn_check_update.click()
     assert not dlg.btn_check_update.isEnabled()
-    thread.wait(5000)
+    over.set()
+    assert thread.wait(5000)
     QApplication.instance().processEvents()  # run the queued `finished` callback
+    assert dlg.btn_check_update.isEnabled()
+
+
+def test_check_update_button_returns_when_the_check_is_over_at_once(monkeypatch):
+    """`finished` fires before the dialog can connect to it."""
+    from PyQt5.QtCore import QThread
+
+    class NoopThread(QThread):
+        def run(self):
+            pass
+
+    thread = NoopThread()
+
+    def fake_check(parent, force=False):
+        thread.start()
+        assert thread.wait(5000)
+        return thread
+
+    monkeypatch.setattr(ld, "check_for_updates", fake_check)
+    dlg = ld.LoginDialog()
+    dlg.btn_check_update.click()
+    QApplication.instance().processEvents()
     assert dlg.btn_check_update.isEnabled()
 
 

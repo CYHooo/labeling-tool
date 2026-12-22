@@ -54,7 +54,7 @@
 | brush / eraser | **브러시** / **지우개** | 画笔 / 橡皮擦 | Brush / Eraser | |
 | undo / redo | **실행 취소** / **다시 실행** | 撤销 / 重做 | Undo / Redo | 掩码编辑（画笔、SAM 确认、복원）；Ctrl+Z / Ctrl+Y。所有工具含义相同：SAM / 보수 구역 先撤销未确认的点（SAM 포인트 / 점），再撤销掩码编辑 |
 | confirm / clear all | **확정** (Enter) / **전체 취소** (Esc) | 确认 / 全部取消 | Confirm / Clear all | Enter 在 SAM 与 보수 구역 都是确认；Esc 丢弃全部未确认的点 |
-| pan the view | **휠 버튼 드래그** / Ctrl+드래그 (보기: 왼쪽 드래그) | 中键拖动 / Ctrl+拖拽（查看：左键拖动） | Middle-drag / Ctrl+drag (View tool: left-drag) | 中键拖动在所有工具可用；左键拖动只在보기 |
+| pan the view | **휠 버튼 드래그** / Ctrl+드래그 (보기: 왼쪽 드래그) | 中键拖动 / Ctrl+拖拽（查看：左键拖动） | Middle-drag / Ctrl+drag (View tool: left-drag) | 中键拖动在所有工具可用；左键拖动只在보기。macOS 上键名由程序自动转换，文案表仍写 PC 键名：`Ctrl+S` → `⌘S`、`Ctrl+Shift+Z` → `⇧⌘Z`、`Ctrl+드래그` → `⌘+드래그`、`Del` → `⌫`（`core/i18n/key_names.py`） |
 | auto-confirm on switch | **확정하지 않은 SAM 영역 / 보수 구역** | 未确认的 SAM 区域 / 修补区域 | Unconfirmed SAM selection / repair area | 换照片或关闭窗口时自动确认并保存，状态栏提示 |
 
 ## 4. 程序与更新
@@ -70,6 +70,13 @@
 | lite / full（安装包变体） | **lite / full** | lite / full | lite / full | 不翻译，与下载文件名一致 |
 | loading（模型加载） | **로딩** | 加载 | Loading | 指把权重载入内存的过程；进行中用 `로딩 중…`，句尾省略号统一用 `…` |
 | full reinstall（完整重装） | **전체 설치** | 完整重装 | Full reinstall | 仅当运行时层（torch/CUDA）变化时需要，约 1.5 GB；应用层更新只有几十 MB |
+| Applications folder（macOS） | **‘응용 프로그램’ 폴더** | 「应用程序」文件夹 | Applications folder | 与 macOS 各语言界面里的文件夹名称一致；韩语用 ‘ ’、中文用「」括起 |
+| installer file（macOS 的 dmg） | **설치 파일(dmg)** | 安装文件（dmg） | installer file (dmg) | 不说「磁盘映像 / 디스크 이미지」；`dmg` 不翻译 |
+| cannot update itself（macOS） | **자동으로 업데이트할 수 없습니다** | 无法自动更新 | cannot update itself | macOS 更新前的检查（`update_mac_blocked_*`）：先说不能更新，再说原因，最后说怎么办。不在「应用程序」文件夹 / 直接在 dmg 里运行 → 让用户把程序移入「应用程序」文件夹后重新打开；没有文件夹权限或其他情况 → 给出下载地址 |
+| install it yourself | **직접 내려받아 설치** | 手动下载…并安装 | Download … and install it yourself | 与现有 `직접 내려받으세요` / 手动下载 一致 |
+| installing the update（macOS） | **업데이트를 설치하는 중입니다…** | 正在安装更新… | Installing the update… | 替换整个 .app（挂载、复制、校验）时的等待提示；Windows/Linux 的程序层更新仍用 `업데이트를 적용하는 중입니다…` / 正在应用更新… |
+| previous version left by an update（macOS） | `LM_LabelingTool-previous` | `LM_LabelingTool-previous` | `LM_LabelingTool-previous` | 文件名，不翻译。只在更新中断、程序没能放回原位时向用户提到（`update_mac_rollback_failed_msg`）：打开它即可自动恢复 |
+| open the app again（macOS） | **프로그램을 다시 열어 주세요** | 请重新打开程序 | Please open the app again | 新版本已装好但没能自动启动时。macOS 文案里统一说 프로그램 / 程序 / the app，动词用 열다 / 打开 / open |
 
 ## 5. 文体规则
 

@@ -6,8 +6,11 @@ image, the step list staying in sync with the PowerShell original, and the
 smoke test refusing to paper over a missing dependency.
 """
 import re
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SH = REPO / "packaging" / "ci" / "local-build.sh"
@@ -102,6 +105,8 @@ def test_no_call_site_reads_dollar_question_inside_a_negated_if():
     )
 
 
+@pytest.mark.skipif(shutil.which("timeout") is None,
+                    reason="bounded() needs GNU timeout; macOS has none")
 def test_bounded_propagates_the_wrapped_commands_real_exit_code():
     # A behavioural companion to the static check above: actually drive
     # bounded() with a command that is guaranteed to fail in a specific,

@@ -17,6 +17,8 @@ Workflow: **Log in → Fetch a new job → Label → Upload to EC2**
 |---|---|---|
 | Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<version>.exe` | about 1.6 GB |
 | Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<version>_amd64.deb` | about 1.8 GB |
+| macOS 13 or later, Apple Silicon (M series) | `LM_LabelingTool-v<version>-macos-arm64.dmg` | about 260 MB |
+| macOS 13 or later, Intel | `LM_LabelingTool-v<version>-macos-x86_64.dmg` | about 200 MB |
 
 ## Install
 
@@ -35,11 +37,23 @@ sudo dpkg -i lm-labeling-tool_<version>_amd64.deb
 
 Start **LM Labeling Tool** from the applications menu.
 
+### macOS
+
+**Apple menu → About This Mac** shows which Mac you have: a "Chip" that starts with Apple M means Apple Silicon. The Intel version does not include few-shot labeling.
+
+1. Open the dmg and drag **LM_LabelingTool** into the **Applications** folder.
+2. Double-click **LM_LabelingTool** in the Applications folder. When macOS says Apple could not verify it, close the warning (do not move it to the Trash).
+3. Open **System Settings → Privacy & Security**, click **Open Anyway** in the "Security" section near the bottom, and enter your password.
+4. From then on a double-click starts it.
+
+The build is not signed with an Apple developer certificate or notarized, which is why these steps are needed once, the first time.
+
 ## Updates
 
 The app checks for a new version **at startup and every 4 hours while running**. To check yourself, click "Check for updates" on the login screen.
 
 - Small updates (a few MB) are downloaded in the background first, then offered. "Restart and update" applies them right away. On Ubuntu you enter your password once.
+- On macOS every update downloads the whole dmg (about 200–260 MB). The app shows the size first and, once you agree, replaces itself and restarts.
 - While you are labeling, the app does not interrupt you; it asks when you close the job window.
 - A large update that needs the full installer shows its size first and is never downloaded without your consent.
 - If an update fails or the power goes out midway, the app returns to the previous version.

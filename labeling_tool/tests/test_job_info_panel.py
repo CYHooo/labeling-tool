@@ -160,7 +160,11 @@ def test_file_names_start_in_one_column(tmp_path, monkeypatch):
     win = _make_window(tmp_path, monkeypatch, files=files, manifest_files=files)
     try:
         from PyQt5.QtGui import QFontMetrics
-        widest = QFontMetrics(win.file_list.font()).horizontalAdvance("45-11")
+        metrics = QFontMetrics(win.file_list.font())
+        # not simply "45-11": in the macOS font a 1 is narrower than a 0
+        ids = [win.file_list.item(i).text() for i in range(win.file_list.count())]
+        assert "45-11" in ids
+        widest = max(map(metrics.horizontalAdvance, ids + [win._list_header.labels()[0]]))
         assert win.file_list.itemDelegate()._primary_width == widest
     finally:
         win.close()
