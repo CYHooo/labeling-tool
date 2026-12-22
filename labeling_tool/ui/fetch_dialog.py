@@ -166,7 +166,8 @@ class FetchDialog(QDialog):
             if name:
                 self._session_names[int(sid)] = name
             count = s.get("photoCount")
-            if not isinstance(count, int) or isinstance(count, bool):
+            if (not isinstance(count, int) or isinstance(count, bool)
+                    or not 0 <= count <= _MAX_PHOTO_NUM):
                 count = None            # unknown: the job itself is still usable
             if count:
                 self._session_counts[int(sid)] = count

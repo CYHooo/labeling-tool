@@ -142,7 +142,7 @@ def test_an_empty_text_number_reads_as_missing(dlg):
     assert dlg.shown == [] and dlg.result() == dlg.Accepted
 
 
-@pytest.mark.parametrize("count", ["many", [1], {}, True, None])
+@pytest.mark.parametrize("count", ["many", [1], {}, True, None, -1, 3_000_000_000])
 def test_a_job_list_with_a_bad_photo_count_still_lists_the_job(dlg, count):
     dlg.client.list_sessions = lambda: [{"sessionId": 7, "photoCount": count}]
     dlg._load_sessions()                       # runs from showEvent: must not raise
