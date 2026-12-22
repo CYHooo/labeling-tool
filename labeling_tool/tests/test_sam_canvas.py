@@ -556,3 +556,37 @@ def test_leaving_for_an_area_class_turns_tracing_off(straight_trace):
     c.set_sam_trace(True)
     c.leave_sam_class(2)
     assert not c.sam_trace
+
+
+def test_a_long_trace_does_not_keep_a_full_mask_per_click(straight_trace):
+    """Undo steps once held one photo-sized mask each: 78 MB per click on a
+    panorama, with no limit."""
+    import tracemalloc
+    c, *_ = _crack_canvas(3000)                        # 9 MB per full mask
+    c.set_sam_trace(True)
+    c._sam_add_point(100, 100, 1); c._sam_add_point(200, 100, 1)
+    tracemalloc.start()
+    try:
+        for i in range(12):
+            c._sam_add_point(200 + 100 * (i % 2), 200 + 100 * i, 1)
+        held = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    assert held < 3 * 9_000_000, f"{held / 1e6:.0f} MB held"
+    full = c._sam_preview.copy()
+    for _ in range(12):
+        c.undo_sam_point()
+    assert int((c._sam_preview > 0).sum()) == 101      # back to the first segment
+    for _ in range(12):
+        c.redo_sam_point()
+    assert (c._sam_preview == full).all()
+
+
+def test_a_second_trace_click_on_the_same_spot_is_ignored(straight_trace):
+    """A double click must not leave a one-pixel crack behind."""
+    c, *_ = _crack_canvas()
+    c.set_sam_trace(True)
+    c._sam_add_point(50, 50, 1); c._sam_add_point(50, 50, 1)
+    assert not c.has_sam_preview() and not c.commit_sam()
+    c.undo_sam_point()
+    assert not c.can_undo_sam_point()                  # one click, one step

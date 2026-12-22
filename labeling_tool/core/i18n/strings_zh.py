@@ -127,6 +127,7 @@ STRINGS = {
     "sam_undone":      "已撤回上一个 SAM 点。",
     "sam_redone":      "已恢复 SAM 点。",
     "sam_hint":        "左键=加入、右键=排除;Enter 确认(写入所选类别);Ctrl+Z 撤回上一点;Esc 全部取消。",
+    "sam_committed_to": "已将未确认的 SAM 区域写入「{cat}」。",
     "sam_auto_committed": "已将未确认的 SAM 区域写入所选类别。",
     "bbox_auto_committed": "已自动确认修补区域。",
     "bbox_auto_dropped": "没有比例尺，已丢弃未确认的修补区域点。",

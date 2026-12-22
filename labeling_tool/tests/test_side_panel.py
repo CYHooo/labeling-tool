@@ -5,6 +5,7 @@ selected tool IS the editing mode (its how-to and options below it), a
 display/scale group, and the upload button pinned to the bottom."""
 import cv2
 import numpy as np
+import pytest
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QLabel, QMessageBox, QPushButton, QScrollArea, QWidget,
 )
@@ -624,8 +625,38 @@ def test_a_number_key_switch_commits_the_pending_crack_first(tmp_path, monkeypat
         _key(win, Qt.Key_2)
         assert c.current_class_id == 2 and not c.has_sam_preview()
         assert c.brush_mask_crack.any() and not c.brush_mask_spalling.any()
-        assert i18n.tr("sam_auto_committed") in win.status.currentMessage()
+        # names the class it went into, not the one just chosen
+        assert i18n.tr("sam_committed_to", cat=i18n.tr("cat_crack")) in win.status.currentMessage()
         assert win._edited                                        # will be saved
+    finally:
+        win.close()
+
+
+@pytest.mark.parametrize("tool", [VIEW, BRUSH, BBOX])
+def test_leaving_sam_keeps_an_unconfirmed_selection(tmp_path, monkeypatch, tool):
+    # "SAM failed; use the brush instead" must not cost the parts already
+    # selected: leaving the tool confirms them, as changing photos does.
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        c = win.canvas
+        _sam_with_points(win, (2, 2, 1), cid=1)
+        win._tool_picker.setCurrentIndex(tool)
+        QApplication.processEvents()
+        assert not c.sam_mode and c.brush_mask_crack.any() and win._edited
+        assert i18n.tr("sam_committed_to", cat=i18n.tr("cat_crack")) in win.status.currentMessage()
+        assert c.undo() and not c.brush_mask_crack.any()
+    finally:
+        win.close()
+
+
+def test_leaving_sam_after_a_cancel_writes_nothing(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        _sam_with_points(win, (2, 2, 1), cid=1)
+        _key(win, Qt.Key_Escape)
+        win._tool_picker.setCurrentIndex(BRUSH)
+        assert not win.canvas.brush_mask_crack.any() and not win._edited
     finally:
         win.close()
 

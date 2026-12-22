@@ -126,8 +126,10 @@ class ImageCanvas(QWidget):
         self._sam_preview: np.ndarray | None = None
         self._sam_crop: tuple[int, int, int, int] | None = None
         self._sam_encoded_crop: tuple[int, int, int, int] | None = None  # predictor holds it
-        self._sam_accum: np.ndarray | None = None    # finalized-not-committed regions
-        self._sam_current: np.ndarray | None = None  # current region's own mask
+        # Selected parts as (x0, y0, mask) patches, never photo-sized masks:
+        # every undo step keeps them, and a panorama mask is ~80 MB.
+        self._sam_accum: tuple = ()                  # finalized-not-committed parts
+        self._sam_current: tuple | None = None       # the current region's patch
         # Unconfirmed point steps, so Ctrl+Z / Ctrl+Y walk SAM clicks like any
         # other edit. Each entry is the state before (undo) / after (redo) one
         # click (see _sam_step_state); the masks are re-predicted.
@@ -388,7 +390,7 @@ class ImageCanvas(QWidget):
         self._sam_preview = None
         self._sam_crop = None
         self._sam_encoded_crop = None
-        self._sam_accum = None
+        self._sam_accum = ()
         self._sam_current = None
         self._trace_points = []
         self._sam_undo = []
@@ -428,6 +430,8 @@ class ImageCanvas(QWidget):
     def _trace_to(self, ix: int, iy: int) -> None:
         """Join (ix, iy) to the previous trace point; the first point only
         marks where the line starts."""
+        if self._trace_points and self._trace_points[-1] == (ix, iy):
+            return                          # a double click: nothing to join
         before = self._sam_step_state()
         if self._trace_points:
             try:
@@ -444,9 +448,11 @@ class ImageCanvas(QWidget):
                 vlog().exception("crack trace failed")
                 self.sam_notice.emit("sam_failed")
                 return
-            drawn = np.zeros(self._origin_bgr.shape[:2], np.uint8)
-            drawn[line[:, 1], line[:, 0]] = 255
-            self._sam_accum = self._combine_preview(self._sam_accum, drawn)
+            x0, y0 = line.min(axis=0)
+            w, h = line.max(axis=0) - (x0, y0) + 1
+            drawn = np.zeros((h, w), np.uint8)
+            drawn[line[:, 1] - y0, line[:, 0] - x0] = 255
+            self._sam_accum = (*self._sam_accum, (int(x0), int(y0), drawn))
         self._sam_undo.append(before)
         self._sam_redo = []
         self._trace_points = [*self._trace_points, (ix, iy)]
@@ -454,7 +460,7 @@ class ImageCanvas(QWidget):
         self.history_changed.emit()
 
     def _sam_step_state(self) -> tuple:
-        # accum is never written in place, so keeping a reference is safe
+        # patches are never written in place, so keeping references is safe
         return (tuple(self._sam_points), tuple(self._sam_labels),
                 self._sam_crop, self._sam_accum,
                 self.sam_trace, tuple(self._trace_points))
@@ -492,22 +498,21 @@ class ImageCanvas(QWidget):
     def _finalize_current_region(self) -> None:
         """Fold the current region's mask into the accumulated preview and reset
         the current-region state (earlier regions are kept for multi-block select)."""
-        # a new array, never in place: undo steps hold the old accum
-        self._sam_accum = self._combine_preview(self._sam_accum, self._sam_current)
+        if self._sam_current is not None:
+            self._sam_accum = (*self._sam_accum, self._sam_current)
         self._sam_points = []
         self._sam_labels = []
         self._sam_crop = None
         self._sam_current = None
 
-    @staticmethod
-    def _combine_preview(accum, current):
-        """OR the accumulated regions with the current one (either may be None)."""
-        if accum is None:
-            return current
-        if current is None:
-            return accum
-        out = accum.copy()
-        out[current > 0] = 255
+    def _render_sam_patches(self, patches) -> np.ndarray | None:
+        """The photo-sized preview of (x0, y0, mask) patches; None for none."""
+        if not patches:
+            return None
+        out = np.zeros(self._origin_bgr.shape[:2], np.uint8)
+        for x0, y0, mask in patches:
+            h, w = mask.shape
+            out[y0:y0 + h, x0:x0 + w][mask > 0] = 255
         return out
 
     def _sam_recompute(self) -> None:
@@ -527,16 +532,15 @@ class ImageCanvas(QWidget):
                 if mask_crop.shape[:2] != (ch, cw):     # defensive: never desync sizes
                     mask_crop = cv2.resize(mask_crop, (cw, ch),
                                            interpolation=cv2.INTER_NEAREST)
-                h, w = self._origin_bgr.shape[:2]
-                current = np.zeros((h, w), np.uint8)
-                current[y0:y1, x0:x1] = mask_crop
+                current = (x0, y0, mask_crop)
             except Exception:
                 from labeling_tool.logging_setup import vlog
                 vlog().exception("SAM predict failed")
                 self.sam_notice.emit("sam_failed")
                 current = None
         self._sam_current = current
-        self._sam_preview = self._combine_preview(self._sam_accum, current)
+        self._sam_preview = self._render_sam_patches(
+            self._sam_accum if current is None else (*self._sam_accum, current))
         self.update()
 
     def can_undo_sam_point(self) -> bool:

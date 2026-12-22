@@ -132,6 +132,7 @@ STRINGS = {
     "sam_undone":      "마지막 SAM 포인트를 취소했습니다.",
     "sam_redone":      "SAM 포인트를 다시 추가했습니다.",
     "sam_hint":        "좌클릭=포함, 우클릭=제외; Enter=확정(선택한 카테고리로 기록); Ctrl+Z=마지막 포인트 취소; Esc=전체 취소",
+    "sam_committed_to": "확정하지 않은 SAM 영역을 「{cat}」(으)로 기록했습니다.",
     "sam_auto_committed": "확정하지 않은 SAM 영역을 선택한 카테고리로 기록했습니다.",
     "bbox_auto_committed": "확정하지 않은 보수 구역을 확정했습니다.",
     "bbox_auto_dropped": "축척이 없어 확정하지 않은 보수 구역 점을 버렸습니다.",

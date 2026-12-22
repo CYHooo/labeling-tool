@@ -614,6 +614,7 @@ class MainWindow(QMainWindow):
             return
         # Cracks and areas have different SAM models: an unconfirmed selection
         # is written into the class it was made for before the class changes.
+        left = self.canvas.current_class_id
         committed = self.canvas.leave_sam_class(cid)
         self.canvas.current_class_id = cid
         self._show_current_class()
@@ -621,7 +622,7 @@ class MainWindow(QMainWindow):
         message = self.tr_("status_category_changed",
                            cat=reg.display_name(cid, self.tr_))
         if committed:
-            message = f"{self.tr_('sam_auto_committed')} · {message}"
+            message = f"{self._sam_committed_to(left)} · {message}"
         self.status.showMessage(message)
 
     def _show_current_class(self) -> None:
@@ -642,6 +643,10 @@ class MainWindow(QMainWindow):
             radio.blockSignals(True)
             radio.setChecked(on)
             radio.blockSignals(False)
+
+    def _sam_committed_to(self, cid: int) -> str:
+        return self.tr_("sam_committed_to",
+                        cat=self.class_registry.display_name(cid, self.tr_))
 
     def _on_sam_method(self, trace: bool) -> None:
         self.canvas.set_sam_trace(trace)
@@ -808,6 +813,10 @@ class MainWindow(QMainWindow):
                 self._btn_bbox_toggle.setChecked(False)
             if self._btn_measure.isChecked():
                 self._btn_measure.setChecked(False)
+        if not checked and self.canvas.commit_sam():
+            # like changing photos: what was selected is kept, not dropped
+            self.status.showMessage(
+                self._sam_committed_to(self.canvas.current_class_id))
         self.canvas.set_sam_mode(bool(checked))
         self._btn_sam_commit.setEnabled(bool(checked))
         self._btn_sam_cancel.setEnabled(bool(checked))

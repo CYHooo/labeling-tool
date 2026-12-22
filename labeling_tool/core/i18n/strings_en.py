@@ -127,6 +127,7 @@ STRINGS = {
     "sam_undone":      "Last SAM point undone.",
     "sam_redone":      "SAM point restored.",
     "sam_hint":        "Left-click = include, right-click = exclude; Enter confirms (writes the chosen category); Ctrl+Z undoes the last point; Esc clears all.",
+    "sam_committed_to": "Unconfirmed SAM selection recorded as \"{cat}\".",
     "sam_auto_committed": "Unconfirmed SAM selection recorded as the chosen category.",
     "bbox_auto_committed": "Unconfirmed repair area confirmed.",
     "bbox_auto_dropped": "No scale: unconfirmed repair-area points dropped.",
