@@ -5,40 +5,14 @@ from labeling_tool.core import app_paths
 
 def test_full_reports_missing_module(monkeypatch, tmp_path):
     monkeypatch.setattr(selftest, "user_data_home", lambda: tmp_path)
-    monkeypatch.setattr(selftest, "COMMON_MODULES", ())
+    monkeypatch.setattr(selftest, "COMMON_MODULES", ("definitely_missing_mod_xyz",))
     monkeypatch.setattr(selftest, "_check_onnx", lambda: None)
     monkeypatch.setattr(selftest, "_check_sam_inference", lambda: None)
     monkeypatch.setattr(selftest, "_check_login_dialog", lambda: None)
-    monkeypatch.setattr(selftest, "FULL_MODULES", ("definitely_missing_mod_xyz",))
-    monkeypatch.setattr(selftest, "_check_sam2_cfg", lambda: None)
-    monkeypatch.setattr(selftest, "_check_backend", lambda: None)
-    monkeypatch.setattr(selftest, "_check_fewshot_available", lambda: None)
     assert selftest.run_selftest("full") == 1
     log = (tmp_path / "selftest.log").read_text(encoding="utf-8")
     assert "FAIL import definitely_missing_mod_xyz" in log
     assert "RESULT: FAIL" in log
-
-
-def test_full_checks_fewshot_available(monkeypatch, tmp_path):
-    monkeypatch.setattr(selftest, "user_data_home", lambda: tmp_path)
-    monkeypatch.setattr(selftest, "COMMON_MODULES", ())
-    monkeypatch.setattr(selftest, "FULL_MODULES", ())
-    monkeypatch.setattr(selftest, "_check_onnx", lambda: None)
-    monkeypatch.setattr(selftest, "_check_sam_inference", lambda: None)
-    monkeypatch.setattr(selftest, "_check_login_dialog", lambda: None)
-    monkeypatch.setattr(selftest, "_check_sam2_cfg", lambda: None)
-    monkeypatch.setattr(selftest, "_check_backend", lambda: None)
-    monkeypatch.setattr("labeling_tool.ui.login_dialog.fewshot_available", lambda: False)
-    assert selftest.run_selftest("full") == 1
-    log = (tmp_path / "selftest.log").read_text(encoding="utf-8")
-    assert "FAIL few-shot stack available" in log
-
-
-def test_full_checks_have_no_sam3():
-    names = [name for name, _ in selftest._checks("full")]
-    assert not any("sam3" in n for n in names)
-    assert "SAM2 hydra config composes" in names
-    assert "exe backend is sam2" in names
 
 
 def test_unknown_variant(monkeypatch, tmp_path):
@@ -62,7 +36,7 @@ def test_default_home_on_linux_frozen_writes_log_under_xdg(monkeypatch, tmp_path
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     # This test is only about where the log lands, not about the checks
     # themselves, so replace them with an empty set rather than running the
-    # full torch/SAM/Qt import suite.
+    # full import suite.
     monkeypatch.setattr(selftest, "_checks", lambda variant: iter(()))
 
     assert selftest.run_selftest("full") == 0

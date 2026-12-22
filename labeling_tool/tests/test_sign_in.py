@@ -80,8 +80,8 @@ def test_an_empty_server_does_not_block_sign_in():
 
 
 def test_a_signed_in_user_reopens_on_the_jobs_page():
-    """app.py reopens the dialog after a cancelled fetch or a failed few-shot
-    load; that must not ask for the password again."""
+    """app.py reopens the dialog after a cancelled fetch;
+    that must not ask for the password again."""
     dlg = ld.LoginDialog(user=auth.User("admin"))
     assert dlg.pages.currentIndex() == ld.PAGE_WORK
     assert dlg.user == auth.User("admin")
@@ -261,7 +261,7 @@ def test_the_user_and_log_out_sit_in_the_bottom_row_only_when_signed_in():
 def test_the_dialog_buttons_carry_icons():
     dlg = _signed_in()
     for btn in (dlg.btn_new_job, dlg.btn_open_job, dlg.btn_log_out, dlg.btn_check_update,
-                dlg.btn_sign_in, dlg.btn_fewshot):
+                dlg.btn_sign_in):
         assert not btn.icon().isNull(), btn.text()
 
 

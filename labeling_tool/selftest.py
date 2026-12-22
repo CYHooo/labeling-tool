@@ -1,8 +1,7 @@
 """``LM_LabelingTool.exe --selftest=full``: import-level smoke test for builds.
 
 CI runs it on the packaged exe right after PyInstaller to catch modules and
-data files missing from the bundle (the usual failure with torch / SAM). It
-never shows a window. The windowed exe has no console, so the report is also
+data files missing from the bundle. It never shows a window. The windowed exe has no console, so the report is also
 written to ``<user_data_home>/selftest.log``.
 """
 
@@ -20,14 +19,6 @@ COMMON_MODULES = (
     "labeling_tool.ui.login_dialog",
     "labeling_tool.ui.fetch_dialog",
     "labeling_tool.ui.main_window",
-)
-FULL_MODULES = (
-    "torch",
-    "sam2.build_sam",
-    "sam2.sam2_image_predictor",
-    "annotation_tool.ui.main_window",
-    "annotation_tool.segmenter.weights",
-    "labeling_tool.ui.sam2_weights_dialog",
 )
 
 _qt_app = None  # keep the QApplication alive for the whole run
@@ -88,27 +79,6 @@ def _check_login_dialog() -> None:
     LoginDialog().deleteLater()
 
 
-def _check_sam2_cfg() -> None:
-    """Compose the SAM2.1 config through hydra exactly as build_sam2 does."""
-    import sam2  # noqa: F401 - registers sam2's hydra config module
-    from hydra import compose
-    from annotation_tool import configs
-    compose(config_name=configs.SAM2_MODEL_CFG)
-
-
-def _check_backend() -> None:
-    from annotation_tool import configs
-    from labeling_tool.core.app_paths import is_frozen
-    if is_frozen() and configs.BACKEND != "sam2":
-        raise RuntimeError(f"exe backend is {configs.BACKEND!r}, expected 'sam2'")
-
-
-def _check_fewshot_available() -> None:
-    from labeling_tool.ui.login_dialog import fewshot_available
-    if not fewshot_available():
-        raise RuntimeError("fewshot_available() is False in a full build")
-
-
 def _checks(variant: str):
     """(name, callable) pairs; each callable raises on failure."""
     for mod in COMMON_MODULES:
@@ -117,11 +87,6 @@ def _checks(variant: str):
     yield "SAM2.1 ONNX inference", _check_sam_inference
     yield "Qt login dialog (offscreen)", _check_login_dialog
     yield "SVG icons render", _check_svg_icons
-    for mod in FULL_MODULES:
-        yield f"import {mod}", lambda mod=mod: importlib.import_module(mod)
-    yield "SAM2 hydra config composes", _check_sam2_cfg
-    yield "exe backend is sam2", _check_backend
-    yield "few-shot stack available", _check_fewshot_available
 
 
 def run_selftest(variant: str) -> int:

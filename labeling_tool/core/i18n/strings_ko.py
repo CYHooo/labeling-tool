@@ -155,7 +155,6 @@ STRINGS = {
 
     # --- login ---
     "login_title":                    "로그인",
-    "login_tab_fewshot":              "Few-shot 라벨링",
     "login_field_base":               "BASE URL",
     "login_field_key":                "X-Viewer-Api-Key",
     "login_col_job":                  "작업",
@@ -163,7 +162,6 @@ STRINGS = {
     "login_col_photos":               "사진 / 업로드",
     "login_col_modified":             "최근 수정",
     "login_jobs_empty": "받은 작업이 없습니다. 「{button}」를 눌러 데이터를 가져오세요.",
-    "login_tab_labeling": "라벨링",
     "login_new_job": "새 작업 가져오기",
     "login_jobs_title": "로컬 작업 (이 PC 에 받은 작업)",
     "fetch_existing_title": "이미 받은 작업",
@@ -193,18 +191,6 @@ STRINGS = {
     "login_signed_in_as": "로그인: {user}",
     "signin_server_required": "새 작업을 가져오려면 서버(BASE URL / Key)를 입력한 뒤 다시 로그인하세요.",
     "login_open":                     "열기",
-    "login_fewshot_hint_lite":
-        "⚠ 이 빌드는 lite 버전이라 few-shot 도구를 사용할 수 없습니다.\n"
-        "few-shot 도구가 필요하면 full 빌드를 설치하세요.",
-    "login_fewshot_hint_no_torch":
-        "⚠ torch 가 설치되어 있지 않아 사용할 수 없습니다.\n"
-        "설치: pip install -r annotation_tool/requirements-gpu.txt",
-    "login_fewshot_desc_lite":
-        "SAM2.1 기반 다중 클래스 반자동 라벨링 도구 (few-shot 학습 데이터용).\n"
-        "GPU(torch)와 SAM 가중치가 필요하며, 처음 열 때 모델 로딩에 시간이 걸립니다.",
-    "login_fewshot_desc_full":
-        "SAM3 / SAM2.1 기반 다중 클래스 반자동 라벨링 도구 (few-shot 학습 데이터용).\n"
-        "GPU(torch)와 SAM 가중치가 필요하며, 처음 열 때 모델 로딩에 시간이 걸립니다.",
     "login_upload_possible": "업로드: 가능 → {host}",
     "login_upload_impossible": "업로드: 불가 — 로컬 저장만 (로그아웃 후 서버를 입력하면 업로드 가능)",
     "login_warn_no_manifest_title":    "없음",
@@ -215,9 +201,6 @@ STRINGS = {
     "login_version":                  "버전 {version}",
     "login_check_update":             "업데이트 확인",
 
-    "login_loading_detail":            "SAM2.1 가중치를 메모리에 올리는 중입니다. 최대 1분 정도 걸리며,\n"
-        "그동안 창이 응답하지 않을 수 있습니다.",
-    "login_loading_failed":            "Few-shot 도구를 열 수 없습니다: {type}: {exc}",
     # --- fetch dialog ---
     "fetch_job_label":                 "작업 ID",
     "fetch_job_placeholder":           "작업 ID 입력",
@@ -243,26 +226,12 @@ STRINGS = {
     "fetch_partial_failed_title":      "일부 실패",
     "fetch_partial_failed_msg":        "{count}건 다운로드 실패. 나머지는 사용 가능합니다.",
 
-    # --- SAM2.1 weights dialog ---
-    "weights_title":                   "SAM2.1 모델 다운로드",
-    "weights_confirm":
-        "Few-shot 라벨링에는 SAM2.1 모델(약 {size} MB)이 필요합니다.\n"
-        "처음 한 번만 내려받으며, 다음부터는 바로 사용됩니다.\n\n"
-        "저장 위치: {path}\n\n지금 다운로드할까요?",
-    "weights_progress_label":          "SAM2.1 모델 다운로드 중…",
-    "weights_progress_template":       "SAM2.1 모델 다운로드 중… {done} / {total} MB",
-    "weights_cancel":                  "취소",
-    "weights_failed_title":            "다운로드 실패",
-    "weights_failed_msg":
-        "SAM2.1 모델을 내려받지 못했습니다.\n{type}: {exc}\n\n"
-        "인터넷 연결을 확인하거나, 파일을 직접 받아 {path} 에 두세요:\n{url}",
-
     # --- update dialog ---
     "update_title":                    "업데이트",
     "update_available":                "새 버전이 있습니다: v{version}",
     "update_download_size":            "\n다운로드 크기: 약 {size} MB",
     "update_full_warning":
-        "\n\n⚠ torch / CUDA 구성이 바뀌어 전체 설치 파일을 내려받습니다. "
+        "\n\n⚠ 실행 환경 구성이 바뀌어 전체 설치 파일을 내려받습니다. "
         "충분한 네트워크/디스크 공간을 확인하세요.",
     "update_informative":              "설치 후 자동으로 다시 시작됩니다.\n\n{notes}",
     "update_btn_update":               "지금 업데이트",
@@ -292,74 +261,6 @@ STRINGS = {
         "터미널을 열고 다음을 실행하세요:\nsudo apt-get install -f\n\n{detail}",
     "update_linux_restart_title":      "업데이트 설치 완료",
     "update_linux_restart_msg":        "업데이트가 정상적으로 설치되었습니다. 앱을 다시 시작해 주세요.",
-
-    # --- app / startup ---
-    "app_fewshot_loading":             "Few-shot 모델 로딩 중… 잠시 기다려 주세요.",
-    "app_fewshot_error_title":         "Few-shot 도구를 열 수 없습니다",
-    "app_fewshot_error_msg":
-        "{type}: {exc}\n\nSAM 가중치(./checkpoint)와 torch 설치를 확인하세요 "
-        "(annotation_tool/USAGE.md 참고).",
-
-    # --- few-shot tool (annotation_tool/ui/main_window.py) ---
-    # Class names themselves (joint, concrete, scalebar, shoe, distractor,
-    # and any user-added class) are never translated: they are the identities
-    # stored in classes.json and map to pixel values in the training data.
-    "fs_status_choose_folder":
-        "File ▸ Open Folder (Ctrl+O)로 이미지 폴더를 선택하세요",
-    "fs_classes_corrupt":
-        "클래스 파일이 손상되어 기본 클래스를 사용합니다. 수정 내용은 저장되지 "
-        "않습니다: {exc}",
-    "fs_save_classes_failed_title":     "클래스 저장 실패",
-    "fs_add_class_title":               "클래스 추가",
-    "fs_add_class_label":               "클래스 이름:",
-    "fs_choose_color_title":            "클래스 색상 선택",
-    "fs_add_class_failed_title":        "클래스 추가 실패",
-    "fs_status_class_added":            "클래스 {cid}: {name} 추가됨",
-    "fs_rename_class_title":            "클래스 이름 변경",
-    "fs_rename_class_label":            "클래스 {cid}의 새 이름:",
-    "fs_rename_failed_title":           "이름 변경 실패",
-    "fs_class_color_title":             "클래스 {cid}: {name}의 색상",
-    "fs_btn_add":                       "추가",
-    "fs_tip_add":                       "새 클래스 추가",
-    "fs_btn_rename":                    "이름 변경",
-    "fs_tip_rename":                    "현재 클래스 이름 변경",
-    "fs_btn_priority_up":               "우선순위 ↑",
-    "fs_tip_priority_up":
-        "현재 클래스의 내보내기 우선순위를 높입니다 (다른 클래스를 덮어씀)",
-    "fs_btn_priority_down":             "↓",
-    "fs_tip_priority_down":             "현재 클래스의 내보내기 우선순위를 낮춥니다",
-    "fs_section_tool":                  "도구",
-    "fs_tool_sam":                      "SAM 점/박스 [V]",
-    "fs_tool_brush":                    "브러시 [B]",
-    "fs_tool_eraser":                   "지우개 [E]",
-    "fs_label_brush":                   "브러시",
-    "fs_confirm":                       "확인 (Enter)",
-    "fs_save":                          "저장 (Ctrl+S)",
-    "fs_tip_swatch":                    "클릭하여 색상 변경",
-    "fs_export_order":                  "내보내기 우선순위 (낮음→높음): {order}",
-    "fs_menu_file":                     "파일",
-    "fs_action_open_folder":            "폴더 열기…",
-    "fs_dialog_select_folder":
-        "이미지 폴더 선택 (해당 폴더의 이미지를 직접 읽습니다)",
-    "fs_invalid_folder_title":          "유효하지 않은 폴더",
-    "fs_folder_not_found":              "폴더를 찾을 수 없습니다:\n{dir}",
-    "fs_window_title":                  "ConcJoint Annotator — {name} ({count}장)",
-    "fs_status_dataset_loaded":
-        "이미지 {count}장, 라벨링 완료 {n_masks}장; 마스크 폴더: {mask_dir}",
-    "fs_no_images_title":               "이미지 없음",
-    "fs_no_images_msg":                 "{dir}에서 이미지 파일을 찾을 수 없습니다",
-    "fs_mask_read_error":               "마스크 {name} 읽기 실패: {exc}",
-    "fs_mask_size_mismatch":
-        "마스크 {name} 크기 {mw}x{mh}가 이미지 {w}x{h}와 일치하지 않아 불러오지 "
-        "않았습니다. 원본 보호를 위해 이 이미지는 저장이 금지됩니다",
-    "fs_mask_unknown_pixels":
-        "경고: 마스크에 정의되지 않은 픽셀 값 {values}이 있어 저장 시 삭제됩니다. "
-        "먼저 해당 클래스를 추가하세요",
-    "fs_save_blocked_title":            "저장 금지",
-    "fs_status_saved":                  "{name} 저장 완료",
-    "fs_inference_error_title":         "추론 오류",
-    "fs_dock_images":                   "이미지",
-    "fs_dock_classes":                  "클래스",
 
     # --- viewer main window (labeling_tool/ui/main_window.py) ---
     "vmw_btn_upload":                  "EC2 업로드",

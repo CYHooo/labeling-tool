@@ -150,7 +150,6 @@ STRINGS = {
 
     # --- login ---
     "login_title":                    "Log in",
-    "login_tab_fewshot":              "Few-shot labeling",
     "login_field_base":               "BASE URL",
     "login_field_key":                "X-Viewer-Api-Key",
     "login_col_job":                  "Job",
@@ -158,7 +157,6 @@ STRINGS = {
     "login_col_photos":               "Photos / uploaded",
     "login_col_modified":             "Last modified",
     "login_jobs_empty": "No jobs yet. Click “{button}” to fetch one.",
-    "login_tab_labeling": "Labeling",
     "login_new_job": "Fetch a new job",
     "login_jobs_title": "Local jobs (fetched to this PC)",
     "fetch_existing_title": "Already fetched",
@@ -188,18 +186,6 @@ STRINGS = {
     "login_signed_in_as": "Signed in: {user}",
     "signin_server_required": "To fetch a new job, enter the server (BASE URL / Key) and log in again.",
     "login_open":                     "Open",
-    "login_fewshot_hint_lite":
-        "⚠ This build is the lite variant, so the few-shot tool is unavailable.\n"
-        "Install the full build if you need the few-shot tool.",
-    "login_fewshot_hint_no_torch":
-        "⚠ torch is not installed, so this tool is unavailable.\n"
-        "Install: pip install -r annotation_tool/requirements-gpu.txt",
-    "login_fewshot_desc_lite":
-        "SAM2.1-based multi-class semi-automatic labeling tool (for few-shot training data).\n"
-        "Needs a GPU (torch) and SAM weights; the first launch takes time to load the model.",
-    "login_fewshot_desc_full":
-        "SAM3 / SAM2.1-based multi-class semi-automatic labeling tool (for few-shot training data).\n"
-        "Needs a GPU (torch) and SAM weights; the first launch takes time to load the model.",
     "login_upload_possible": "Upload: possible → {host}",
     "login_upload_impossible": "Upload: not possible — local save only (log out and enter the server to enable upload)",
     "login_warn_no_manifest_title":    "Not found",
@@ -210,9 +196,6 @@ STRINGS = {
     "login_version":                  "Version {version}",
     "login_check_update":             "Check for updates",
 
-    "login_loading_detail":            "Loading the SAM2.1 weights into memory. This can take up to a\n"
-        "minute, and the window may not respond while it does.",
-    "login_loading_failed":            "Could not open the few-shot tool: {type}: {exc}",
     # --- fetch dialog ---
     "fetch_job_label":                 "Job ID",
     "fetch_job_placeholder":           "Enter a job ID",
@@ -238,27 +221,12 @@ STRINGS = {
     "fetch_partial_failed_title":      "Partial failure",
     "fetch_partial_failed_msg":        "{count} downloads failed. The rest are usable.",
 
-    # --- SAM2.1 weights dialog ---
-    "weights_title":                   "Download SAM2.1 model",
-    "weights_confirm":
-        "Few-shot labeling needs the SAM2.1 model (about {size} MB).\n"
-        "It downloads only once; after that it's ready to use.\n\n"
-        "Save location: {path}\n\nDownload it now?",
-    "weights_progress_label":          "Downloading SAM2.1 model…",
-    "weights_progress_template":       "Downloading SAM2.1 model… {done} / {total} MB",
-    "weights_cancel":                  "Cancel",
-    "weights_failed_title":            "Download failed",
-    "weights_failed_msg":
-        "Could not download the SAM2.1 model.\n{type}: {exc}\n\n"
-        "Check your internet connection, or download the file manually "
-        "and place it at {path}:\n{url}",
-
     # --- update dialog ---
     "update_title":                    "Update",
     "update_available":                "A new version is available: v{version}",
     "update_download_size":            "\nDownload size: about {size} MB",
     "update_full_warning":
-        "\n\n⚠ The torch / CUDA layer changed, so the full installer will be "
+        "\n\n⚠ The bundled runtime changed, so the full installer will be "
         "downloaded. Check your network and free disk space.",
     "update_informative":              "The app restarts automatically after installing.\n\n{notes}",
     "update_btn_update":               "Update now",
@@ -288,73 +256,6 @@ STRINGS = {
         "Open a terminal and run:\nsudo apt-get install -f\n\n{detail}",
     "update_linux_restart_title":      "Update installed",
     "update_linux_restart_msg":        "The update installed successfully. Please restart the app.",
-
-    # --- app / startup ---
-    "app_fewshot_loading":             "Loading the few-shot model… please wait.",
-    "app_fewshot_error_title":         "Could not open the few-shot tool",
-    "app_fewshot_error_msg":
-        "{type}: {exc}\n\nCheck the SAM weights (./checkpoint) and the torch "
-        "installation (see annotation_tool/USAGE.md).",
-
-    # --- few-shot tool (annotation_tool/ui/main_window.py) ---
-    # Class names themselves (joint, concrete, scalebar, shoe, distractor,
-    # and any user-added class) are never translated: they are the identities
-    # stored in classes.json and map to pixel values in the training data.
-    "fs_status_choose_folder":
-        "Use File > Open Folder (Ctrl+O) to choose an image folder",
-    "fs_classes_corrupt":
-        "Class file corrupted, using default classes; edits will not be saved: {exc}",
-    "fs_save_classes_failed_title":     "Save classes failed",
-    "fs_add_class_title":               "Add class",
-    "fs_add_class_label":               "Class name:",
-    "fs_choose_color_title":            "Choose class color",
-    "fs_add_class_failed_title":        "Add class failed",
-    "fs_status_class_added":            "Added class {cid}: {name}",
-    "fs_rename_class_title":            "Rename class",
-    "fs_rename_class_label":            "New name for class {cid}:",
-    "fs_rename_failed_title":           "Rename failed",
-    "fs_class_color_title":             "Color for class {cid}: {name}",
-    "fs_btn_add":                       "Add",
-    "fs_tip_add":                       "Add a new class",
-    "fs_btn_rename":                    "Rename",
-    "fs_tip_rename":                    "Rename the active class",
-    "fs_btn_priority_up":               "Priority ↑",
-    "fs_tip_priority_up":
-        "Raise the active class's export priority (overrides other classes)",
-    "fs_btn_priority_down":             "↓",
-    "fs_tip_priority_down":             "Lower the active class's export priority",
-    "fs_section_tool":                  "Tool",
-    "fs_tool_sam":                      "SAM point/box [V]",
-    "fs_tool_brush":                    "Brush [B]",
-    "fs_tool_eraser":                   "Eraser [E]",
-    "fs_label_brush":                   "Brush",
-    "fs_confirm":                       "Confirm (Enter)",
-    "fs_save":                          "Save (Ctrl+S)",
-    "fs_tip_swatch":                    "Click to change color",
-    "fs_export_order":                  "Export priority (low to high): {order}",
-    "fs_menu_file":                     "&File",
-    "fs_action_open_folder":            "Open folder…",
-    "fs_dialog_select_folder":
-        "Select an image folder (images are read directly from it)",
-    "fs_invalid_folder_title":          "Invalid folder",
-    "fs_folder_not_found":              "Folder not found:\n{dir}",
-    "fs_window_title":                  "ConcJoint Annotator — {name} ({count} images)",
-    "fs_status_dataset_loaded":
-        "{count} images, {n_masks} already labeled; mask folder: {mask_dir}",
-    "fs_no_images_title":               "No images",
-    "fs_no_images_msg":                 "No image files found directly in {dir}",
-    "fs_mask_read_error":               "Could not read mask {name}: {exc}",
-    "fs_mask_size_mismatch":
-        "Mask {name} size {mw}x{mh} does not match image {w}x{h}; not loaded. "
-        "Saving is disabled for this image to protect the original file",
-    "fs_mask_unknown_pixels":
-        "Warning: mask contains undefined pixel values {values}; they will be "
-        "cleared on save. Add matching classes first",
-    "fs_save_blocked_title":            "Save blocked",
-    "fs_status_saved":                  "Saved {name}",
-    "fs_inference_error_title":         "Inference error",
-    "fs_dock_images":                   "Images",
-    "fs_dock_classes":                  "Classes",
 
     # --- viewer main window (labeling_tool/ui/main_window.py) ---
     "vmw_btn_upload":                  "Upload to EC2",

@@ -40,8 +40,8 @@ def test_icon_loads_as_a_real_qicon():
 
 
 def test_main_sets_the_application_window_icon(monkeypatch):
-    """Set on the QApplication, so every window -- login, fetch, labeling,
-    few-shot -- inherits it without each one remembering to."""
+    """Set on the QApplication, so every window -- login, fetch,
+    labeling -- inherits it without each one remembering to."""
     from labeling_tool import app as app_module
 
     captured = {}
@@ -65,13 +65,8 @@ def test_main_sets_the_application_window_icon(monkeypatch):
         def exec_(self):
             return 0
 
-    class _FakeSignal:
-        def connect(self, _slot):
-            pass
-
     class _RejectingLogin:
         def __init__(self, *a, **k):
-            self.fewshotRequested = _FakeSignal()
             self.user = None
 
         def exec_(self):

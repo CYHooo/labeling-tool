@@ -42,17 +42,10 @@ class _FakeApp:
         pass
 
 
-class _FakeSignal:
-    """Just connectable -- main() wires the few-shot signal before exec_()."""
-    def connect(self, _slot):
-        pass
-
-
 class _RejectingLoginDialog:
     """A login dialog whose exec_() reports "cancelled" so main() returns
     right after building QApplication, without opening any real window."""
     def __init__(self, *a, **k):
-        self.fewshotRequested = _FakeSignal()
         self.user = None
 
     def exec_(self):
@@ -134,7 +127,6 @@ def test_a_reopened_login_keeps_the_signed_in_user(monkeypatch):
 
     class _Login:
         def __init__(self, *a, user=None, **k):
-            self.fewshotRequested = _FakeSignal()
             seen.append(user)
             self.user = user or auth.User("admin")
             self.mode, self.base, self.key = ld.MODE_ONLINE, "https://a", "k"
@@ -167,7 +159,6 @@ def test_a_range_fetch_opens_the_window_on_those_photos(monkeypatch):
 
     class _Login:
         def __init__(self, *a, user=None, **k):
-            self.fewshotRequested = _FakeSignal()
             self.user = auth.User("admin")
             self.mode, self.base, self.key = ld.MODE_ONLINE, "https://a", "k"
             self.workspace = self.manifest = None

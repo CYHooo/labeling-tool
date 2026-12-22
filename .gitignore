@@ -8,10 +8,9 @@ labeling_tool/config.json
 # a source run (labeling_tool/core/settings.py, labeling_tool/update/ui.py)
 ui-settings.json
 update-state.json
-# annotation_tool: default dataset dir, SAM weights, user class definitions
+# left over from the removed few-shot tool
 dataset/
 checkpoint/
-annotation_tool/classes.json
 # labeling window: per-server cache of the damage classes (source runs)
 /label-classes/
 # generic safety net for stray image/session dumps at any depth

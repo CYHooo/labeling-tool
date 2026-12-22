@@ -56,7 +56,7 @@ def test_old_manifest_without_name_and_missing_root(tmp_path):
 
 def test_skips_non_job_dirs_and_broken_manifests(tmp_path):
     _make_job(tmp_path, 5)
-    (tmp_path / "images" / "masks").mkdir(parents=True)     # few-shot dataset
+    (tmp_path / "images" / "masks").mkdir(parents=True)     # unrelated folder
     bad = tmp_path / "session_9"; bad.mkdir()
     (bad / "manifest.json").write_text("{broken")
     (tmp_path / "session_x").mkdir()
