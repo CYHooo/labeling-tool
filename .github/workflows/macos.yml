@@ -1,10 +1,10 @@
-# Test builds of the macOS packages: one dmg for Apple Silicon (macos-arm64,
-# with the few-shot tool) and one for Intel (macos-x86_64, without it).
+# The macOS packages: one dmg for Apple Silicon (macos-arm64, with the
+# few-shot tool) and one for Intel (macos-x86_64, without it).
 #
-# This workflow PUBLISHES NOTHING. The dmg, its checksum and the diagnostics
-# are workflow artifacts only; the release page and release.yml know nothing
-# about macOS until the packages have been confirmed on a real Mac
-# (docs/superpowers/specs/2026-12-22-macos-support-design.md, section 7).
+# This workflow PUBLISHES NOTHING: the dmg, its checksum and the diagnostics
+# are workflow artifacts. release.yml calls it as its macOS job and publishes
+# the dmgs together with the Windows and Linux packages, so a release is
+# built by exactly the steps a test build is.
 #
 # Everything a build does is packaging/ci/macos-build.sh, so the same
 # command works on a developer's Mac:
@@ -12,26 +12,18 @@
 #
 # The script writes the dmg before it reports the test suite, the binary
 # audit and the launch check. A run can therefore be red and still carry a
-# dmg worth trying -- read the "Summary" group of the build step first.
+# dmg worth trying -- read the "Summary" group of the build step first. A
+# red run never reaches a release.
 #
-# Triggers: by hand, or a push to feat/macos that touches more than
-# documentation. Never a tag.
+# Triggers: by hand (a test build), or called by release.yml.
 name: macos
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/macos]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build-macos:
@@ -64,10 +56,19 @@ jobs:
 
       - name: Version
         run: |
-          # Never a release version: the app treats "dev-<sha>" as a
-          # development build and does not look for updates.
+          # A tag is a release (release.yml calls this workflow on one).
+          # Anything else is "dev-<sha>", which the app treats as a
+          # development build that does not look for updates.
           short="${GITHUB_SHA:0:7}"
-          echo "LT_VERSION=dev-$short" >> "$GITHUB_ENV"
+          version="dev-$short"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+              echo "tag '$GITHUB_REF_NAME' is not v<numbers and dots>" >&2
+              exit 1
+            fi
+            version="$GITHUB_REF_NAME"
+          fi
+          echo "LT_VERSION=$version" >> "$GITHUB_ENV"
           echo "LT_COMMIT=$short" >> "$GITHUB_ENV"
 
       - name: Build, sign, test and package

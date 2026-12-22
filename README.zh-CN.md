@@ -17,6 +17,8 @@
 |---|---|---|
 | Windows 10 / 11（64 位） | `LM_LabelingTool-Setup-v<版本>.exe` | 约 1.6 GB |
 | Ubuntu 22.04 / 24.04（64 位） | `lm-labeling-tool_<版本>_amd64.deb` | 约 1.8 GB |
+| macOS 13 或更高，Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 260 MB |
+| macOS 13 或更高，Intel | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 约 200 MB |
 
 ## 安装
 
@@ -35,16 +37,9 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 在应用程序菜单中运行 **LM Labeling Tool**。
 
-### macOS（测试版）
+### macOS
 
-> macOS 版目前还是**测试版**，尚未放到 Releases 页面，测试版也不会收到自动更新。
-
-需要 macOS 13 或更高版本。文件在仓库的 **Actions → macos** 运行结果页面底部的 **Artifacts** 中下载（需要登录 GitHub），解压下载的 zip 即可得到 dmg。文件保留 7 天，之后自动删除。
-
-| Mac | 下载的文件 | 说明 |
-|---|---|---|
-| Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | |
-| Intel | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 不包含 Few-shot 标注 |
+在**苹果菜单 → 关于本机**里查看 Mac 的类型：「芯片」以 Apple M 开头的是 Apple Silicon。Intel 版不包含 Few-shot 标注。
 
 1. 打开 dmg，把 **LM_LabelingTool** 拖入**应用程序（Applications）**文件夹。
 2. 在应用程序文件夹中双击 **LM_LabelingTool**。出现 Apple 无法验证的提示时，关闭提示（不要移到废纸篓）。
@@ -58,6 +53,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 程序会在**启动时以及运行中每 4 小时**检查一次新版本。想手动检查，可以点击登录界面的「检查更新」。
 
 - 小更新（几 MB）会先在后台下载好再提示，点击「立即重启并更新」即可完成。Ubuntu 上需要输入一次密码。
+- macOS 每次更新都会下载完整的 dmg（约 200～260 MB）。程序会先告知大小，同意后自动替换并重新启动。
 - 标注过程中不会打断工作，会在关闭任务窗口时提示。
 - 需要完整安装包的大更新会先告知大小，未经同意不会下载。
 - 更新出错或中途断电时，会自动恢复到之前的版本。

@@ -96,7 +96,7 @@ Windows/Linux 的「程序层 zip」逐个替换文件，在 macOS 上会破坏 
 - 新增 `build-macos` 任务，矩阵：`macos-15`（arm64）、`macos-15-intel`（x86_64）。
 - 各自一份锁文件：`build-lock-macos-arm64.txt`、`build-lock-macos-x86_64.txt`，版本与现有锁文件一致。
 - 步骤：安装依赖 → 测试 → 构建 → 写入 build-info → ad-hoc 签名 → 自检 → 打 dmg → 挂载 dmg 后再自检 → 更新往返测试 → 上传。
-- 开发期间放在独立的手动工作流 `macos.yml`，不影响现有发布。用户实机确认后再接入 `release.yml`：资产检查从 4 个增加到 6 个，发布页表格增加 macOS 一列。
+- 用户实机确认后（2026-12-22）接入：`release.yml` 直接调用 `macos.yml`，资产检查从 4 个增加到 6 个，发布页表格增加 macOS 一列和 ARM64 一行。`macos.yml` 仍可单独手动运行，只出测试包。
 - 已安装的 Windows/Linux 旧版本只按精确文件名查找资产，多出的 macOS 文件对它们没有影响。
 
 ## 8. 首次打开说明（写入 README）

@@ -560,16 +560,15 @@ def _workflow() -> dict:
     return data
 
 
-def test_the_workflow_runs_by_hand_or_on_the_macos_branch_only():
-    triggers = _workflow()["on"]
-    assert set(triggers) == {"workflow_dispatch", "push"}
-    assert triggers["push"]["branches"] == ["feat/macos"]
-    assert "tags" not in triggers["push"]
+def test_the_workflow_runs_by_hand_or_for_a_release_only():
+    data = _workflow()
+    assert set(data["on"]) == {"workflow_dispatch", "workflow_call"}
+    # a second run on the same ref must not cancel a release's build
+    assert "concurrency" not in data
 
 
 def test_the_workflow_can_read_the_repository_and_nothing_more():
-    """It builds test packages. Publishing stays in release.yml, which is
-    not touched until the packages are confirmed on a real Mac."""
+    """It builds packages. Publishing them is release.yml's job."""
     data = _workflow()
     assert data["permissions"] == {"contents": "read"}
     for job in data["jobs"].values():
@@ -579,9 +578,6 @@ def test_the_workflow_can_read_the_repository_and_nothing_more():
     for publishing in ("gh release", "softprops", "action-gh-release", "contents: write",
                        "GITHUB_TOKEN", "secrets.", "packages: write", "id-token"):
         assert publishing not in code, publishing
-    assert "macos" not in RELEASE_WF.read_text(encoding="utf-8").lower(), (
-        "release.yml builds macOS now: drop this line together with the "
-        "test-build notes in the READMEs and docs/RELEASING.md")
 
 
 def test_the_matrix_builds_each_architecture_on_its_own_runner():
@@ -597,22 +593,39 @@ def test_the_matrix_builds_each_architecture_on_its_own_runner():
         assert (REPO / "packaging" / f"build-lock-{m['platform']}.txt").is_file()
 
 
-def test_the_workflow_builds_with_the_script_and_a_dev_version():
+def test_the_workflow_builds_with_the_script_and_a_tag_or_dev_version():
     job = _workflow()["jobs"]["build-macos"]
     steps = job["steps"]
     python = next(s for s in steps if s.get("uses", "").startswith("actions/setup-python@"))
     assert python["with"]["python-version"] == "3.12.10"
     assert python["with"]["cache-dependency-path"] == "packaging/build-lock-${{ matrix.platform }}.txt"
     version = next(s for s in steps if s.get("name") == "Version")["run"]
-    assert 'echo "LT_VERSION=dev-$short" >> "$GITHUB_ENV"' in version
+    assert 'version="dev-$short"' in version
+    assert 'echo "LT_VERSION=$version" >> "$GITHUB_ENV"' in version
     assert 'short="${GITHUB_SHA:0:7}"' in version
-    assert "GITHUB_REF_NAME" not in version, "never a tag's version"
     build = [s for s in steps if "macos-build.sh" in s.get("run", "")]
     assert len(build) == 1 and build[0]["run"] == "bash packaging/ci/macos-build.sh"
     # a ceiling on the job and on the build step
     assert 0 < build[0]["timeout-minutes"] < job["timeout-minutes"] <= 120
     # QT_QPA_PLATFORM must not be set job-wide: the launch check needs a real window
     assert "QT_QPA_PLATFORM" not in MACOS_WF.read_text(encoding="utf-8")
+
+
+@needs_bash
+@pytest.mark.parametrize("ref_type, ref_name, expected", [
+    ("tag", "v0.2.24", "v0.2.24"), ("branch", "main", "dev-abc1234"),
+    ("tag", "v0.2.24-rc1", None)])
+def test_the_version_is_the_tags_or_a_dev_one(tmp_path, ref_type, ref_name, expected):
+    steps = _workflow()["jobs"]["build-macos"]["steps"]
+    script = next(s for s in steps if s.get("name") == "Version")["run"]
+    out = tmp_path / "env"
+    result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env={
+        **os.environ, "GITHUB_REF_TYPE": ref_type, "GITHUB_REF_NAME": ref_name,
+        "GITHUB_SHA": "abc1234def", "GITHUB_ENV": str(out)})
+    if expected is None:
+        assert result.returncode != 0 and not out.exists()
+    else:
+        assert out.read_text() == f"LT_VERSION={expected}\nLT_COMMIT=abc1234\n", result.stderr
 
 
 def test_the_workflow_uploads_the_dmg_its_checksum_and_the_diagnostics():
