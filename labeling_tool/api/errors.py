@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+# code of a 2xx answer whose body is not what the API promises
+BAD_RESPONSE = "BAD_RESPONSE"
+
 
 class ViewerApiError(Exception):
     def __init__(self, code: str, message: str,

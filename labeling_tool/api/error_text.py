@@ -10,7 +10,7 @@ import socket
 
 import requests
 
-from labeling_tool.api.errors import ViewerApiError
+from labeling_tool.api.errors import BAD_RESPONSE, ViewerApiError
 from labeling_tool.logging_setup import vlog
 
 # what the request was for: a 401 means a different thing for each
@@ -26,6 +26,8 @@ def error_key(exc: BaseException, action: str = ACTION_OTHER) -> str:
     """The i18n key of the text for `exc`."""
     if isinstance(exc, ViewerApiError):
         status = exc.http_status
+        if exc.code == BAD_RESPONSE:
+            return "err_server"
         if str(exc.code or "").startswith("S3_"):
             # S3 itself refused (e.g. an expired presigned URL answers 403):
             # not the account's permission

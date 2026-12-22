@@ -43,7 +43,7 @@ def filter_photos_by_range(photos: list[dict], from_num: int,
         return list(photos)
     out: list[dict] = []
     for p in photos:
-        n = int(p.get("reportPhotoNum", 0))
+        n = int(p.get("reportPhotoNum") or 0)
         if from_num > 0 and n < from_num:
             continue
         if to_num > 0 and n > to_num:
@@ -215,6 +215,19 @@ class FetchDialog(QDialog):
 
     # ---- fetch ----
     def _on_fetch(self):
+        """Slot of the fetch button: any server, network or local disk error
+        is shown and the screen stays open (escaping the slot, it would
+        abort the app)."""
+        try:
+            self._fetch_selected_job()
+        except (ViewerApiError, OSError) as e:
+            # OSError covers every requests error (unresolvable or retired
+            # domain, refused, timeout) and a full or read-only disk.
+            self.progress.setVisible(False)
+            self.lbl_status.setText("")
+            QMessageBox.critical(self, tr("fetch_failed_title"), user_message(e, tr))
+
+    def _fetch_selected_job(self):
         sid = self._selected_sid()
         if sid is None:
             QMessageBox.warning(self, tr("fetch_input_required_title"),
@@ -283,14 +296,7 @@ class FetchDialog(QDialog):
         manifest = Manifest(session_id=sid, base=self.base,
                             inspection_name=self._session_names.get(sid))
 
-        try:
-            all_photos = self._fetch_all_photos(self.client, sid)
-        except (ViewerApiError, OSError) as e:
-            # OSError covers every requests error (unresolvable or retired
-            # domain, refused, timeout): escaping this slot would abort the app.
-            vlog().warning("session %s fetch failed: %s", sid, e)
-            QMessageBox.critical(self, tr("fetch_failed_title"), user_message(e, tr))
-            return
+        all_photos = self._fetch_all_photos(self.client, sid)
         photos = filter_photos_by_range(all_photos, from_num, to_num)
         vlog().info("fetch: %d photos in session, %d selected (fromNum=%s toNum=%s)",
                     len(all_photos), len(photos), from_num, to_num)
@@ -303,8 +309,8 @@ class FetchDialog(QDialog):
             manifest.add(PhotoEntry(
                 filename=naming.stitched_filename(ts),
                 timestamp=ts,
-                photo_id=int(p.get("photoId", 0)),
-                report_photo_num=int(p.get("reportPhotoNum", 0)),
+                photo_id=int(p.get("photoId") or 0),
+                report_photo_num=int(p.get("reportPhotoNum") or 0),
                 px_per_cm=float(p.get("pxPerCm") or 0.0),
                 scale_source="aruco",
                 **photo_fields(p),
@@ -345,7 +351,7 @@ class FetchDialog(QDialog):
         if (from_num, to_num) != (0, 0):
             self.focus = PhotoFocus(from_num, to_num, tuple(
                 naming.stitched_filename(int(p["timestamp"])) for p in sorted(
-                    photos, key=lambda p: int(p.get("reportPhotoNum", 0)))))
+                    photos, key=lambda p: int(p.get("reportPhotoNum") or 0))))
         self.accept()
 
     def _ask_existing(self, sid: int) -> str | None:
