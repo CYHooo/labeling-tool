@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QLabel, QMessageBox, QPushButton, QScrollArea, QWidget,
 )
 
+from labeling_tool.ui import derived_mask_worker as dmw
 from labeling_tool.core.i18n.key_names import platform_key_names
 from labeling_tool.core import i18n
 from labeling_tool.core.window import ui_builder
@@ -2226,6 +2227,7 @@ def test_a_surface_change_starts_the_refresh_in_the_background(tmp_path, monkeyp
         win._manifest.get(_THREE[1]).surface_edit = "wall"
         win._finish_upload(_result(surface_timestamps=[2]))
         QThreadPool.globalInstance().waitForDone(5000)
+        dmw.wait_for_derived()
         _settle()
         assert win.file_list.item(1).text() == "45-7"
     finally:

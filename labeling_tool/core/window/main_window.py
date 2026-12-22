@@ -509,6 +509,8 @@ class MainWindow(QMainWindow):
                 self._dispatch_derived(filename, snap, scale)
             else:
                 from labeling_tool.core.derived_masks import generate_derived_layers
+                from labeling_tool.ui.derived_mask_worker import wait_for_derived
+                wait_for_derived()      # an older job must not write after this
                 hi_path = (str(self.highlight_dir / mask_store.mask_name(filename))
                            if self.highlight_dir is not None else None)
                 r15_path = (str(self.repair15_dir / mask_store.mask_name(filename))
@@ -644,8 +646,7 @@ class MainWindow(QMainWindow):
 
     def _dispatch_derived(self, filename: str, layers: dict, scale: float) -> None:
         """Start the async highlight+repair15 generation for one image."""
-        from PyQt5.QtCore import QThreadPool
-        from labeling_tool.ui.derived_mask_worker import DerivedMaskRunnable
+        from labeling_tool.ui.derived_mask_worker import DerivedMaskRunnable, start_derived
         if self.highlight_dir is not None:
             self.highlight_dir.mkdir(parents=True, exist_ok=True)
         if self.repair15_dir is not None:
@@ -654,7 +655,7 @@ class MainWindow(QMainWindow):
                    if self.highlight_dir is not None else None)
         r15_path = (str(self.repair15_dir / mask_store.mask_name(filename))
                     if self.repair15_dir is not None else None)
-        QThreadPool.globalInstance().start(DerivedMaskRunnable(
+        start_derived(DerivedMaskRunnable(
             layers=layers, px_per_cm=scale,
             highlight_path=hi_path, repair15_path=r15_path,
             token=filename, signals=self._derived_signals))
