@@ -25,6 +25,13 @@ def _cache_in_tmp_path(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _on_windows(monkeypatch):
+    """These are the Setup exe's prompts and downloads. A Mac installs from
+    a dmg (test_update_mac_ui.py); a test about Linux says so itself."""
+    monkeypatch.setattr(checker, "current_platform", lambda: checker.WINDOWS)
+
+
+@pytest.fixture(autouse=True)
 def _drain_qt_events():
     """Test-isolation only: drain queued cross-thread signals between tests.
 

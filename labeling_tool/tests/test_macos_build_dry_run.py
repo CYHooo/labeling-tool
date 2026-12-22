@@ -255,7 +255,7 @@ def test_an_intel_build_is_production_and_late_failures_still_leave_a_dmg(tmp_pa
     assert not any("sam2" in c for c in calls), "production installs no few-shot stack"
     assert any("--selftest" not in c and "--platform macosx_13_0_x86_64" in c for c in calls)
     pytest_call = next(c for c in calls if "-m pytest" in c)
-    assert "tests labeling_tool/tests -q" in pytest_call and "annotation_tool" not in pytest_call
+    assert "tests labeling_tool/tests -v" in pytest_call and "annotation_tool" not in pytest_call
     assert "--selftest=production" in result.stdout or "variant=production" in result.stdout
 
 

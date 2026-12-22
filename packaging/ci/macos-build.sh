@@ -358,8 +358,10 @@ print(checker.full_asset_name(version, platform_id))' "$version" "$platform_id")
     local test_dirs="tests labeling_tool/tests"
     [ "$variant" != "full" ] || test_dirs="$test_dirs annotation_tool/tests"
     # shellcheck disable=SC2086  # test_dirs is a list of words
-    env QT_QPA_PLATFORM=offscreen "$py" -m pytest $test_dirs -q -p no:cacheprovider \
-        -o faulthandler_timeout=300 > "$diag/pytest-$platform_id.log" 2>&1 &
+    # -v names each test as it starts and a hung one ends the run: a killed
+    # run prints no summary, and its log would not say what had failed.
+    env QT_QPA_PLATFORM=offscreen "$py" -m pytest $test_dirs -v --tb=short -p no:cacheprovider \
+        -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true > "$diag/pytest-$platform_id.log" 2>&1 &
     TESTS_PID=$!
     # The spec reads both: the variant decides what is collected, the version
     # goes into Info.plist.
@@ -446,6 +448,7 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version" "$
     local tests_code=0
     wait_bounded 1800 "the test suite" "$TESTS_PID" || tests_code=$?
     TESTS_PID=""
+    grep -E '(FAILED|ERROR) +\[' "$diag/pytest-$platform_id.log" || true
     tail -n 60 "$diag/pytest-$platform_id.log"
     if [ "$tests_code" -ne 0 ]; then
         note_problem "the test suite failed with exit code $tests_code (diag/pytest-$platform_id.log)"

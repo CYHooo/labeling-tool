@@ -57,6 +57,9 @@ def test_main_sets_the_application_window_icon(monkeypatch):
         def setDesktopFileName(self, *_a):
             pass
 
+        def setStyle(self, *_a):           # macOS only
+            pass
+
         def setStyleSheet(self, *_a, **_k):
             pass
 
