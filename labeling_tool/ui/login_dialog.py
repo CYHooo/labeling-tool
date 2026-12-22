@@ -307,6 +307,11 @@ class LoginDialog(QDialog):
             self.btn_check_update.setEnabled(True)
         else:
             thread.finished.connect(lambda: self.btn_check_update.setEnabled(True))
+            if not thread.isRunning():
+                # over before the connect above: `finished` will not come.
+                # (isRunning() turns False before the signal is sent, so one
+                # of the two always applies.)
+                self.btn_check_update.setEnabled(True)
 
     # ---------------------------------------------------------------- tabs
     def _build_sign_in_page(self, cfg: dict) -> QWidget:

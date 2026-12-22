@@ -535,6 +535,28 @@ def test_check_update_button_disables_while_running_and_reenables(monkeypatch):
     assert dlg.btn_check_update.isEnabled()
 
 
+def test_check_update_button_returns_when_the_check_is_over_at_once(monkeypatch):
+    """`finished` fires before the dialog can connect to it."""
+    from PyQt5.QtCore import QThread
+
+    class NoopThread(QThread):
+        def run(self):
+            pass
+
+    thread = NoopThread()
+
+    def fake_check(parent, force=False):
+        thread.start()
+        assert thread.wait(5000)
+        return thread
+
+    monkeypatch.setattr(ld, "check_for_updates", fake_check)
+    dlg = ld.LoginDialog()
+    dlg.btn_check_update.click()
+    QApplication.instance().processEvents()
+    assert dlg.btn_check_update.isEnabled()
+
+
 def test_language_combo_switches_live(monkeypatch, tmp_path):
     from labeling_tool.core import i18n
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path)
