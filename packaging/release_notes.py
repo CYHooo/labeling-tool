@@ -29,13 +29,11 @@ def build_body(version: str, notes: str, repo: str = checker.GITHUB_REPO) -> str
     base = f"https://github.com/{repo}/releases/download/v{version}/"
     exe = checker.full_asset_name(version, checker.WINDOWS)
     deb = checker.full_asset_name(version, checker.LINUX)
-    intel = checker.full_asset_name(version, checker.MAC_INTEL)
     arm = checker.full_asset_name(version, checker.MAC_ARM)
     return "\n".join([
         "| Architecture | Windows | Ubuntu 22.04 / 24.04 | macOS 13+ |",
         "|---|---|---|---|",
-        f"| x86-64 (64-bit) | [EXE]({base}{exe}) | [Download (.deb)]({base}{deb}) "
-        f"| [Intel (.dmg)]({base}{intel}) |",
+        f"| x86-64 (64-bit) | [EXE]({base}{exe}) | [Download (.deb)]({base}{deb}) | — |",
         f"| ARM64 | — | — | [Apple Silicon (.dmg)]({base}{arm}) |",
         "",
         checker.NOTES_START,

@@ -77,31 +77,20 @@ def test_an_undeclared_version_mismatch_is_still_reported_even_if_name_looks_pla
 
 
 # ---- macOS: the Linux lock, plus what macOS needs -----------------------
-MAC_LOCKS = {
-    "arm64": REPO / "packaging" / "build-lock-macos-arm64.txt",
-    "x86_64": REPO / "packaging" / "build-lock-macos-x86_64.txt",
-}
+MAC_LOCK = REPO / "packaging" / "build-lock-macos-arm64.txt"
 LINUX_TEXT = LINUX_LOCK.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("arch", sorted(MAC_LOCKS))
-def test_the_macos_locks_are_the_linux_lock_plus_what_macos_needs(arch):
+def test_the_macos_lock_is_the_linux_lock_plus_what_macos_needs():
     problems = lock_parity.compare_macos(
-        LINUX_TEXT, MAC_LOCKS[arch].read_text(encoding="utf-8"))
+        LINUX_TEXT, MAC_LOCK.read_text(encoding="utf-8"))
     assert problems == [], "\n".join(problems)
 
 
-def test_both_macs_install_the_same_packages():
-    arm, intel = (lock_parity.parse_lock(path.read_text(encoding="utf-8"))
-                  for path in MAC_LOCKS.values())
-    assert arm == intel
-
-
 def test_no_macos_lock_pins_a_cuda_package_or_a_local_build_label():
-    for path in MAC_LOCKS.values():
-        pins = lock_parity.parse_lock(path.read_text(encoding="utf-8"))
-        assert not [n for n in pins if n.startswith("nvidia-") or n == "triton"]
-        assert not [n for n, v in pins.items() if "+" in v], "PyPI has no +cu124 builds"
+    pins = lock_parity.parse_lock(MAC_LOCK.read_text(encoding="utf-8"))
+    assert not [n for n in pins if n.startswith("nvidia-") or n == "triton"]
+    assert not [n for n, v in pins.items() if "+" in v], "PyPI has no +cu124 builds"
 
 
 def test_every_macos_declaration_states_a_reason():

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build, sign, test and package the macOS app on the machine it is for: one
-# .app in one dmg per architecture (Apple Silicon and Intel). .github/workflows/macos.yml runs this on macos-15
-# and macos-15-intel; it runs the same way on a developer's Mac.
+# Build, sign, test and package the macOS app, on and for Apple Silicon: one
+# .app in one dmg. .github/workflows/macos.yml runs this on macos-15; it runs
+# the same way on a developer's Mac.
 # Design: docs/superpowers/specs/2026-12-22-macos-support-design.md.
 #
 # Run from anywhere:
@@ -272,7 +272,7 @@ main() {
     local arch
     case "$(uname -m)" in
         arm64) arch="arm64" ;;
-        x86_64) arch="x86_64" ;;
+        x86_64) die "Intel Macs are not supported (dropped after v0.2.24)" ;;
         *) die "unsupported architecture: $(uname -m)" ;;
     esac
     local platform_id="macos-$arch"

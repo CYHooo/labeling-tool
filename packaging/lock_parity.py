@@ -13,8 +13,7 @@ each platform (an upstream release split, not drift) must be listed in
 VERSION_MAY_DIFFER with a reason. Enforced by
 labeling_tool/tests/test_lock_parity.py.
 
-The two macOS locks (build-lock-macos-arm64.txt, build-lock-macos-x86_64.txt)
-are held to the Linux lock by compare_macos(): the same versions, plus what
+The macOS lock (build-lock-macos-arm64.txt) is held to the Linux lock by compare_macos(): the same versions, plus what
 only a macOS build needs.
 """
 

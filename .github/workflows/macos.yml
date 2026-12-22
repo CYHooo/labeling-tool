@@ -1,5 +1,5 @@
-# The macOS packages: one dmg for Apple Silicon (macos-arm64) and one for
-# Intel (macos-x86_64).
+# The macOS package: one dmg for Apple Silicon (macos-arm64). Intel Macs were
+# dropped after v0.2.24.
 #
 # This workflow PUBLISHES NOTHING: the dmg, its checksum and the diagnostics
 # are workflow artifacts. release.yml calls it as its macOS job and publishes
@@ -35,8 +35,6 @@ jobs:
         include:
           - runner: macos-15
             platform: macos-arm64
-          - runner: macos-15-intel
-            platform: macos-x86_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:

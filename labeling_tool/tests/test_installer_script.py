@@ -327,14 +327,14 @@ def test_release_needs_every_build():
     assert "uses: ./.github/workflows/macos.yml" in text
 
 
-def test_release_asserts_all_six_assets_are_present():
+def test_release_asserts_all_five_assets_are_present():
     # A build that fails on one platform must not produce a release carrying
     # only the other: clients look for one name and find nothing, silently.
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "LM_LabelingTool-Setup-v" in text
     release = text[text.index("\n  release:"):]
-    assert release.count("checker.full_asset_name(") == 4
-    assert "checker.MAC_ARM" in release and "checker.MAC_INTEL" in release
+    assert release.count("checker.full_asset_name(") == 3
+    assert "checker.MAC_ARM" in release and "checker.MAC_INTEL" not in release
     assert release.count("checker.update_asset_name(") == 2
 
 

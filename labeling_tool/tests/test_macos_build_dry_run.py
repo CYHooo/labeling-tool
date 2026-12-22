@@ -144,7 +144,7 @@ def _dry_run(tmp_path, arch, **fake):
     (bin_dir / "site").mkdir(parents=True)
     home.mkdir()
     shutil.copy2(REPO / "packaging" / "ci" / "macos-build.sh", repo / "packaging" / "ci")
-    for name in ("build-lock-macos-arm64.txt", "build-lock-macos-x86_64.txt", "macho_audit.py"):
+    for name in ("build-lock-macos-arm64.txt", "macho_audit.py"):
         shutil.copy2(REPO / "packaging" / name, repo / "packaging")
     # the script's snippets import the real checker and build-info reader
     (repo / "labeling_tool").symlink_to(REPO / "labeling_tool")
@@ -230,13 +230,13 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
     assert not any((tmp_path / "work" / "mnt").iterdir())
 
 
-def test_an_intel_build_with_late_failures_still_leaves_a_dmg(tmp_path):
+def test_a_build_with_late_failures_still_leaves_a_dmg(tmp_path):
     """Failing tests, a binary for macOS 14 and a window that closes at once:
     each is reported and fails the run, after the package is written."""
-    result, repo, calls = _dry_run(tmp_path, "x86_64", FAKE_PYTEST_CODE=1,
+    result, repo, calls = _dry_run(tmp_path, "arm64", FAKE_PYTEST_CODE=1,
                                    FAKE_LAUNCH_DIES=1, FAKE_MINOS=14)
     assert result.returncode == 1, result.stdout[-3000:] + result.stderr[-3000:]
-    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos-x86_64.dmg"
+    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos-arm64.dmg"
     assert dmg.is_file() and (repo / "out" / "SHA256SUMS.txt").is_file()
     with tarfile.open(dmg) as tar:
         info = json.load(tar.extractfile("./LM_LabelingTool.app/Contents/Resources/build-info.json"))
@@ -247,12 +247,18 @@ def test_an_intel_build_with_late_failures_still_leaves_a_dmg(tmp_path):
     assert "did not stay open" in summary
     assert "needs macOS newer than 13.0" in summary
     assert "libfake.dylib: needs macOS 14.0.0" in result.stdout
-    assert not (repo / "diag" / "sign-in-macos-x86_64.png").exists()
+    assert not (repo / "diag" / "sign-in-macos-arm64.png").exists()
 
-    assert any("--selftest" not in c and "--platform macosx_13_0_x86_64" in c for c in calls)
+    assert any("--selftest" not in c and "--platform macosx_13_0_arm64" in c for c in calls)
     pytest_call = next(c for c in calls if "-m pytest" in c)
     assert "tests labeling_tool/tests -v" in pytest_call
     assert "variant=full" in result.stdout
+
+
+def test_an_intel_mac_is_refused_before_anything_is_built(tmp_path):
+    result, repo, calls = _dry_run(tmp_path, "x86_64")
+    assert result.returncode == 1 and "Intel Macs are not supported" in result.stderr
+    assert not (repo / "out").exists()
 
 
 def test_a_failing_selftest_stops_the_build_without_a_checksum(tmp_path):

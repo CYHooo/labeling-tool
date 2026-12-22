@@ -18,7 +18,6 @@ AI 서버가 만든 스티칭 이미지와 균열 마스크를 **내 PC에서 �
 | Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<버전>.exe` | 약 250 MB |
 | Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<버전>_amd64.deb` | 약 250 MB |
 | macOS 13 이상, Apple Silicon (M 시리즈) | `LM_LabelingTool-v<버전>-macos-arm64.dmg` | 약 250 MB |
-| macOS 13 이상, Intel | `LM_LabelingTool-v<버전>-macos-x86_64.dmg` | 약 250 MB |
 
 ## 설치
 
@@ -39,7 +38,7 @@ sudo dpkg -i lm-labeling-tool_<버전>_amd64.deb
 
 ### macOS
 
-내 Mac의 종류는 **Apple 메뉴 → 이 Mac에 관하여**에서 확인합니다. 「칩」이 Apple M으로 시작하면 Apple Silicon입니다.
+내 Mac의 종류는 **Apple 메뉴 → 이 Mac에 관하여**에서 확인합니다. 「칩」이 Apple M으로 시작하면 Apple Silicon입니다. Intel Mac은 지원하지 않습니다 (v0.2.24가 마지막 버전).
 
 1. dmg를 열고 **LM_LabelingTool** 을 **응용 프로그램(Applications)** 폴더로 끌어다 놓습니다.
 2. 응용 프로그램 폴더에서 **LM_LabelingTool** 을 더블클릭합니다. Apple이 확인할 수 없다는 경고가 나오면 경고 창을 닫습니다(휴지통으로 이동하지 않습니다).

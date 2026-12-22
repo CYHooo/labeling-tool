@@ -40,8 +40,9 @@ _SUM_LINE = re.compile(r"^([0-9a-fA-F]{64})\s+(\S+)$")
 
 def current_platform() -> str:
     if sys.platform == "darwin":
-        # An Intel build under Rosetta reports x86_64 and so keeps getting
-        # Intel packages.
+        # Intel Macs got packages up to v0.2.24 only. Releases carry none for
+        # them now, so an installed one finds no asset and is offered nothing
+        # -- never the Apple Silicon dmg, which it could not run.
         return MAC_ARM if platform_module.machine() == "arm64" else MAC_INTEL
     return WINDOWS if sys.platform.startswith("win") else LINUX
 

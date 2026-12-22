@@ -28,11 +28,10 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 | `update-v<版本>-<runtime id>-windows.zip` | 约 1–2 MB | Windows 增量更新（仅应用层，程序自动下载） |
 | `update-v<版本>-<runtime id>-linux.zip` | 约 1–2 MB | Linux 增量更新（仅应用层，程序自动下载） |
 | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 250 MB | macOS（Apple Silicon）手动下载和应用内更新 |
-| `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 约 250 MB | macOS（Intel）手动下载和应用内更新 |
-| `SHA256SUMS.txt` | 很小 | 以上六个文件的校验码 |
+| `SHA256SUMS.txt` | 很小 | 以上五个文件的校验码 |
 | Source code (zip / tar.gz) | — | GitHub 自动生成，无法关闭 |
 
-发布前门槛：六个文件与 `SHA256SUMS.txt` 必须齐全且校验码对应，否则不发布。
+发布前门槛：五个文件与 `SHA256SUMS.txt` 必须齐全且校验码对应，否则不发布。
 
 ## 发布步骤
 
@@ -107,7 +106,7 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 
 页面正文由 `packaging/release_notes.py` 自动生成，全部为韩语：
 
-1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb、macOS 两个 dmg 的直链）；
+1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb、macOS（Apple Silicon）dmg 的直链）；
 2. 下面是 tag 注释正文，位于 `<!-- notes:start -->` 与 `<!-- notes:end -->` 之间
    （标题由注释自己写，例如 `## 주요 변경 사항`；生成器不再另加标题，也不再附文件说明）；
 3. 最下面是 GitHub 自动列出的 Assets。
@@ -276,7 +275,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 `runtime id: r<8位hex>`。它与 Windows 侧的 runtime id 相互独立（两个平台的运行时层文件列表本来
 就不同），不需要跨平台一致，只需要**同一平台**前后两次构建在运行时未变时保持一致。
 
-### 两份锁文件
+### 锁文件
 
 `packaging/build-lock.txt`（Windows）和 `packaging/build-lock-linux.txt`（Linux）各自独立锁定依赖，
 只影响对应平台的 runtime id。已安装用户在运行时未变的平台上收到约 1–2 MB 的 zip，运行时变了的平台
@@ -284,13 +283,12 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 ## macOS 构建
 
-`.github/workflows/macos.yml` 构建两个 dmg，本身**不发布任何东西**。`release.yml` 把它作为 `build-macos` 任务调用，
+`.github/workflows/macos.yml` 构建 Apple Silicon 的 dmg（v0.2.25 起不再支持 Intel），本身**不发布任何东西**。`release.yml` 把它作为 `build-macos` 任务调用，
 所以正式包和测试包走的是同一套步骤；三个平台全部成功才会发布。
 
 | 架构 | Runner | 锁文件 | 产物 |
 |---|---|---|---|
 | Apple Silicon | `macos-15` | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos-arm64.dmg` |
-| Intel | `macos-15-intel` | `packaging/build-lock-macos-x86_64.txt` | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` |
 
 ### 怎么运行
 
@@ -337,17 +335,14 @@ LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
 
 ### 锁文件与升级依赖
 
-两份 macOS 锁文件的版本必须与 `build-lock-linux.txt` 一致，另外加上 PyInstaller 在 macOS 上才需要的 `macholib`。
+macOS 锁文件的版本必须与 `build-lock-linux.txt` 一致，另外加上 PyInstaller 在 macOS 上才需要的 `macholib`。
 `packaging/lock_parity.py` 的 `compare_macos()` 和 `labeling_tool/tests/test_lock_parity.py` 会检查这一点，
-所以升级依赖时三份文件要一起改。改完后确认每个版本在 macOS 上有可用的文件：
+所以升级依赖时 macOS、Linux 和 Windows 的锁文件要一起改。改完后确认每个版本在 macOS 上有可用的文件：
 
 ```bash
 pip download --no-deps --only-binary=:all: --python-version 3.12 \
     --platform macosx_13_0_arm64 -d /tmp/wheels-arm64 -r packaging/build-lock-macos-arm64.txt
 ```
-
-（`antlr4-python3-runtime` 和 `iopath` 只有源码包，这条命令会在它们那里报错；去掉 `--only-binary=:all:`
-就是构建脚本实际使用的命令。Intel 把 `arm64` 换成 `x86_64`。）
 
 ### 图标
 

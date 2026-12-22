@@ -18,7 +18,6 @@ Workflow: **Log in → Fetch a new job → Label → Upload to EC2**
 | Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<version>.exe` | about 250 MB |
 | Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<version>_amd64.deb` | about 250 MB |
 | macOS 13 or later, Apple Silicon (M series) | `LM_LabelingTool-v<version>-macos-arm64.dmg` | about 250 MB |
-| macOS 13 or later, Intel | `LM_LabelingTool-v<version>-macos-x86_64.dmg` | about 250 MB |
 
 ## Install
 
@@ -39,7 +38,7 @@ Start **LM Labeling Tool** from the applications menu.
 
 ### macOS
 
-**Apple menu → About This Mac** shows which Mac you have: a "Chip" that starts with Apple M means Apple Silicon.
+**Apple menu → About This Mac** shows which Mac you have: a "Chip" that starts with Apple M means Apple Silicon. Intel Macs are not supported (v0.2.24 was the last version for them).
 
 1. Open the dmg and drag **LM_LabelingTool** into the **Applications** folder.
 2. Double-click **LM_LabelingTool** in the Applications folder. When macOS says Apple could not verify it, close the warning (do not move it to the Trash).

@@ -18,7 +18,6 @@
 | Windows 10 / 11（64 位） | `LM_LabelingTool-Setup-v<版本>.exe` | 约 250 MB |
 | Ubuntu 22.04 / 24.04（64 位） | `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB |
 | macOS 13 或更高，Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 250 MB |
-| macOS 13 或更高，Intel | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 约 250 MB |
 
 ## 安装
 
@@ -39,7 +38,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 ### macOS
 
-在**苹果菜单 → 关于本机**里查看 Mac 的类型：「芯片」以 Apple M 开头的是 Apple Silicon。
+在**苹果菜单 → 关于本机**里查看 Mac 的类型：「芯片」以 Apple M 开头的是 Apple Silicon。不支持 Intel Mac（v0.2.24 是最后一个支持的版本）。
 
 1. 打开 dmg，把 **LM_LabelingTool** 拖入**应用程序（Applications）**文件夹。
 2. 在应用程序文件夹中双击 **LM_LabelingTool**。出现 Apple 无法验证的提示时，关闭提示（不要移到废纸篓）。

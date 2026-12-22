@@ -832,7 +832,7 @@ jobs:
           # each line matches the file it names before anything is published.
           (cd out && sha256sum -c SHA256SUMS.txt)
 
-      - name: Assert all six release assets, and their checksums, are present
+      - name: Assert all five release assets, and their checksums, are present
         run: |
           set -euo pipefail
           # A build failing on one platform must never publish a release
@@ -862,7 +862,6 @@ jobs:
               'Windows full installer': checker.full_asset_name(ver, checker.WINDOWS),
               'Linux deb': checker.full_asset_name(ver, checker.LINUX),
               'macOS dmg (Apple Silicon)': checker.full_asset_name(ver, checker.MAC_ARM),
-              'macOS dmg (Intel)': checker.full_asset_name(ver, checker.MAC_INTEL),
           }
           # The zips carry the runtime id in their names; any id will do.
           globs = {
@@ -885,7 +884,7 @@ jobs:
 
           if missing:
               sys.exit('missing release assets or checksums:\n  ' + '\n  '.join(missing))
-          print('all six release assets and their checksums are present')
+          print('all five release assets and their checksums are present')
           " "$ver"
 
       - name: Release page

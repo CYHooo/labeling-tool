@@ -524,16 +524,16 @@ def test_the_workflow_can_read_the_repository_and_nothing_more():
         assert publishing not in code, publishing
 
 
-def test_the_matrix_builds_each_architecture_on_its_own_runner():
+def test_the_matrix_builds_apple_silicon_only():
     job = _workflow()["jobs"]["build-macos"]
     matrix = job["strategy"]["matrix"]["include"]
     assert {(m["runner"], m["platform"]) for m in matrix} == {
-        ("macos-15", "macos-arm64"), ("macos-15-intel", "macos-x86_64")}
+        ("macos-15", "macos-arm64")}
     assert job["runs-on"] == "${{ matrix.runner }}"
     assert job["strategy"]["fail-fast"] is False
     from labeling_tool.update import checker
     for m in matrix:
-        assert m["platform"] in (checker.MAC_ARM, checker.MAC_INTEL)
+        assert m["platform"] == checker.MAC_ARM
         assert (REPO / "packaging" / f"build-lock-{m['platform']}.txt").is_file()
 
 
