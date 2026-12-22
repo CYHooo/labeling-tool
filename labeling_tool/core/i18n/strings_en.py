@@ -110,7 +110,7 @@ STRINGS = {
     "upload_surface_summary": "{n} surfaces changed",
     "upload_skipped_summary": "Not on the server, left out: {n}",
     "server_missing_label":  "Not on server",
-    "server_missing_tip":    "Someone else deleted this photo on the server; your changes stay on this PC only",
+    "server_missing_tip":    "This photo was deleted on the server; it can be viewed but not edited",
     "photo_refresh_failed":  "Could not refresh photo numbers; fetching the job again updates them.",
     "measure_dialog_title":  "Manual Scale",
     "measure_dialog_label":  "Real length of the measured segment (cm):",

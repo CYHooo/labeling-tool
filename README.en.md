@@ -86,7 +86,7 @@ The top of the right panel shows the job ID, inspection name and photo count; "?
 | **Highlight / 15cm zone** | Preview the highlight around cracks and the 15 cm boundary around repair areas. |
 | **Surface** | "Display · Scale" shows the photo's surface (Floor / Wall / Ceiling) and the shooting angle; if the surface is wrong, fix it with the buttons. The server decides the surface; with no value it shows "Unknown". The image list shows it in the "Side" column, with corrected values in amber. An upload sends only the surface, not the images again. |
 | **Delete photo** | Signed in with a server account allowed to delete photos, each row of the image list ends in a trash button. After you confirm, the original photo and its labels are deleted on the server at once, for good. Only a delete the server confirms removes the photo from this PC; the photo numbers are then fetched again. Photos cannot be deleted while an upload runs. |
-| **Photo numbers** | Opening a job takes the server's current photo numbers. A photo deleted on the server shows "Not on server" and no number (`<job id>-—`). |
+| **Photo numbers** | Opening a job takes the server's current photo numbers. A photo deleted on the server shows "Not on server" and no number (`<job id>-—`). It can be viewed but not edited. |
 
 No GPU is needed. The first click in a new place takes about a second to analyse; further clicks there are immediate.
 
