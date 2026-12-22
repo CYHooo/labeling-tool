@@ -1,11 +1,16 @@
 """Derived masks for the local Photo Viewer: 균열 하이라이트 + 15cm 경계.
 
-Pure functions (no Qt, no I/O). Generated at save time from the in-memory
+Plain functions, no Qt. Generated at save time from the in-memory
 class layers, written to HighLight/ and Repair15/, and uploaded
 to S3 as high_{ts}.png / 15_{ts}.png.
 """
 
 from __future__ import annotations
+
+import os
+import tempfile
+import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -17,6 +22,10 @@ from labeling_tool.core.classes import CRACK_ID, SPALLING_ID
 _HIGHLIGHT_DILATE_PX = 10
 # Repair15: the foreground union is padded by 15 cm worth of pixels.
 _REPAIR15_CM = 15.0
+# Windows refuses to replace a file that is open elsewhere: tries, and the
+# wait between two of them.
+_REPLACE_TRIES = 10
+_REPLACE_WAIT_S = 0.02
 
 
 def _ellipse_kernel(radius_px: int) -> np.ndarray:
@@ -69,6 +78,35 @@ def build_repair15_layers(layers: dict, px_per_cm: float) -> np.ndarray:
     return np.where(dist <= pad_px, np.uint8(255), np.uint8(0)).astype(np.uint8)
 
 
+def _write_png(path, image: np.ndarray) -> None:
+    """Write `image` so that a reader sees the old file or the new one, never
+    half of one: the save, the background job of the same photo and the
+    upload use these files at the same time. Like cv2.imwrite, it does not
+    raise on a disk error."""
+    path = Path(path)
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.stem}-", suffix=".tmp", dir=path.parent)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(cv2.imencode(".png", image)[1].tobytes())
+        os.chmod(tmp, 0o644)            # mkstemp makes it private to the user
+        for attempt in range(_REPLACE_TRIES):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == _REPLACE_TRIES - 1:
+                    raise
+                time.sleep(_REPLACE_WAIT_S)
+    except OSError:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        cv2.imwrite(str(path), image)   # in place, as a last resort
+
+
 def generate_derived_layers(layers: dict, px_per_cm: float,
                             highlight_path, repair15_path
                             ) -> tuple[np.ndarray, np.ndarray | None]:
@@ -78,12 +116,12 @@ def generate_derived_layers(layers: dict, px_per_cm: float,
     the write but the array is still returned. Callers ensure parent dirs."""
     highlight = build_highlight_layers(layers)
     if highlight_path is not None:
-        cv2.imwrite(str(highlight_path), highlight)
+        _write_png(highlight_path, highlight)
     repair15 = None
     if px_per_cm:
         repair15 = build_repair15_layers(layers, px_per_cm)
         if repair15_path is not None:
-            cv2.imwrite(str(repair15_path), repair15)
+            _write_png(repair15_path, repair15)
     return highlight, repair15
 
 
