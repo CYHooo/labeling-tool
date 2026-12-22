@@ -27,7 +27,7 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 | `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB（`xz -9`） | Linux 手动下载；运行时变化时的完整更新 |
 | `update-v<版本>-<runtime id>-windows.zip` | 约 1–2 MB | Windows 增量更新（仅应用层，程序自动下载） |
 | `update-v<版本>-<runtime id>-linux.zip` | 约 1–2 MB | Linux 增量更新（仅应用层，程序自动下载） |
-| `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 250 MB | macOS（Apple Silicon）手动下载和应用内更新 |
+| `LM_LabelingTool-v<版本>-macos14-arm64.dmg` | 约 250 MB | macOS（Apple Silicon）手动下载和应用内更新 |
 | `SHA256SUMS.txt` | 很小 | 以上五个文件的校验码 |
 | Source code (zip / tar.gz) | — | GitHub 自动生成，无法关闭 |
 
@@ -288,7 +288,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 | 架构 | Runner | 锁文件 | 产物 |
 |---|---|---|---|
-| Apple Silicon | `macos-15` | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos-arm64.dmg` |
+| Apple Silicon | `macos-15` | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos14-arm64.dmg` |
 
 ### 怎么运行
 
@@ -313,8 +313,8 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
 ```
 
-1. 新建 venv。先按锁文件把所有包下载成 **macOS 13 可用的 wheel**，再只从这个目录安装。原因：macOS 15 上的
-   pip 会优先选最新的 wheel（scipy 1.17.1 有一个要求 macOS 14 的版本），装进去之后程序在 macOS 13 上就起不来了。
+1. 新建 venv。先按锁文件把所有包下载成 **macOS 14 可用的 wheel**，再只从这个目录安装。原因：macOS 15 上的
+   pip 会优先选最新的 wheel，装进去之后程序在较旧的 macOS 上可能起不来。
 2. 测试套件（后台）和 PyInstaller 同时运行。
 3. 把 `build-info.json` 写入 `Contents/Resources`，**然后**做 ad-hoc 签名并验证。签名之后包内任何文件都不能再改。
 4. 对签名后的 `.app` 运行自检（`--selftest=full`），同时生成 dmg，
@@ -341,7 +341,7 @@ macOS 锁文件的版本必须与 `build-lock-linux.txt` 一致，另外加上 P
 
 ```bash
 pip download --no-deps --only-binary=:all: --python-version 3.12 \
-    --platform macosx_13_0_arm64 -d /tmp/wheels-arm64 -r packaging/build-lock-macos-arm64.txt
+    --platform macosx_14_0_arm64 -d /tmp/wheels-arm64 -r packaging/build-lock-macos-arm64.txt
 ```
 
 ### 图标

@@ -31,7 +31,7 @@ def build_body(version: str, notes: str, repo: str = checker.GITHUB_REPO) -> str
     deb = checker.full_asset_name(version, checker.LINUX)
     arm = checker.full_asset_name(version, checker.MAC_ARM)
     return "\n".join([
-        "| Architecture | Windows | Ubuntu 22.04 / 24.04 | macOS 13+ |",
+        "| Architecture | Windows | Ubuntu 22.04 / 24.04 | macOS 14+ |",
         "|---|---|---|---|",
         f"| x86-64 (64-bit) | [EXE]({base}{exe}) | [Download (.deb)]({base}{deb}) | — |",
         f"| ARM64 | — | — | [Apple Silicon (.dmg)]({base}{arm}) |",

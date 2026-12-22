@@ -27,6 +27,12 @@ LINUX = "linux"
 # 2026-12-22-macos-support-design.md).
 MAC_ARM = "macos-arm64"
 MAC_INTEL = "macos-x86_64"
+# The oldest macOS the package runs on; packaging/ci/macos-build.sh and the
+# spec say the same. It is part of the dmg's name: v0.2.25 and older look for
+# "...-macos-arm64.dmg" and would replace themselves on macOS 13 with an app
+# that cannot start there, so they must not find it. An installed app reads
+# the number from the name (_mac_dmg), whatever a later release needs.
+MIN_MACOS = 14
 MAC_PREFIX = "LM_LabelingTool"
 
 FULL_PREFIX = "LM_LabelingTool-Setup"
@@ -82,10 +88,32 @@ def full_asset_name(version: str, platform: str | None = None) -> str:
     machine takes when its runtime id no longer matches."""
     platform = platform or current_platform()
     if is_mac(platform):
-        return f"{MAC_PREFIX}-v{version}-{platform}.dmg"
+        name = platform.replace("macos", f"macos{MIN_MACOS}", 1)
+        return f"{MAC_PREFIX}-v{version}-{name}.dmg"
     if platform == WINDOWS:
         return f"{FULL_PREFIX}-v{version}.exe"
     return f"{DEB_PACKAGE}_{version}_{DEB_ARCH}.deb"
+
+
+def macos_version() -> tuple[int, ...]:
+    """This Mac's system version; () when unknown ("10.16" is what a system
+    reports to programs it runs in compatibility mode)."""
+    numbers = re.findall(r"\d+", platform_module.mac_ver()[0])
+    version = tuple(int(n) for n in numbers)
+    return version if version and version[0] > 10 else ()
+
+
+def _mac_dmg(names, version: str, platform: str) -> str | None:
+    """The dmg among `names` that this Mac can run, or None."""
+    arch = platform.partition("-")[2]
+    pattern = re.compile(re.escape(f"{MAC_PREFIX}-v{version}-macos") + r"(\d+)-"
+                         + re.escape(arch) + r"\.dmg")
+    system = macos_version()
+    for name in names:
+        found = pattern.fullmatch(name)
+        if found and (not system or system[0] >= int(found.group(1))):
+            return name
+    return None
 
 
 def update_asset_name(version: str, runtime: str, platform: str | None = None) -> str:
@@ -176,7 +204,12 @@ def find_update(current_version: str, variant: str, repo: str = GITHUB_REPO,
     candidates: list[tuple[str, str]] = []
     if runtime and not is_mac(platform):
         candidates.append(("app", update_asset_name(version, runtime, platform)))
-    candidates.append(("full", full_asset_name(version, platform)))
+    if is_mac(platform):
+        dmg = _mac_dmg(assets, version, platform or current_platform())
+        if dmg is not None:
+            candidates.append(("full", dmg))
+    else:
+        candidates.append(("full", full_asset_name(version, platform)))
     for kind, name in candidates:
         if name not in assets or name not in sums:
             continue  # an unverifiable download is never installed

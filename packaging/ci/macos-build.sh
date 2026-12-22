@@ -16,10 +16,10 @@
 #
 # Order, and why:
 #   1. A clean venv holding exactly packaging/build-lock-macos-<arch>.txt.
-#      The files are downloaded for macOS 13 first and installed from that
+#      The files are downloaded for macOS 14 first and installed from that
 #      folder only: pip on a macOS 15 machine otherwise picks the newest
 #      wheel it can run (scipy has one for macOS 14) and the app would no
-#      longer start on the macOS 13 that Info.plist promises.
+#      longer start on the macOS 14 that Info.plist promises.
 #   2. The test suite and PyInstaller, side by side.
 #   3. build-info.json goes into Contents/Resources, THEN the bundle is
 #      signed ad hoc. Nothing inside the .app may change after that: the
@@ -41,7 +41,7 @@
 set -euo pipefail
 
 # Info.plist's LSMinimumSystemVersion (packaging/labeling_tool.spec).
-MIN_MACOS="13.0"
+MIN_MACOS="14.0"
 APP_NAME="LM_LabelingTool"
 LAUNCH_SECONDS="${LT_LAUNCH_SECONDS:-30}"
 # Between SIGTERM and SIGKILL when a bounded command is stopped.

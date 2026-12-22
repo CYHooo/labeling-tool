@@ -17,7 +17,7 @@
 |---|---|---|
 | Windows 10 / 11（64 位） | `LM_LabelingTool-Setup-v<版本>.exe` | 约 250 MB |
 | Ubuntu 22.04 / 24.04（64 位） | `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB |
-| macOS 13 或更高，Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | 约 250 MB |
+| macOS 14 或更高，Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos14-arm64.dmg` | 约 250 MB |
 
 ## 安装
 

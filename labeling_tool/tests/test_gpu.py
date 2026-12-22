@@ -160,6 +160,13 @@ def test_a_hanging_check_is_ended(cards, monkeypatch, tmp_path):
     assert engine.state == gpu.CPU and "check took over" in engine.reason
 
 
+def test_leftovers_of_a_killed_app_are_removed(cards, monkeypatch, tmp_path):
+    (tmp_path / "gpu-check-1-1.json").touch()
+    _child(monkeypatch, _writes(GOOD))
+    _started(tmp_path)
+    assert not list(tmp_path.glob("gpu-check-*"))
+
+
 def test_the_result_is_remembered_until_it_is_old_or_the_version_changes(
         cards, monkeypatch, tmp_path):
     _child(monkeypatch, _writes(GOOD))

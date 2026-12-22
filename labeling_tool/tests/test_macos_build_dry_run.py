@@ -188,7 +188,7 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
     assert "all checks passed" in result.stdout
 
     # exactly the two files a release needs, under the name the updater asks for
-    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos-arm64.dmg"
+    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos14-arm64.dmg"
     assert sorted(p.name for p in (repo / "out").iterdir()) == [dmg.name, "SHA256SUMS.txt"]
     from labeling_tool.update import checker
     sums = checker.parse_sha256sums((repo / "out" / "SHA256SUMS.txt").read_text(encoding="utf-8"))
@@ -215,7 +215,7 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
     assert "update round trip: replaced" in result.stdout
     assert any("codesign --verify" in c and c.endswith("/mnt/LM_LabelingTool.app") for c in calls)
     download = next(c for c in calls if "pip download" in c)
-    assert "--platform macosx_13_0_arm64" in download and "build-lock-macos-arm64.txt" in download
+    assert "--platform macosx_14_0_arm64" in download and "build-lock-macos-arm64.txt" in download
     pytest_call = next(c for c in calls if "-m pytest" in c)
     assert "tests labeling_tool/tests -v" in pytest_call
 
@@ -231,12 +231,12 @@ def test_an_apple_silicon_build_runs_through_and_writes_the_package(tmp_path):
 
 
 def test_a_build_with_late_failures_still_leaves_a_dmg(tmp_path):
-    """Failing tests, a binary for macOS 14 and a window that closes at once:
+    """Failing tests, a binary for macOS 15 and a window that closes at once:
     each is reported and fails the run, after the package is written."""
     result, repo, calls = _dry_run(tmp_path, "arm64", FAKE_PYTEST_CODE=1,
-                                   FAKE_LAUNCH_DIES=1, FAKE_MINOS=14)
+                                   FAKE_LAUNCH_DIES=1, FAKE_MINOS=15)
     assert result.returncode == 1, result.stdout[-3000:] + result.stderr[-3000:]
-    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos-arm64.dmg"
+    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos14-arm64.dmg"
     assert dmg.is_file() and (repo / "out" / "SHA256SUMS.txt").is_file()
     with tarfile.open(dmg) as tar:
         info = json.load(tar.extractfile("./LM_LabelingTool.app/Contents/Resources/build-info.json"))
@@ -245,11 +245,11 @@ def test_a_build_with_late_failures_still_leaves_a_dmg(tmp_path):
     summary = result.stderr[result.stderr.index("The dmg was written, but:"):]
     assert "the test suite failed with exit code 1" in summary
     assert "did not stay open" in summary
-    assert "needs macOS newer than 13.0" in summary
-    assert "libfake.dylib: needs macOS 14.0.0" in result.stdout
+    assert "needs macOS newer than 14.0" in summary
+    assert "libfake.dylib: needs macOS 15.0.0" in result.stdout
     assert not (repo / "diag" / "sign-in-macos-arm64.png").exists()
 
-    assert any("--selftest" not in c and "--platform macosx_13_0_arm64" in c for c in calls)
+    assert any("--selftest" not in c and "--platform macosx_14_0_arm64" in c for c in calls)
     pytest_call = next(c for c in calls if "-m pytest" in c)
     assert "tests labeling_tool/tests -v" in pytest_call
     assert "variant=full" in result.stdout
@@ -270,7 +270,7 @@ def test_a_failing_selftest_stops_the_build_without_a_checksum(tmp_path):
 
 
 def test_a_wheel_for_a_newer_macos_stops_the_build_before_anything_is_installed(tmp_path):
-    result, repo, calls = _dry_run(tmp_path, "arm64", FAKE_WHEEL_MACOS=14)
+    result, repo, calls = _dry_run(tmp_path, "arm64", FAKE_WHEEL_MACOS=15)
     assert result.returncode == 1
-    assert "is built for macOS 14, newer than 13.0" in result.stderr
+    assert "is built for macOS 15, newer than 14.0" in result.stderr
     assert not any("pip install" in c or "PyInstaller" in c for c in calls)

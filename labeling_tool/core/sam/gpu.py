@@ -335,6 +335,8 @@ class GpuEngine:
         command, cwd = _check_command(out)
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
+            for old in out.parent.glob("gpu-check-*.json*"):   # its app was killed
+                old.unlink(missing_ok=True)
             with self._lock:
                 if run != self._run:
                     return {"ok": False, "reason": "stopped"}

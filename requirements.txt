@@ -4,5 +4,9 @@ opencv-python>=4.5
 numpy>=1.21
 scikit-image>=0.19
 requests>=2.25
-# SAM 추론(로컬 ONNX, torch 불필요)
-onnxruntime>=1.16
+# SAM 추론(로컬 ONNX, torch 불필요). 일부 버전은 CPU 결과가 틀리므로 버전을 고정합니다
+onnxruntime==1.32.0
+# GPU 가속 (Windows DirectX 12 / Linux Vulkan / macOS Metal), 없으면 CPU 사용
+onnxruntime-ep-webgpu==0.6.0
+# PyQt5 에 들어 있는 오래된 VC 런타임 대신 사용
+msvc-runtime; sys_platform == "win32"

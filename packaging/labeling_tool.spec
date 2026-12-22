@@ -1,5 +1,6 @@
 # PyInstaller spec for LM_LabelingTool (onedir, windowed).
-# SAM runs through onnxruntime on the CPU: no GPU stack is bundled.
+# SAM runs through onnxruntime: on the CPU, or on any graphics card through
+# its small WebGPU plugin. No CUDA is bundled.
 # Build from the repo root:  pyinstaller --noconfirm packaging/labeling_tool.spec
 #
 # macOS: the same onedir output wrapped into LM_LabelingTool.app, for the
@@ -15,7 +16,7 @@ import platform
 import re
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
@@ -46,6 +47,8 @@ ICON_PNGS = [os.path.join(ROOT, "labeling_tool", "resources", f"icon-{px}.png")
 # wholesale to drop stale bytecode. Inside, they would be deleted by a
 # package that does not carry them (CI run 36670089766).
 datas = [(os.path.join(ROOT, "labeling_tool", "models", "sam", "*.onnx"),
+          os.path.join("models", "sam")),
+         (os.path.join(ROOT, "labeling_tool", "models", "sam", "*.npz"),
           os.path.join("models", "sam"))]
 # needed at runtime as well as in the exe's resources: the title bar
 # and taskbar icon come from QApplication.setWindowIcon, not from
@@ -61,12 +64,27 @@ datas += [(os.path.join(ROOT, "labeling_tool", "resources", "icons", "*.svg"),
 # labeling_tool imports several modules lazily inside functions
 hiddenimports = collect_submodules("labeling_tool", filter=_not_tests_or_scripts)
 
+# The plugin is loaded by path (core/sam/gpu.py), so nothing links to it.
+binaries = collect_dynamic_libs("onnxruntime_ep_webgpu")
+if sys.platform == "win32":
+    # A current VC runtime at the bundle's root, loaded before PyQt5's own
+    # copy from 2019 (labeling_tool/core/vc_runtime.py).
+    for _name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
+                  "msvcp140_1.dll"):
+        _found = [p for p in (os.path.join(sys.prefix, _name),
+                              os.path.join(sys.prefix, "Scripts", _name))
+                  if os.path.isfile(p)]
+        if not _found:
+            raise SystemExit(f"{_name} not found: install msvc-runtime")
+        binaries.append((_found[0], "."))
+
 # Extra EXE arguments; empty off macOS, so that call is unchanged there.
 MAC_EXE = {"target_arch": MAC_ARCH} if IS_MAC else {}
 
 a = Analysis(
     [os.path.join(ROOT, "labeling_tool", "app.py")],
     pathex=[ROOT],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     # noarchive=True writes pure-Python modules as .pyc files under
@@ -112,7 +130,7 @@ if IS_MAC:
             "CFBundleGetInfoString": f"LM_LabelingTool {_version or 'dev'}",
             # opencv-python 4.11.0.86's wheels need macOS 13; macos-build.sh
             # installs no wheel built for anything newer.
-            "LSMinimumSystemVersion": "13.0",
+            "LSMinimumSystemVersion": "14.0",
             "NSHighResolutionCapable": True,
             "NSPrincipalClass": "NSApplication",
             # The app draws its own dark theme over Qt's default light

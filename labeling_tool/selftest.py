@@ -17,7 +17,7 @@ import sys
 from labeling_tool.core.app_paths import is_frozen, user_data_home
 
 COMMON_MODULES = (
-    "numpy", "cv2", "skimage", "onnxruntime", "requests",
+    "numpy", "cv2", "skimage", "onnxruntime", "onnxruntime_ep_webgpu", "requests",
     "labeling_tool.ui.login_dialog",
     "labeling_tool.ui.fetch_dialog",
     "labeling_tool.ui.main_window",
@@ -49,6 +49,17 @@ def _check_sam_inference() -> None:
         predictor.set_image(grey)
         if predictor.predict([(128, 128)], [1]).shape != (256, 256):
             raise RuntimeError(f"{kind} model returned a wrong mask size")
+
+
+def _check_gpu_plugin() -> None:
+    """The WebGPU plugin loads and the check picture is there. Whether this
+    machine has a graphics card does not matter here."""
+    from labeling_tool.core.sam import gpu
+    gpu.devices()
+    known = gpu._known()
+    for kind in gpu.KINDS:
+        if kind not in known or not gpu.encoder_path(kind).exists():
+            raise FileNotFoundError(f"GPU files of the {kind} model")
 
 
 def _check_svg_icons() -> None:
@@ -97,6 +108,7 @@ def _checks(variant: str):
         yield f"import {mod}", lambda mod=mod: importlib.import_module(mod)
     yield "SAM2.1 ONNX models", _check_onnx
     yield "SAM2.1 ONNX inference", _check_sam_inference
+    yield "GPU plugin", _check_gpu_plugin
     yield "Qt login dialog (offscreen)", _check_login_dialog
     yield "SVG icons render", _check_svg_icons
     if is_frozen() and sys.platform == "darwin":

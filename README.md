@@ -17,7 +17,7 @@ AI 서버가 만든 스티칭 이미지와 균열 마스크를 **내 PC에서 �
 |---|---|---|
 | Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<버전>.exe` | 약 250 MB |
 | Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<버전>_amd64.deb` | 약 250 MB |
-| macOS 13 이상, Apple Silicon (M 시리즈) | `LM_LabelingTool-v<버전>-macos-arm64.dmg` | 약 250 MB |
+| macOS 14 이상, Apple Silicon (M 시리즈) | `LM_LabelingTool-v<버전>-macos14-arm64.dmg` | 약 250 MB |
 
 ## 설치
 

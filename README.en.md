@@ -17,7 +17,7 @@ Workflow: **Log in → Fetch a new job → Label → Upload to EC2**
 |---|---|---|
 | Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<version>.exe` | about 250 MB |
 | Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<version>_amd64.deb` | about 250 MB |
-| macOS 13 or later, Apple Silicon (M series) | `LM_LabelingTool-v<version>-macos-arm64.dmg` | about 250 MB |
+| macOS 14 or later, Apple Silicon (M series) | `LM_LabelingTool-v<version>-macos14-arm64.dmg` | about 250 MB |
 
 ## Install
 
