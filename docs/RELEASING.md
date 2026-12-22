@@ -287,6 +287,84 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 只影响对应平台的 runtime id。已安装用户在运行时未变的平台上收到约 1–2 MB 的 zip，运行时变了的平台
 则收到完整包的提示。两个平台共用一个 tag，发布节奏是绑在一起的。
 
+## macOS 测试构建
+
+macOS 目前只出**测试包**：`.github/workflows/macos.yml` 把 dmg 作为 workflow artifact 上传，**不发布任何东西**，
+`release.yml` 和 Release 页面都还不知道 macOS。实机确认之后再接入发布流程（设计见
+`docs/superpowers/specs/2026-12-22-macos-support-design.md` 第 7 节）。
+
+| 架构 | Runner | 变体 | 锁文件 | 产物 |
+|---|---|---|---|---|
+| Apple Silicon | `macos-15` | `full`（含 Few-shot，CPU 推理） | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos-arm64.dmg` |
+| Intel | `macos-15-intel` | `production`（不含 Few-shot） | `packaging/build-lock-macos-x86_64.txt` | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` |
+
+### 怎么运行
+
+- **推送到 `feat/macos` 分支**会自动运行（只改了 `*.md` 或 `docs/` 时不运行）。
+- 手动运行：Actions 页面选择 `macos` → Run workflow，或 `gh workflow run macos.yml --ref feat/macos`。
+  GitHub 只允许手动运行**默认分支上已经存在**的工作流，所以在 `macos.yml` 合并到 `main` 之前，只能靠推送触发。
+- 版本号固定是 `dev-<commit 前 7 位>`。程序把它当作开发版本，不会检查更新。
+
+运行结束后，在该次运行页面底部的 Artifacts 里有两类文件：
+
+- `LM_LabelingTool-macos-<架构>-dev-<sha>`：dmg 和 `SHA256SUMS.txt`。
+- `macos-diag-macos-<架构>-dev-<sha>`：测试日志、已安装的包列表、二进制检查结果、启动日志，以及登录界面的截图
+  `sign-in-macos-<架构>.png`（runner 没有屏幕会话时没有截图）。
+
+### 构建脚本做了什么
+
+所有步骤都在 `packaging/ci/macos-build.sh` 里，CI 只是调用它。在自己的 Mac 上也是同一条命令
+（需要 Python 3.12 和 Xcode 命令行工具）：
+
+```bash
+LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
+```
+
+1. 新建 venv。先按锁文件把所有包下载成 **macOS 13 可用的 wheel**，再只从这个目录安装。原因：macOS 15 上的
+   pip 会优先选最新的 wheel（scipy 1.17.1 有一个要求 macOS 14 的版本），装进去之后程序在 macOS 13 上就起不来了。
+2. 测试套件（后台）和 PyInstaller 同时运行。
+3. 把 `build-info.json` 写入 `Contents/Resources`，**然后**做 ad-hoc 签名并验证。签名之后包内任何文件都不能再改。
+4. 对签名后的 `.app` 运行自检（arm64 是 `--selftest=full`，Intel 是 `--selftest=production`），同时生成 dmg，
+   并用 `packaging/macho_audit.py` 检查包内每个二进制的架构和最低系统版本。
+5. 只读挂载 dmg，对里面的副本再验证签名、再自检，并用真实窗口启动一次（自检用的是 offscreen，不会加载
+   macOS 的窗口插件）。
+6. 生成 `SHA256SUMS.txt`。
+
+决定安装包能不能用的步骤（安装依赖、构建、签名、自检、dmg）失败会立即停止。测试套件、二进制检查、
+启动检查失败时**仍然会生成 dmg**，在最后的 Summary 里列出并让这次运行标红——所以运行是红色时，先看构建步骤
+末尾的 Summary，dmg 可能仍然值得拿到实机上试。所有等待都有上限，不会无声地挂到 job 超时。
+
+### 签名与首次打开
+
+没有 Apple Developer 账号，所以只有 ad-hoc 签名、没有公证。用户第一次打开时需要到
+「系统设置 → 隐私与安全性」点击「仍要打开」，步骤写在三份 README 的 macOS 一节里。
+
+### 锁文件与升级依赖
+
+两份 macOS 锁文件的版本必须与 `build-lock-linux.txt` 一致，只去掉 macOS 上不存在的包（CUDA 运行库、triton），
+Intel 的那份再去掉 Few-shot 相关的包，另外加上 PyInstaller 在 macOS 上才需要的 `macholib`。
+`packaging/lock_parity.py` 的 `compare_macos()` 和 `labeling_tool/tests/test_lock_parity.py` 会检查这一点，
+所以升级依赖时三份文件要一起改。改完后确认每个版本在 macOS 上有可用的文件：
+
+```bash
+pip download --no-deps --only-binary=:all: --python-version 3.12 \
+    --platform macosx_13_0_arm64 -d /tmp/wheels-arm64 -r packaging/build-lock-macos-arm64.txt
+```
+
+（`antlr4-python3-runtime` 和 `iopath` 只有源码包，这条命令会在它们那里报错；去掉 `--only-binary=:all:`
+就是构建脚本实际使用的命令。Intel 把 `arm64` 换成 `x86_64`。）
+
+### 图标
+
+`labeling_tool/resources/icon.icns` 由 `packaging/make_icon.py` 生成并提交到仓库（Pillow 在 Linux 上就能写 ICNS）。
+修改图标后重新运行该脚本，`.ico`、`.png` 和 `.icns` 会一起更新。
+
+### 接入正式发布之前还要做的事
+
+- 在 M 系列实机上确认：首次打开步骤、Retina 显示、触控板、输入法。
+- `release.yml` 增加 macOS 任务，资产检查从 4 个增加到 6 个，Release 页面的表格增加 macOS 一列。
+- 把 README 里的「测试版」说明改成正式的下载说明。
+
 ## CI 的手动运行
 
 在 Actions 页面（或 `gh workflow run release.yml`）手动运行 `release`，两个平台默认用快速压缩构建，

@@ -35,6 +35,24 @@ sudo dpkg -i lm-labeling-tool_<version>_amd64.deb
 
 Start **LM Labeling Tool** from the applications menu.
 
+### macOS (test build)
+
+> The macOS version is still a **test build**. It is not on the Releases page yet, and a test build does not receive automatic updates.
+
+macOS 13 or later is required. Download the file from **Artifacts** at the bottom of a run under **Actions → macos** in this repository (you need to be signed in to GitHub). Unzip the download to get the dmg.
+
+| Mac | File | Note |
+|---|---|---|
+| Apple Silicon (M series) | `LM_LabelingTool-v<version>-macos-arm64.dmg` | |
+| Intel | `LM_LabelingTool-v<version>-macos-x86_64.dmg` | Few-shot labeling is not included |
+
+1. Open the dmg and drag **LM_LabelingTool** into the **Applications** folder.
+2. Double-click **LM_LabelingTool** in the Applications folder. When macOS says Apple could not verify it, close the warning (do not move it to the Trash).
+3. Open **System Settings → Privacy & Security**, click **Open Anyway** in the "Security" section near the bottom, and enter your password.
+4. From then on a double-click starts it.
+
+The build is not signed with an Apple developer certificate or notarized, which is why these steps are needed once, the first time.
+
 ## Updates
 
 The app checks for a new version **at startup and every 4 hours while running**. To check yourself, click "Check for updates" on the login screen.
