@@ -1,0 +1,101 @@
+# Test builds of the macOS packages: one dmg for Apple Silicon (macos-arm64,
+# with the few-shot tool) and one for Intel (macos-x86_64, without it).
+#
+# This workflow PUBLISHES NOTHING. The dmg, its checksum and the diagnostics
+# are workflow artifacts only; the release page and release.yml know nothing
+# about macOS until the packages have been confirmed on a real Mac
+# (docs/superpowers/specs/2026-12-22-macos-support-design.md, section 7).
+#
+# Everything a build does is packaging/ci/macos-build.sh, so the same
+# command works on a developer's Mac:
+#   LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
+#
+# The script writes the dmg before it reports the test suite, the binary
+# audit and the launch check. A run can therefore be red and still carry a
+# dmg worth trying -- read the "Summary" group of the build step first.
+#
+# Triggers: by hand, or a push to feat/macos that touches more than
+# documentation. Never a tag.
+name: macos
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/macos]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    name: ${{ matrix.platform }}
+    strategy:
+      # One architecture failing says nothing about the other.
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: macos-15-intel
+            platform: macos-x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          # Exact, as on the other platforms: the interpreter is bundled.
+          python-version: "3.12.10"
+          # pip's download cache only; the venv is created fresh every time.
+          cache: pip
+          cache-dependency-path: packaging/build-lock-${{ matrix.platform }}.txt
+
+      - name: Version
+        run: |
+          # Never a release version: the app treats "dev-<sha>" as a
+          # development build and does not look for updates.
+          short="${GITHUB_SHA:0:7}"
+          echo "LT_VERSION=dev-$short" >> "$GITHUB_ENV"
+          echo "LT_COMMIT=$short" >> "$GITHUB_ENV"
+
+      - name: Build, sign, test and package
+        # The script bounds each of its own waits; this is the ceiling over
+        # all of them.
+        timeout-minutes: 80
+        run: bash packaging/ci/macos-build.sh
+
+      - name: Upload the dmg and its checksum
+        # Also after a failure the script only reported at the end.
+        if: ${{ !cancelled() && hashFiles('out/*.dmg') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: LM_LabelingTool-${{ matrix.platform }}-${{ env.LT_VERSION }}
+          path: out/*
+          if-no-files-found: error
+          # A dmg is already compressed.
+          compression-level: 0
+          retention-days: 7
+
+      # Logs, the installed package list, the binary audit and -- when the
+      # runner's screen session allows it -- a screenshot of the sign-in
+      # window.
+      - name: Upload diagnostics and the sign-in screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-diag-${{ matrix.platform }}-${{ env.LT_VERSION }}
+          path: diag/*
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,5 +1,5 @@
-"""Render labeling_tool/resources/icon.ico and icon-16/32/48/256.png from
-the LM letter mark.
+"""Render labeling_tool/resources/icon.ico, icon-16/32/48/256.png and
+icon.icns (the macOS .app icon) from the LM letter mark.
 
 Kept as a script rather than a one-off command so the icons can be rebuilt
 identically later. Drawn directly with Pillow: no SVG rasteriser is
@@ -86,6 +86,35 @@ def render(px: int) -> Image.Image:
 # taskbar icon size.
 PNG_SIZES = (16, 32, 48, 256)
 
+# Every size Pillow's ICNS writer stores (ic07..ic14 are 128, 256, 512, 1024
+# and the @2x entries 32, 64, 256, 512). All of them are handed over
+# pre-rendered: a size left out would be a plain resize of the base image.
+ICNS_SIZES = (32, 64, 128, 256, 512, 1024)
+# macOS draws an app icon edge to edge in its slot, and Apple's own template
+# keeps the shape inside 824 of 1024 px with transparent margin around it.
+# Without that margin this icon looks a size larger than every neighbour in
+# the Dock and in Finder.
+ICNS_SHAPE = 824 / 1024
+
+
+def render_mac(px: int) -> Image.Image:
+    """The mark at Apple's proportions: render() scaled into the centre of a
+    transparent px-by-px canvas."""
+    # render() itself leaves 3.1% of transparent inset on each side (1.5% at
+    # the small sizes, where one pixel either way is not worth a branch), so
+    # its canvas is that much larger than the shape it draws.
+    inner = max(1, round(px * ICNS_SHAPE / (1 - 2 * 0.031)))
+    canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    offset = (px - inner) // 2
+    canvas.paste(render(inner), (offset, offset))
+    return canvas
+
+
+def write_icns(out: Path) -> None:
+    """Pillow writes ICNS on any OS, so this needs no Mac (and no iconutil)."""
+    imgs = [render_mac(px) for px in ICNS_SIZES]
+    imgs[-1].save(out, format="ICNS", append_images=imgs[:-1])
+
 
 def main() -> None:
     resources = Path(__file__).resolve().parents[1] / "labeling_tool" / "resources"
@@ -109,6 +138,12 @@ def main() -> None:
         png_out = resources / f"icon-{px}.png"
         render(px).save(png_out, format="PNG")
         print(f"wrote {png_out} at {px}px")
+
+    # The .app icon (packaging/labeling_tool.spec, BUNDLE(icon=...)). Only
+    # the bundle uses it: at runtime Qt still takes the PNGs above.
+    icns_out = resources / "icon.icns"
+    write_icns(icns_out)
+    print(f"wrote {icns_out} with sizes {list(ICNS_SIZES)}")
 
 
 if __name__ == "__main__":

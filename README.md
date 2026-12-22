@@ -35,6 +35,24 @@ sudo dpkg -i lm-labeling-tool_<버전>_amd64.deb
 
 애플리케이션 메뉴에서 **LM Labeling Tool** 을 실행합니다.
 
+### macOS (테스트 빌드)
+
+> macOS 버전은 아직 **테스트 빌드**입니다. Releases 페이지에는 올라가 있지 않으며, 테스트 빌드는 자동 업데이트를 받지 않습니다.
+
+macOS 13 이상이 필요합니다. 파일은 저장소의 **Actions → macos** 실행 결과 아래쪽 **Artifacts** 에서 받습니다(GitHub 로그인 필요). 받은 zip을 풀면 dmg가 나옵니다.
+
+| Mac | 받을 파일 | 비고 |
+|---|---|---|
+| Apple Silicon (M 시리즈) | `LM_LabelingTool-v<버전>-macos-arm64.dmg` | |
+| Intel | `LM_LabelingTool-v<버전>-macos-x86_64.dmg` | Few-shot 라벨링은 포함되지 않습니다 |
+
+1. dmg를 열고 **LM_LabelingTool** 을 **응용 프로그램(Applications)** 폴더로 끌어다 놓습니다.
+2. 응용 프로그램 폴더에서 **LM_LabelingTool** 을 더블클릭합니다. Apple이 확인할 수 없다는 경고가 나오면 경고 창을 닫습니다(휴지통으로 이동하지 않습니다).
+3. **시스템 설정 → 개인정보 보호 및 보안** 을 열고, 아래쪽 「보안」 항목에서 **「확인 없이 열기」(Open Anyway)** 를 누른 뒤 암호를 입력합니다.
+4. 다음부터는 더블클릭만으로 실행됩니다.
+
+Apple 개발자 서명과 공증을 거치지 않은 빌드이기 때문에 처음 한 번만 위 절차가 필요합니다.
+
 ## 업데이트
 
 프로그램이 **시작할 때와 실행 중 4시간마다** 새 버전을 확인합니다. 직접 확인하려면 로그인 화면의 「업데이트 확인」을 누르세요.

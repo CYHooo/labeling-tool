@@ -35,6 +35,24 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 在应用程序菜单中运行 **LM Labeling Tool**。
 
+### macOS（测试版）
+
+> macOS 版目前还是**测试版**，尚未放到 Releases 页面，测试版也不会收到自动更新。
+
+需要 macOS 13 或更高版本。文件在仓库的 **Actions → macos** 运行结果页面底部的 **Artifacts** 中下载（需要登录 GitHub），解压下载的 zip 即可得到 dmg。
+
+| Mac | 下载的文件 | 说明 |
+|---|---|---|
+| Apple Silicon（M 系列） | `LM_LabelingTool-v<版本>-macos-arm64.dmg` | |
+| Intel | `LM_LabelingTool-v<版本>-macos-x86_64.dmg` | 不包含 Few-shot 标注 |
+
+1. 打开 dmg，把 **LM_LabelingTool** 拖入**应用程序（Applications）**文件夹。
+2. 在应用程序文件夹中双击 **LM_LabelingTool**。出现 Apple 无法验证的提示时，关闭提示（不要移到废纸篓）。
+3. 打开**系统设置 → 隐私与安全性**，在下方的「安全性」一栏点击**「仍要打开」（Open Anyway）**，然后输入密码。
+4. 之后直接双击即可运行。
+
+这个版本没有经过 Apple 开发者签名和公证，所以第一次打开时需要以上步骤，只需做一次。
+
 ## 更新
 
 程序会在**启动时以及运行中每 4 小时**检查一次新版本。想手动检查，可以点击登录界面的「检查更新」。
