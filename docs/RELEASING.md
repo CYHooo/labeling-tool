@@ -112,7 +112,7 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 
 页面正文由 `packaging/release_notes.py` 自动生成，全部为韩语：
 
-1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb 直链）；
+1. 顶部是下载表格（Windows 的 EXE、Ubuntu 的 deb、macOS 两个 dmg 的直链）；
 2. 下面是 tag 注释正文，位于 `<!-- notes:start -->` 与 `<!-- notes:end -->` 之间
    （标题由注释自己写，例如 `## 주요 변경 사항`；生成器不再另加标题，也不再附文件说明）；
 3. 最下面是 GitHub 自动列出的 Assets。
