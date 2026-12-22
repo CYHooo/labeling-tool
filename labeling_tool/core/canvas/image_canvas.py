@@ -104,6 +104,7 @@ class ImageCanvas(QWidget):
 
         # ----- SAM point selection -----
         self.sam_mode: bool = False
+        self.read_only = False      # looked at only: see set_read_only
         self._sam_predictor = None                 # injected; None = unavailable
         self._sam_crack_predictor = None           # for line classes (the crack)
         self._origin_bgr: np.ndarray | None = None  # kept for predictor.set_image
@@ -273,13 +274,26 @@ class ImageCanvas(QWidget):
         return self._step(self._history.redo)
 
     def _step(self, apply) -> bool:
-        if self._brushing or not apply(self._masks()):
+        if self.read_only or self._brushing or not apply(self._masks()):
             return False
         self._touch_mask()
         self.mask_edited.emit()
         self.history_changed.emit()
         self.update()
         return True
+
+    def set_read_only(self, on: bool) -> None:
+        """A photo that may be looked at but not changed: clicks do nothing
+        in any tool and the cursor says so. Zooming (wheel) and moving the
+        view (middle button, Ctrl + drag) still work."""
+        if on:
+            self.finish_brush_stroke()
+            self.bbox_interaction.on_release()
+            self._mouse_pos_widget = None           # no brush circle
+        self.read_only = bool(on)
+        if not self._panning:
+            self._restore_mode_cursor()
+        self.update()
 
     # Public API for bbox
     def set_bbox_padding_px(self, px: float) -> None:
@@ -290,7 +304,7 @@ class ImageCanvas(QWidget):
         if not enabled:
             self.bbox_interaction.in_progress_clicks = []
             self.bbox_interaction.selected_idx = None
-            self.unsetCursor()
+            self._restore_mode_cursor()
         self.update()
 
     # ----- internal scale-aware helpers for bbox handles -----
@@ -318,10 +332,7 @@ class ImageCanvas(QWidget):
         """Enter/leave manual 2-point scale measurement mode."""
         self.measure_mode = bool(enabled)
         self._measure_points = []
-        if enabled:
-            self.setCursor(Qt.CrossCursor)
-        else:
-            self.unsetCursor()
+        self._restore_mode_cursor()
         self.update()
 
     def set_sam_predictor(self, predictor, crack=None) -> None:
@@ -771,12 +782,15 @@ class ImageCanvas(QWidget):
         if (event.button() == Qt.MiddleButton
                 or (event.button() == Qt.LeftButton
                     and (event.modifiers() & Qt.ControlModifier
-                         or self._is_view_only()))):
+                         or (self._is_view_only() and not self.read_only)))):
             self._panning = True
             self._pan_button = event.button()
             self._pan_start_widget = (event.x(), event.y())
             self._pan_start_offset = QPoint(self.viewport.offset)
             self.setCursor(Qt.ClosedHandCursor)
+            return
+
+        if self.read_only:
             return
 
         inside = self._in_image(ix, iy)
@@ -843,7 +857,9 @@ class ImageCanvas(QWidget):
                     or self.measure_mode)
 
     def _restore_mode_cursor(self) -> None:
-        if self.measure_mode:
+        if self.read_only:
+            self.setCursor(Qt.ForbiddenCursor)
+        elif self.measure_mode:
             self.setCursor(Qt.CrossCursor)
         else:
             self.unsetCursor()
@@ -859,6 +875,8 @@ class ImageCanvas(QWidget):
             dy = event.y() - self._pan_start_widget[1]
             self.viewport.pan_to(self._pan_start_offset, dx, dy)
             self.update()
+            return
+        if self.read_only:
             return
 
         if self.bbox_mode:

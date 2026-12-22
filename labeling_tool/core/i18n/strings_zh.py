@@ -110,7 +110,7 @@ STRINGS = {
     "upload_surface_summary": "拍摄面已修改 {n} 张",
     "upload_skipped_summary": "服务器上已无的照片 {n} 张（不再上传）",
     "server_missing_label":  "服务器上已无",
-    "server_missing_tip":    "该照片已被其他人从服务器删除，修改内容只保留在本机",
+    "server_missing_tip":    "该照片已从服务器删除，只能查看，不能修改",
     "photo_refresh_failed":  "未能刷新照片编号，重新获取任务即可更新。",
     "measure_dialog_title":  "手动比例尺",
     "measure_dialog_label":  "测量线段的实际长度 (cm):",

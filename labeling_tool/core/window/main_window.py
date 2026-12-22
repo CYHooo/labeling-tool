@@ -320,8 +320,26 @@ class MainWindow(QMainWindow):
 
     def _toggle_mode_shortcut(self, btn):
         """B / X: toggle a tool's mode, unless the tool is unavailable."""
-        if btn.isEnabled():
+        if btn.isEnabled() and not self.canvas.read_only:
             btn.toggle()
+
+    def _is_read_only(self, filename: str) -> bool:
+        """Whether this photo may only be looked at. Overridable."""
+        return False
+
+    def _apply_read_only(self) -> None:
+        """Lock or unlock editing for the photo on screen. The chosen tool
+        stays chosen, so it is back on the next photo that can be edited.
+        Work still open when the photo on screen gets locked is confirmed
+        first, like on leaving it: it is kept on this PC."""
+        locked = (0 <= self.current_idx < len(self.image_files)
+                  and self._is_read_only(self.image_files[self.current_idx]))
+        if locked and not self.canvas.read_only:
+            self.canvas.finish_brush_stroke()
+            self._confirm_pending_edits()
+        self.canvas.set_read_only(locked)
+        for widget in (self._tool_picker, self.btn_save, self._btn_measure):
+            widget.setEnabled(not locked)
 
     def _on_photo_saved(self, filename: str) -> None:
         """A changed photo was written to disk. Overridable."""
@@ -417,6 +435,8 @@ class MainWindow(QMainWindow):
 
     def _on_brush_reset(self):
         """Reload the detected mask for the current image, discarding edits."""
+        if self.canvas.read_only:
+            return
         if self.current_idx < 0:
             self.status.showMessage(self.tr_("brush_no_image"))
             return
@@ -702,6 +722,8 @@ class MainWindow(QMainWindow):
     def _on_brush_save(self):
         """S / Ctrl+S / the save button: what is still unconfirmed (a SAM
         selection, repair-area points) is confirmed first, then saved."""
+        if self.canvas.read_only:
+            return
         notice = (self._confirm_pending_edits()
                   if 0 <= self.current_idx < len(self.image_files) else None)
         ok = self._save_all_artifacts(silent=False)
@@ -741,7 +763,7 @@ class MainWindow(QMainWindow):
             self.tr_("btn_bbox_off") if checked else self.tr_("btn_bbox_on"))
 
     def _on_bbox_commit(self):
-        if not self.canvas.bbox_mode:
+        if not self.canvas.bbox_mode or self.canvas.read_only:
             return
         if self.canvas.bbox_padding_px <= 0:
             self.status.showMessage(self.tr_("bbox_no_scale"))
@@ -760,7 +782,7 @@ class MainWindow(QMainWindow):
             self.canvas.update()
 
     def _on_bbox_delete(self):
-        if not self.canvas.bbox_mode:
+        if not self.canvas.bbox_mode or self.canvas.read_only:
             return
         if self.canvas.bbox_interaction.delete_selected():
             self._mark_bbox_edited()
@@ -770,8 +792,8 @@ class MainWindow(QMainWindow):
         self._mark_bbox_edited()
 
     def _mark_bbox_edited(self):
-        if self.current_idx < 0:
-            return
+        if self.current_idx < 0 or self.canvas.read_only:
+            return      # boxes fitted for display are not an edit there
         fname = self.image_files[self.current_idx]
         if not self._bbox_edited.get(fname):
             self._bbox_edited[fname] = True
@@ -1085,6 +1107,7 @@ class MainWindow(QMainWindow):
             return
 
         self.current_idx = idx
+        self._apply_read_only()
         # A pending refit offer is only meaningful for an in-place save; drop it
         # on navigation so a deferred async result can't pop the dialog on return.
         self._offer_refit_for = None
@@ -1160,7 +1183,9 @@ class MainWindow(QMainWindow):
 
         self._refresh_list_colors()
         self._update_status_for_current()
-        if notice:
+        if self.canvas.read_only:
+            self.status.showMessage(self.tr_("server_missing_tip"))
+        elif notice:
             self.status.showMessage(notice)
 
     def _has_unconfirmed_edits(self) -> bool:
