@@ -81,13 +81,15 @@ class Sam2OnnxPredictor:
         return select_mask(masks[None], iou)
 
 
-def load(kind: str) -> Sam2OnnxPredictor:
+def load(kind: str, threads: int = 0) -> Sam2OnnxPredictor:
+    """Open a model; `threads` = 0 lets onnxruntime use every core."""
     import onnxruntime as ort                   # lazy: only once SAM is used
 
     options = ort.SessionOptions()
     # The arena keeps ~1.6 GB per model after the first run; without it a
     # model needs ~0.5 GB and runs just as fast.
     options.enable_cpu_mem_arena = False
+    options.intra_op_num_threads = threads
     encoder, decoder = (
         ort.InferenceSession(str(p), options, providers=["CPUExecutionProvider"])
         for p in model_paths(kind))
@@ -98,14 +100,15 @@ class LazySam2Predictor:
     """Opens its model on the first set_image(), so a window opens without
     waiting for models that may never be used."""
 
-    def __init__(self, kind: str):
+    def __init__(self, kind: str, threads: int = 0):
         self._kind = kind
+        self._threads = threads
         self.crop_px = CROP_PX[kind]
         self._predictor: Sam2OnnxPredictor | None = None
 
     def set_image(self, bgr: np.ndarray) -> None:
         if self._predictor is None:
-            self._predictor = load(self._kind)
+            self._predictor = load(self._kind, self._threads)
         self._predictor.set_image(bgr)
 
     def predict(self, points_xy, labels) -> np.ndarray:

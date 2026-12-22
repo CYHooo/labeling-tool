@@ -15,8 +15,8 @@
 
 | 系统 | 下载的文件 | 大小 |
 |---|---|---|
-| Windows 10 / 11（64 位） | `LM_LabelingTool-Setup-v<版本>.exe` | 约 1.6 GB |
-| Ubuntu 22.04 / 24.04（64 位） | `lm-labeling-tool_<版本>_amd64.deb` | 约 1.8 GB |
+| Windows 10 / 11（64 位） | `LM_LabelingTool-Setup-v<版本>.exe` | 约 250 MB |
+| Ubuntu 22.04 / 24.04（64 位） | `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB |
 
 ## 安装
 
@@ -46,12 +46,7 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 
 ## 使用方法
 
-登录后的任务界面有两个标签页。
-
-| 标签页 | 用途 |
-|---|---|
-| **标注** | 从服务器获取新任务，或继续本机已有的任务，标注后上传。 |
-| **Few-shot 标注** | 基于 SAM2.1 的多类别标注。第一次打开时下载一次模型（约 308 MB）。 |
+登录后会打开任务列表。可以从服务器获取新任务，或继续本机已有的任务，标注后上传。
 
 ### 1. 登录与打开任务
 
@@ -73,11 +68,14 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 | **画笔** | 大致画出裂缝，松开鼠标后会自动整理成 1px 中心线。要保留实际宽度，请打开「精细标注 (保留粗细)」。 |
 | **修补区域** | 用可旋转的矩形（OBB）标出修补区域，重叠部分只计算一次。 |
 | **比例尺 (px/cm)** | 直接使用服务器计算的值。需要修正时用「手动测量」：点击参考线的两个端点并输入实际长度。 |
-| **SAM 分割** | 左键（加入）、右键（排除）自动框出区域，点击「确认」按所选类别（面状）写入。也可按 Enter 确认；Ctrl+Z 撤回上一个点，Esc 取消全部未确认的点。未确认时按 S 或切换到其他照片会自动确认。 |
+| **SAM 分割（裂缝）** | 类别选「裂缝」，在裂缝上点一下，就会按实际宽度选中相连的裂缝；右键排除。只选中一部分时，可以继续点，或把方式改为「两点描线」，沿裂缝依次点击（自动连成 1px 线）。细裂缝可能偏粗 1～2px，需要准确宽度时请检查。 |
+| **SAM 分割（剥落 · 自定义类别）** | 左键（加入）、右键（排除）自动框出区域，点击「确认」按所选类别（面状）写入。也可按 Enter 确认；Ctrl+Z 撤回上一个点，Esc 取消全部未确认的点。未确认时按 S 或切换到其他照片会自动确认。 |
 | **高亮 / 15cm 边界** | 预览裂缝周围的高亮和修补区域的 15cm 边界。 |
 | **拍摄面** | 在「显示 · 比例尺」中查看照片的拍摄面（地面 / 墙面 / 天花板）和拍摄角度，不对时用按钮修改。拍摄面由服务器判定，没有值时显示「未知」。图片列表的「面」列也会显示，修改过的值为琥珀色。上传时只发送拍摄面，不重新上传图片。 |
 | **删除照片** | 用有删除权限的服务器账号登录后，图片列表每行末尾会出现垃圾桶按钮。确认后立即从服务器删除原图和标注结果，无法恢复。只有服务器确认删除的照片才会从本机删除，随后重新获取照片编号。上传进行中不能删除。 |
 | **照片编号** | 每次打开任务都会获取服务器当前的照片编号。服务器上已删除的照片显示「服务器上已无」，不显示编号（`<任务 ID>-—`）。 |
+
+不需要 GPU。在新位置第一次点击需要约 1 秒分析，之后在同一位置点击会立即生效。
 
 切换图像时会自动保存，也可以点击「保存」（S）手动保存。
 
@@ -119,7 +117,6 @@ pip install -r requirements.txt
 ./run.sh                           # Windows: run.bat
 ```
 
-- 测试：先 `pip install -r requirements-dev.txt`，再运行 `QT_QPA_PLATFORM=offscreen python -m pytest tests labeling_tool/tests annotation_tool/tests -q`
-- Few-shot 工具：[`annotation_tool/USAGE.md`](annotation_tool/USAGE.md)
+- 测试：先 `pip install -r requirements-dev.txt`，再运行 `QT_QPA_PLATFORM=offscreen python -m pytest tests labeling_tool/tests -q`
 - 发布流程：[`docs/RELEASING.md`](docs/RELEASING.md)
 - 界面术语：[`docs/i18n-glossary.md`](docs/i18n-glossary.md)

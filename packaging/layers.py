@@ -154,8 +154,8 @@ def compute_runtime_id(dist_dir: Path, platform: str | None = None) -> str:
     survive that.
 
     Measuring the build directly also means nobody has to judge which config
-    affects the runtime layer: adding a dependency, upgrading torch or
-    excluding a CUDA library all change the listing, while editing an icon
+    affects the runtime layer: adding a dependency, upgrading one or
+    replacing a SAM model all change the listing, while editing an icon
     path in the spec does not.
 
     The trade-off is on record in

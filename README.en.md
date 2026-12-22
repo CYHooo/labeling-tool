@@ -15,8 +15,8 @@ Workflow: **Log in → Fetch a new job → Label → Upload to EC2**
 
 | System | File | Size |
 |---|---|---|
-| Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<version>.exe` | about 1.6 GB |
-| Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<version>_amd64.deb` | about 1.8 GB |
+| Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<version>.exe` | about 250 MB |
+| Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<version>_amd64.deb` | about 250 MB |
 
 ## Install
 
@@ -46,12 +46,7 @@ The app checks for a new version **at startup and every 4 hours while running**.
 
 ## How to use
 
-After logging in, the jobs screen has two tabs.
-
-| Tab | Purpose |
-|---|---|
-| **Labeling** | Fetch a new job from the server, or continue one already on this PC; label it and upload it. |
-| **Few-shot labeling** | Multi-class labeling with SAM2.1. The model (about 308 MB) downloads once, the first time you open it. |
+After signing in, the job list opens. Fetch a new job from the server, or continue a job already on this PC, then label and upload it.
 
 ### 1. Log in and open a job
 
@@ -73,11 +68,14 @@ The top of the right panel shows the job ID, inspection name and photo count; "?
 | **Brush** | Draw a crack roughly; when you release the mouse it becomes a 1 px centerline. Turn on "Fine (keep width)" to keep the drawn width. |
 | **Repair area** | Mark repair regions with rotatable rectangles (OBB). Overlaps are counted once. |
 | **Scale (px/cm)** | Uses the value the server computed. To correct it, use "Measure": click two points of a reference line and enter its real length. |
-| **SAM segment** | Left-click to include and right-click to exclude; the region is found automatically. "Confirm" records it as the chosen (area) category; Enter also confirms. Ctrl+Z undoes the last point and Esc clears all unconfirmed points. Pressing S or moving to another photo confirms an unconfirmed selection automatically. |
+| **SAM segment (cracks)** | Choose the "Crack" category and click a crack once: the connected crack is selected at its width. Right-click to exclude. If only part is selected, keep clicking, or switch the method to "Trace" and click along the crack (the points are joined by a 1 px line). Fine cracks can come out 1-2 px too wide, so check them when the width matters. |
+| **SAM segment (spalling · your own categories)** | Left-click to include and right-click to exclude; the region is found automatically. "Confirm" records it as the chosen (area) category; Enter also confirms. Ctrl+Z undoes the last point and Esc clears all unconfirmed points. Pressing S or moving to another photo confirms an unconfirmed selection automatically. |
 | **Highlight / 15cm zone** | Preview the highlight around cracks and the 15 cm boundary around repair areas. |
 | **Surface** | "Display · Scale" shows the photo's surface (Floor / Wall / Ceiling) and the shooting angle; if the surface is wrong, fix it with the buttons. The server decides the surface; with no value it shows "Unknown". The image list shows it in the "Side" column, with corrected values in amber. An upload sends only the surface, not the images again. |
 | **Delete photo** | Signed in with a server account allowed to delete photos, each row of the image list ends in a trash button. After you confirm, the original photo and its labels are deleted on the server at once, for good. Only a delete the server confirms removes the photo from this PC; the photo numbers are then fetched again. Photos cannot be deleted while an upload runs. |
 | **Photo numbers** | Opening a job takes the server's current photo numbers. A photo deleted on the server shows "Not on server" and no number (`<job id>-—`). |
+
+No GPU is needed. The first click in a new place takes about a second to analyse; further clicks there are immediate.
 
 Your work is saved automatically when you move to another image; "Save" (S) saves it on demand.
 
@@ -119,7 +117,6 @@ pip install -r requirements.txt
 ./run.sh                           # Windows: run.bat
 ```
 
-- Tests: `pip install -r requirements-dev.txt`, then `QT_QPA_PLATFORM=offscreen python -m pytest tests labeling_tool/tests annotation_tool/tests -q`
-- Few-shot tool: [`annotation_tool/USAGE.md`](annotation_tool/USAGE.md)
+- Tests: `pip install -r requirements-dev.txt`, then `QT_QPA_PLATFORM=offscreen python -m pytest tests labeling_tool/tests -q`
 - Release process: [`docs/RELEASING.md`](docs/RELEASING.md) (Chinese)
 - UI terminology: [`docs/i18n-glossary.md`](docs/i18n-glossary.md)

@@ -106,7 +106,7 @@ def test_crop_sizes_per_model():
 def test_lazy_predictor_opens_no_session_until_set_image(monkeypatch):
     opened = []
 
-    def fake_load(kind):
+    def fake_load(kind, threads):
         opened.append(kind)
         return _make()[0]
 
@@ -163,3 +163,14 @@ def test_bundled_generic_model_selects_an_area():
     want = np.zeros((600, 800), bool)
     want[200:400, 300:500] = True
     assert (m & want).sum() / (m | want).sum() > 0.8
+
+
+def test_the_thread_count_reaches_both_sessions(monkeypatch):
+    import onnxruntime as ort
+    seen = []
+    monkeypatch.setattr(ort, "InferenceSession", lambda path, options, providers: seen.append(
+        (options.intra_op_num_threads, options.enable_cpu_mem_arena, providers)))
+    S.load("crack", threads=3)
+    S.load("generic")                                          # 0 = onnxruntime decides
+    cpu = ["CPUExecutionProvider"]
+    assert seen == [(3, False, cpu)] * 2 + [(0, False, cpu)] * 2
