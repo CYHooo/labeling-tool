@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from PIL import Image
+import pytest
 from PyQt5.QtCore import QSize
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication
@@ -137,6 +138,8 @@ def test_small_png_keeps_the_small_branch_tuning_not_a_256px_downscale():
     spec = importlib.util.spec_from_file_location("make_icon", make_icon_path)
     make_icon = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(make_icon)
+    if not Path(make_icon.FONT).is_file():
+        pytest.skip("the icons are drawn on Linux, with a font this machine lacks")
 
     from PIL import ImageChops
 
