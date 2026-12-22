@@ -1,49 +1,74 @@
-# Can the onnxruntime that brings GPU support start on every platform?
-# Publishes nothing. Temporary: goes away before feat/gpu-sam is merged.
-name: gpu-probe
+# Test builds of feat/gpu-sam for real Windows PCs and Macs. Publishes
+# nothing. Temporary: goes away before the branch is merged.
+name: gpu-test-build
 
 on:
   push:
     branches: [feat/gpu-sam]
-    paths: [.github/workflows/gpu-probe.yml, tools/probe_gpu_runtime.py]
 
 permissions:
   contents: read
 
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [windows-latest, windows-2022, ubuntu-22.04, macos-15]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+  macos:
+    uses: ./.github/workflows/macos.yml
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      QT_QPA_PLATFORM: offscreen
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12.10"
-      - run: pip install numpy==1.26.4 opencv-python-headless==4.11.0.86 PyQt5==5.15.11 onnxruntime==1.32.0 onnxruntime-ep-webgpu==0.6.0
-      - name: onnxruntime before Qt
-        run: python tools/probe_gpu_runtime.py ort-first
-      - name: Qt before onnxruntime
-        if: always()
-        run: python tools/probe_gpu_runtime.py qt-first
-      # PyQt5 5.15 brings a msvcp140.dll from 2019; whichever copy loads first
-      # serves the whole process, and onnxruntime 1.32 needs a current one.
-      - name: Qt first, with a current VC runtime in its place
-        if: always() && runner.os == 'Windows'
-        shell: pwsh
+          cache: pip
+          cache-dependency-path: packaging/build-lock.txt
+      - name: Install the locked packages
         run: |
-          pip install msvc-runtime
-          $qt = python -c "import PyQt5, os; print(os.path.join(os.path.dirname(PyQt5.__file__), 'Qt5', 'bin'))"
-          foreach ($dir in $qt, (python -c "import sys; print(sys.prefix)"), "$env:SystemRoot\System32") {
-            Get-ChildItem $dir -Recurse -Depth 1 -Include msvcp140*.dll, vcruntime140*.dll, concrt140.dll -ErrorAction SilentlyContinue |
-              ForEach-Object { "$($_.FullName) $($_.VersionInfo.FileVersion)" }
-          }
-          $new = python -c "import sys, pathlib; print(next(p for p in pathlib.Path(sys.prefix).rglob('msvcp140.dll') if 'PyQt5' not in str(p)))"
-          foreach ($old in Get-ChildItem $qt -Filter *140*.dll) {
-            $from = Join-Path (Split-Path $new) $old.Name
-            if (Test-Path $from) { Copy-Item $from $old.FullName -Force; "replaced $($old.Name)" }
-          }
-          python tools/probe_gpu_runtime.py qt-first
+          python -m venv "$env:RUNNER_TEMP\buildenv"
+          "$env:RUNNER_TEMP\buildenv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & "$env:RUNNER_TEMP\buildenv\Scripts\python.exe" -m pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt -r requirements-dev.txt pyinstaller==6.22.3
+          if ($LASTEXITCODE -ne 0) { throw "install failed" }
+      - name: Tests
+        run: |
+          python -m pytest tests labeling_tool/tests -q -p no:cacheprovider --tb=short 2>&1 | Tee-Object tests.log
+          $code = $LASTEXITCODE
+          Get-Content tests.log | Select-String -Pattern '^(FAILED|ERROR) |^E  |passed|failed' | Select-Object -Last 30 | ForEach-Object { "::notice title=tests::$_" }
+          if ($code -ne 0) { throw "tests failed" }
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: |
+          pyinstaller --noconfirm --log-level WARN packaging/labeling_tool.spec
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          $rt = python packaging/layers.py runtime-id dist/LM_LabelingTool
+          @{ version = "dev-" + $env:GITHUB_SHA.Substring(0,7); variant = 'full'; runtime = $rt; commit = $env:GITHUB_SHA.Substring(0,7) } | ConvertTo-Json -Compress | Set-Content dist\LM_LabelingTool\build-info.json -Encoding utf8
+          Get-ChildItem dist\LM_LabelingTool -Recurse -Include msvcp140*.dll, vcruntime140*.dll | ForEach-Object { "::notice title=runtime::$($_.FullName.Substring($PWD.Path.Length)) $($_.VersionInfo.FileVersion)" }
+      - name: Run the packaged app
+        if: ${{ !cancelled() }}
+        run: |
+          . packaging/ci/bounded.ps1
+          $dir = "dist\LM_LabelingTool"; $exe = "$dir\LM_LabelingTool.exe"
+          $code = Invoke-Bounded -Path $exe -CallArgs @("--selftest=full") -TimeoutSec 300 -What "selftest"
+          Get-Content $dir\selftest.log | Select-String "FAIL|GPU|ONNX|RESULT" | ForEach-Object { "::notice title=selftest::$_" }
+          Remove-Item $dir\selftest.log
+          $out = "$env:RUNNER_TEMP\gpu.json"
+          $null = Invoke-Bounded -Path $exe -CallArgs @("--gpu-check=$out") -TimeoutSec 120 -What "gpu check"
+          "::notice title=gpu check::$(if (Test-Path $out) { Get-Content $out } else { 'no result' })"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 60
+          "::notice title=app::still running after 60 s: $(-not $app.HasExited)"
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          Get-ChildItem $dir -Recurse -Filter app.log | Get-Content | Select-String "SAM runs|SAM on" | ForEach-Object { "::notice title=app::$_" }
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $dir\logs, $dir\gpu-state.json, $dir\gpu-running, $dir\ui-settings.json, $dir\data
+          if ($code -ne 0) { throw "selftest failed" }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: LM_LabelingTool-windows-gpu-test
+          path: dist/LM_LabelingTool
+          retention-days: 14
