@@ -309,17 +309,16 @@ class ViewerMainWindow(CoreMainWindow):
         self._apply_class_registry(merged, status)
 
     def _init_sam(self):
-        """Load the MobileSAM predictor and wire it to the canvas; if it's
-        unavailable (onnxruntime/models missing), disable the SAM toggle."""
-        from labeling_tool.core.sam.predictor import MobileSamPredictor
-        predictor = None
-        try:
-            predictor = MobileSamPredictor.try_load()
-        except Exception:
-            predictor = None
-        self.canvas.set_sam_predictor(predictor)
+        """Wire the SAM2.1 predictors to the canvas (each opens its model on
+        first use); without the model files, disable the SAM toggle."""
+        from labeling_tool.core.sam import sam2_predictor
+        available = sam2_predictor.models_available()
+        if available:
+            self.canvas.set_sam_predictor(
+                sam2_predictor.LazySam2Predictor("generic"),
+                crack=sam2_predictor.LazySam2Predictor("crack"))
         btn = getattr(self, "_btn_sam_toggle", None)
-        if btn is not None and predictor is None:
+        if btn is not None and not available:
             btn.setEnabled(False)
             self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
         self._refresh_tools()

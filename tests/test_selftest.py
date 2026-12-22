@@ -7,6 +7,7 @@ def test_full_reports_missing_module(monkeypatch, tmp_path):
     monkeypatch.setattr(selftest, "user_data_home", lambda: tmp_path)
     monkeypatch.setattr(selftest, "COMMON_MODULES", ())
     monkeypatch.setattr(selftest, "_check_onnx", lambda: None)
+    monkeypatch.setattr(selftest, "_check_sam_inference", lambda: None)
     monkeypatch.setattr(selftest, "_check_login_dialog", lambda: None)
     monkeypatch.setattr(selftest, "FULL_MODULES", ("definitely_missing_mod_xyz",))
     monkeypatch.setattr(selftest, "_check_sam2_cfg", lambda: None)
@@ -23,6 +24,7 @@ def test_full_checks_fewshot_available(monkeypatch, tmp_path):
     monkeypatch.setattr(selftest, "COMMON_MODULES", ())
     monkeypatch.setattr(selftest, "FULL_MODULES", ())
     monkeypatch.setattr(selftest, "_check_onnx", lambda: None)
+    monkeypatch.setattr(selftest, "_check_sam_inference", lambda: None)
     monkeypatch.setattr(selftest, "_check_login_dialog", lambda: None)
     monkeypatch.setattr(selftest, "_check_sam2_cfg", lambda: None)
     monkeypatch.setattr(selftest, "_check_backend", lambda: None)
@@ -121,3 +123,9 @@ def test_a_finished_run_leaves_no_hang_file(monkeypatch, tmp_path):
     monkeypatch.setattr(selftest, "_checks", lambda variant: iter([("ok", lambda: None)]))
     assert selftest.run_selftest("full") == 0
     assert not (tmp_path / "selftest-hang.txt").exists()
+
+
+def test_full_runs_both_sam_models_and_the_tracer():
+    checks = dict(selftest._checks("full"))
+    checks["SAM2.1 ONNX models"]()
+    checks["SAM2.1 ONNX inference"]()

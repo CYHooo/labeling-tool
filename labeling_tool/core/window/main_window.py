@@ -73,9 +73,6 @@ class MainWindow(QMainWindow):
 
         self.class_registry = ClassRegistry()
         self._class_sync_status = "offline"
-        # SAM moved crack -> spalling when it was turned on; leaving SAM
-        # gives crack back unless the user picked another category there.
-        self._sam_took_crack = False
 
         self._build_ui()
         self.canvas.set_class_registry(self.class_registry)
@@ -177,6 +174,10 @@ class MainWindow(QMainWindow):
         self._btn_brush_reset.setText(self.tr_("btn_brush_reset"))
         self._btn_undo.setText(self.tr_("btn_undo"))
         self._btn_redo.setText(self.tr_("btn_redo"))
+        self._lbl_sam_method.setText(self.tr_("lbl_sam_method"))
+        self._rad_sam_points.setText(self.tr_("sam_method_points"))
+        self._rad_sam_trace.setText(self.tr_("sam_method_trace"))
+        self._rad_sam_trace.setToolTip(self.tr_("sam_trace_hint"))
         self._btn_sam_commit.setText(self.tr_("btn_sam_commit"))
         self._btn_sam_cancel.setText(self.tr_("btn_sam_cancel"))
         self._btn_sam_undo.setText(self.tr_("btn_sam_undo"))
@@ -594,12 +595,11 @@ class MainWindow(QMainWindow):
         # Ids found in a photo but unknown to the registry are not listed:
         # they cannot be chosen and only show grey on the canvas.
         ok, tip = self._can_add_class()
-        for picker, disabled in ((self._class_picker_brush, frozenset()),
-                                 (self._class_picker_sam, frozenset({CRACK_ID}))):
-            shown = cur if cur not in disabled else SPALLING_ID
-            picker.set_classes(entries, shown, disabled)
+        for picker in (self._class_picker_brush, self._class_picker_sam):
+            picker.set_classes(entries, cur)
             picker.set_add_enabled(ok, tip)
             picker.retranslate(self.tr_("lbl_class"))
+        self._refresh_sam_method()
 
     def _set_current_class(self, cid: int) -> None:
         """Make `cid` the class the brush and SAM write (pickers, keys 1-9)."""
@@ -612,21 +612,43 @@ class MainWindow(QMainWindow):
             # class and put the pickers back on it.
             self._show_current_class()
             return
-        if self.canvas.sam_mode and not reg.is_area(cid):
-            cid = SPALLING_ID                      # SAM selects areas only
+        # Cracks and areas have different SAM models: an unconfirmed selection
+        # is written into the class it was made for before the class changes.
+        committed = self.canvas.leave_sam_class(cid)
         self.canvas.current_class_id = cid
         self._show_current_class()
         self.canvas.update()
-        self.status.showMessage(self.tr_(
-            "status_category_changed", cat=reg.display_name(cid, self.tr_)))
+        message = self.tr_("status_category_changed",
+                           cat=reg.display_name(cid, self.tr_))
+        if committed:
+            message = f"{self.tr_('sam_auto_committed')} · {message}"
+        self.status.showMessage(message)
 
     def _show_current_class(self) -> None:
-        """Point both pickers at the current class; the SAM picker cannot
-        show the crack line, so it shows spalling while crack is current."""
+        """Point both pickers at the current class."""
         cid = self.canvas.current_class_id
         self._class_picker_brush.set_current(cid)
-        self._class_picker_sam.set_current(
-            cid if self.class_registry.is_area(cid) else SPALLING_ID)
+        self._class_picker_sam.set_current(cid)
+        self._refresh_sam_method()
+
+    def _refresh_sam_method(self) -> None:
+        """The click / trace choice: for line classes only, and following
+        the canvas (undo can step back into the other method)."""
+        c = self.canvas
+        self._sam_method_row.setVisible(
+            not self.class_registry.is_area(c.current_class_id))
+        for radio, on in ((self._rad_sam_points, not c.sam_trace),
+                          (self._rad_sam_trace, c.sam_trace)):
+            radio.blockSignals(True)
+            radio.setChecked(on)
+            radio.blockSignals(False)
+
+    def _on_sam_method(self, trace: bool) -> None:
+        self.canvas.set_sam_trace(trace)
+        self.status.showMessage(self.tr_("sam_trace_hint" if trace else "sam_hint"))
+
+    def _on_sam_notice(self, key: str) -> None:
+        self.status.showMessage(self.tr_(key))
 
     def _select_class_by_index(self, i: int) -> None:
         """Number key i+1: the i-th class in list order; nothing if absent."""
@@ -787,13 +809,6 @@ class MainWindow(QMainWindow):
             if self._btn_measure.isChecked():
                 self._btn_measure.setChecked(False)
         self.canvas.set_sam_mode(bool(checked))
-        if checked and not self.class_registry.is_area(self.canvas.current_class_id):
-            self._set_current_class(SPALLING_ID)       # SAM selects areas only
-            self._sam_took_crack = self.canvas.current_class_id == SPALLING_ID
-        elif not checked:
-            took, self._sam_took_crack = self._sam_took_crack, False
-            if took and self.canvas.current_class_id == SPALLING_ID:
-                self._set_current_class(CRACK_ID)
         self._btn_sam_commit.setEnabled(bool(checked))
         self._btn_sam_cancel.setEnabled(bool(checked))
         self._btn_sam_undo.setEnabled(bool(checked))
@@ -851,6 +866,8 @@ class MainWindow(QMainWindow):
         list_column = build_list_column(self)
         side_panel = build_side_panel(self)
         self.canvas.history_changed.connect(self._refresh_undo_buttons)
+        self.canvas.history_changed.connect(self._refresh_sam_method)
+        self.canvas.sam_notice.connect(self._on_sam_notice)
         self._refresh_nav_tooltips()
         self._refresh_list_column_tips()
         self._refresh_tools()

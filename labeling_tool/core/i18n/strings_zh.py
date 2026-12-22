@@ -131,6 +131,18 @@ STRINGS = {
     "bbox_auto_committed": "已自动确认修补区域。",
     "bbox_auto_dropped": "没有比例尺，已丢弃未确认的修补区域点。",
     "sam_committed":   "已将 SAM 区域写入所选类别。",
+    "lbl_sam_method":
+        "方式",
+    "sam_method_points":
+        "点选",
+    "sam_method_trace":
+        "两点描线",
+    "sam_trace_hint":
+        "沿裂缝依次左键点击，自动连成线；Enter 确认，Ctrl+Z 撤回，Esc 取消。",
+    "sam_trace_too_far":
+        "两点太远，请在中间加一点。",
+    "sam_failed":
+        "SAM 运行失败，请用画笔标注。详情见日志。",
     "sam_unavailable": "SAM 不可用(缺 onnxruntime 或 models/sam/*.onnx)。",
 
     # --- fetch/progress (shared, used across future screens too) ---

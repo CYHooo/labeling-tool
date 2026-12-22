@@ -63,9 +63,8 @@ def refreshes(monkeypatch):
 def _window(tmp_path, monkeypatch, client=None, user=None):
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path / "settings")
     i18n.set_language("ko")
-    from labeling_tool.core.sam import predictor as sam_predictor
-    monkeypatch.setattr(sam_predictor.MobileSamPredictor, "try_load",
-                        classmethod(lambda cls: None))
+    from labeling_tool.core.sam import sam2_predictor
+    monkeypatch.setattr(sam2_predictor, "models_available", lambda: False)
     ws = Workspace(root=tmp_path, session_id=45)
     ws.ensure()
     manifest = Manifest(session_id=45, base=BASE)

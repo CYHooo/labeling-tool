@@ -136,6 +136,18 @@ STRINGS = {
     "bbox_auto_committed": "확정하지 않은 보수 구역을 확정했습니다.",
     "bbox_auto_dropped": "축척이 없어 확정하지 않은 보수 구역 점을 버렸습니다.",
     "sam_committed":   "SAM 영역을 선택한 카테고리로 기록했습니다.",
+    "lbl_sam_method":
+        "방식",
+    "sam_method_points":
+        "클릭 선택",
+    "sam_method_trace":
+        "두 점 잇기",
+    "sam_trace_hint":
+        "균열을 따라 차례로 좌클릭하면 선으로 이어집니다. Enter 확정, Ctrl+Z 되돌리기, Esc 취소.",
+    "sam_trace_too_far":
+        "두 점이 너무 멉니다. 중간에 점을 추가하세요.",
+    "sam_failed":
+        "SAM 실행에 실패했습니다. 브러시를 사용하세요. 자세한 내용은 로그를 확인하세요.",
     "sam_unavailable": "SAM 사용 불가 (onnxruntime 또는 models/sam/*.onnx 없음).",
 
     # --- fetch/progress (shared, used across future screens too) ---

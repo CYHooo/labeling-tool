@@ -1,6 +1,8 @@
-# ONNX 모델을 직접 만들 때만 필요 (tools/export_mobilesam_onnx.py).
+# ONNX 모델을 직접 만들 때만 필요 (tools/export_sam2_onnx.py).
 # 일반 실행에는 필요 없습니다.
-torch>=1.13
-onnx>=1.14
-# MobileSAM (vit_t) — 공식 저장소에서 설치:
-#   pip install git+https://github.com/ChaoningZhang/MobileSAM.git
+torch>=2.5
+onnx==1.17.0
+# 앱에 포함되는 버전과 같아야 합니다 (packaging/build-lock*.txt)
+onnxruntime==1.17.3
+# SAM2 — 공식 저장소에서 설치:
+#   pip install git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4

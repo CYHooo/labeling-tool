@@ -40,9 +40,24 @@ HANG_SECONDS = 240
 
 
 def _check_onnx() -> None:
-    from labeling_tool.core.sam.predictor import default_model_paths, models_available
+    from labeling_tool.core.sam.sam2_predictor import CROP_PX, model_paths, models_available
     if not models_available():
-        raise FileNotFoundError(", ".join(str(p) for p in default_model_paths()))
+        raise FileNotFoundError(", ".join(
+            str(p) for kind in CROP_PX for p in model_paths(kind) if not p.exists()))
+
+
+def _check_sam_inference() -> None:
+    """Both models and the crack tracer run on a small grey picture."""
+    import numpy as np
+    from labeling_tool.core.sam.crack_trace import trace
+    from labeling_tool.core.sam.sam2_predictor import CROP_PX, LazySam2Predictor
+    grey = np.full((256, 256, 3), 128, np.uint8)
+    for kind in CROP_PX:
+        predictor = LazySam2Predictor(kind)
+        predictor.set_image(grey)
+        if predictor.predict([(128, 128)], [1]).shape != (256, 256):
+            raise RuntimeError(f"{kind} model returned a wrong mask size")
+    trace(grey, (10, 10), (200, 200))
 
 
 def _check_svg_icons() -> None:
@@ -98,7 +113,8 @@ def _checks(variant: str):
     """(name, callable) pairs; each callable raises on failure."""
     for mod in COMMON_MODULES:
         yield f"import {mod}", lambda mod=mod: importlib.import_module(mod)
-    yield "MobileSAM ONNX models", _check_onnx
+    yield "SAM2.1 ONNX models", _check_onnx
+    yield "SAM2.1 ONNX inference", _check_sam_inference
     yield "Qt login dialog (offscreen)", _check_login_dialog
     yield "SVG icons render", _check_svg_icons
     for mod in FULL_MODULES:

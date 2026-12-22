@@ -29,9 +29,8 @@ def _make_window(tmp_path, monkeypatch, *, inspection_name: str | None = "교량
     home = settings_home if settings_home is not None else tmp_path / "settings"
     monkeypatch.setattr(i18n, "_settings_home", lambda: home)
     i18n.set_language("ko")
-    from labeling_tool.core.sam import predictor as sam_predictor
-    monkeypatch.setattr(sam_predictor.MobileSamPredictor, "try_load",
-                        classmethod(lambda cls: object() if sam_available else None))
+    from labeling_tool.core.sam import sam2_predictor
+    monkeypatch.setattr(sam2_predictor, "models_available", lambda: sam_available)
     ws = Workspace(root=tmp_path, session_id=45)
     ws.origin_dir.mkdir(parents=True)
     manifest = Manifest(session_id=45, base="", inspection_name=inspection_name)
@@ -580,32 +579,111 @@ def test_both_pickers_follow_the_current_class(tmp_path, monkeypatch):
         win.close()
 
 
-def test_sam_cannot_use_the_crack_line(tmp_path, monkeypatch):
+def test_sam_can_use_the_crack_line(tmp_path, monkeypatch):
     win = _make_window(tmp_path, monkeypatch)
     try:
         win._set_current_class(1)
         win._tool_picker.setCurrentIndex(SAM)
         QApplication.processEvents()
-        assert win.canvas.current_class_id == 2                   # moved to 박리
-        model = win._class_picker_sam.combo.model()
-        assert not model.item(win._class_picker_sam.combo.findData(1)).isEnabled()
-        win._set_current_class(1)                                 # e.g. key 1 in SAM
-        assert win.canvas.current_class_id == 2
+        assert win.canvas.current_class_id == 1
+        assert win._class_picker_sam.current_class() == 1
+        combo = win._class_picker_sam.combo
+        assert combo.model().item(combo.findData(1)).isEnabled()
+        win._tool_picker.setCurrentIndex(BRUSH)
+        QApplication.processEvents()
+        assert win.canvas.current_class_id == 1
     finally:
         win.close()
 
 
-def test_leaving_sam_gives_back_the_crack_line(tmp_path, monkeypatch):
+def test_the_method_row_shows_for_the_crack_line_only(tmp_path, monkeypatch):
     win = _make_window(tmp_path, monkeypatch)
     try:
-        win._set_current_class(1)
         win._tool_picker.setCurrentIndex(SAM)
+        win._set_current_class(1)
         QApplication.processEvents()
-        assert win.canvas.current_class_id == 2                   # SAM chose 박리
-        win._tool_picker.setCurrentIndex(BRUSH)
+        assert win._sam_method_row.isVisible() and win._rad_sam_points.isChecked()
+        win._rad_sam_trace.click()
+        assert win.canvas.sam_trace
+        assert win.status.currentMessage() == i18n.tr("sam_trace_hint")
+        win._set_current_class(2)
         QApplication.processEvents()
-        assert win.canvas.current_class_id == 1
-        assert win._class_picker_brush.current_class() == 1
+        assert not win._sam_method_row.isVisible() and not win.canvas.sam_trace
+        win._set_current_class(1)
+        assert win._rad_sam_points.isChecked()                    # tracing went off
+    finally:
+        win.close()
+
+
+def test_a_number_key_switch_commits_the_pending_crack_first(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        c = win.canvas
+        _sam_with_points(win, (2, 2, 1), cid=1)
+        _key(win, Qt.Key_2)
+        assert c.current_class_id == 2 and not c.has_sam_preview()
+        assert c.brush_mask_crack.any() and not c.brush_mask_spalling.any()
+        assert i18n.tr("sam_auto_committed") in win.status.currentMessage()
+        assert win._edited                                        # will be saved
+    finally:
+        win.close()
+
+
+def test_undo_across_methods_moves_the_radio_buttons(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        _sam_with_points(win, (2, 2, 1), cid=1)
+        win._rad_sam_trace.click()
+        win.canvas._sam_add_point(5, 5, 1)
+        _ctrl(win, Qt.Key_Z); _ctrl(win, Qt.Key_Z)
+        assert win._rad_sam_points.isChecked() and not win.canvas.sam_trace
+        _ctrl(win, Qt.Key_Y); _ctrl(win, Qt.Key_Y)
+        assert win._rad_sam_trace.isChecked() and win.canvas.sam_trace
+    finally:
+        win.close()
+
+
+def test_the_method_buttons_leave_the_shortcuts_alone(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        assert win._rad_sam_points.focusPolicy() == Qt.NoFocus
+        assert win._rad_sam_trace.focusPolicy() == Qt.NoFocus
+    finally:
+        win.close()
+
+
+def test_sam_notices_show_in_the_status_bar(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        for key in ("sam_trace_too_far", "sam_failed"):
+            win.canvas.sam_notice.emit(key)
+            assert win.status.currentMessage() == i18n.tr(key)
+    finally:
+        win.close()
+
+
+def test_a_user_class_takes_a_sam_selection(tmp_path, monkeypatch):
+    from PyQt5.QtCore import Qt
+    from labeling_tool.core import classes as C
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        win._apply_class_registry(
+            C.ClassRegistry([C.LabelClass(3, "백태", "area", "#3C8CFF")]), "ok")
+        _sam_with_points(win, (2, 2, 1), cid=3)
+        _key(win, Qt.Key_Return)
+        assert win.canvas.layers[3].any() and not win.canvas.brush_mask_spalling.any()
+    finally:
+        win.close()
+
+
+def test_the_window_wires_one_model_per_kind_of_class(tmp_path, monkeypatch):
+    win = _make_window(tmp_path, monkeypatch)
+    try:
+        c = win.canvas
+        assert (c._sam_predictor.crop_px, c._sam_crack_predictor.crop_px) == (1024, 512)
     finally:
         win.close()
 
@@ -1324,10 +1402,11 @@ def _key(win, key):
     QApplication.processEvents()
 
 
-def _sam_with_points(win, *points):
+def _sam_with_points(win, *points, cid=2):
     win._tool_picker.setCurrentIndex(SAM)
     QApplication.processEvents()
     win.canvas.set_sam_predictor(_BlockPredictor())
+    win._set_current_class(cid)
     for x, y, label in points:
         win.canvas._sam_add_point(x, y, label)
 

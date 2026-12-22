@@ -131,6 +131,18 @@ STRINGS = {
     "bbox_auto_committed": "Unconfirmed repair area confirmed.",
     "bbox_auto_dropped": "No scale: unconfirmed repair-area points dropped.",
     "sam_committed":   "SAM region recorded as the chosen category.",
+    "lbl_sam_method":
+        "Method",
+    "sam_method_points":
+        "Click",
+    "sam_method_trace":
+        "Trace",
+    "sam_trace_hint":
+        "Click along the crack to join the points; Enter confirms, Ctrl+Z undoes, Esc cancels.",
+    "sam_trace_too_far":
+        "The points are too far apart; add one in between.",
+    "sam_failed":
+        "SAM failed; use the brush instead. See the log for details.",
     "sam_unavailable": "SAM unavailable (onnxruntime or models/sam/*.onnx missing).",
 
     # --- fetch/progress (shared, used across future screens too) ---

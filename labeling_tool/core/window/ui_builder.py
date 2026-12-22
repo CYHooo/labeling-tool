@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGroupBox,
     QButtonGroup, QListWidget, QSpinBox, QSlider, QScrollArea, QCheckBox,
     QStyle, QStyledItemDelegate, QToolButton, QDialog, QSizePolicy, QGridLayout,
-    QFrame, QToolTip,
+    QFrame, QRadioButton, QToolTip,
 )
 
 from labeling_tool.core import i18n
@@ -763,6 +763,22 @@ def _build_sam_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     window._class_picker_sam.classChosen.connect(window._set_current_class)
     window._class_picker_sam.addRequested.connect(window._on_add_class)
     lay.addWidget(window._class_picker_sam)
+    # Line classes only (see _refresh_sam_method): click to select, or trace.
+    window._sam_method_row = QWidget()
+    method = QHBoxLayout(window._sam_method_row)
+    method.setContentsMargins(0, 0, 0, 0)
+    window._lbl_sam_method = QLabel(window.tr_("lbl_sam_method"))
+    window._rad_sam_points = QRadioButton(window.tr_("sam_method_points"))
+    window._rad_sam_trace = QRadioButton(window.tr_("sam_method_trace"))
+    window._rad_sam_trace.setToolTip(window.tr_("sam_trace_hint"))
+    window._rad_sam_points.setChecked(True)
+    method.addWidget(window._lbl_sam_method)
+    for radio in (window._rad_sam_points, window._rad_sam_trace):
+        radio.setFocusPolicy(Qt.NoFocus)          # keys stay with the canvas
+        method.addWidget(radio)
+    method.addStretch(1)
+    window._rad_sam_trace.toggled.connect(window._on_sam_method)
+    lay.addWidget(window._sam_method_row)
     window._btn_sam_commit = QPushButton(window.tr_("btn_sam_commit"))
     window._btn_sam_commit.setIcon(icons.icon("check"))
     window._btn_sam_commit.clicked.connect(window._on_sam_commit)
