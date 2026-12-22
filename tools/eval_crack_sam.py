@@ -1,7 +1,7 @@
 """Measure crack labeling on photos with known cracks, using the app's own
 SAM predictor.
 
-    python -m tools.eval_crack_sam <folder>
+    python -m tools.eval_crack_sam <folder> [--gpu]
 
 The folder holds eval.json (a list of {name, split, kind, pts}) and, per
 item, <name>.png (a 1024 x 1024 photo tile) and <name>.npz (bit-packed masks:
@@ -16,6 +16,7 @@ wanted one and at least 80 % of it lies on a real crack (8 px tolerance).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
@@ -44,10 +45,27 @@ def _success(line: np.ndarray, wanted: np.ndarray, cracks: np.ndarray) -> bool:
     return bool(near[0][wanted].mean() >= 0.8 and near[1][line].mean() >= 0.8)
 
 
-def evaluate(folder: Path, item: dict) -> dict[str, bool]:
+class _Card:
+    """The graphics card without a way back: a failure stops the run."""
+    def __init__(self):
+        from labeling_tool.core.sam import gpu
+        self._encoder = gpu.open_encoder("crack", gpu.devices()[0])
+
+    def encoder(self, _kind):
+        return self._encoder
+
+    def running(self):
+        return contextlib.nullcontext()
+
+    def fail(self, exc):
+        raise exc
+
+
+def evaluate(folder: Path, on_gpu: bool, item: dict) -> dict[str, bool]:
     global _predictor
     if _predictor is None:
-        _predictor = LazySam2Predictor("crack", threads=_THREADS_PER_JOB)
+        _predictor = LazySam2Predictor("crack", threads=_THREADS_PER_JOB,
+                                       engine=_Card() if on_gpu else None)
         cv2.setNumThreads(1)
     photo = cv2.imread(str(folder / f"{item['name']}.png"))
     h, w = photo.shape[:2]
@@ -71,11 +89,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("folder", type=Path)
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) // (2 * _THREADS_PER_JOB)))
+    parser.add_argument("--gpu", action="store_true", help="encode on the graphics card")
     args = parser.parse_args()
     items = [i for i in json.loads((args.folder / "eval.json").read_text())
              if i["split"] == "test" and i["kind"] == "miss"]
     with ProcessPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(partial(evaluate, args.folder), items))
+        results = list(pool.map(partial(evaluate, args.folder, args.gpu), items))
     ok = True
     for name, required in REQUIRED.items():
         rate = float(np.mean([r[name] for r in results]))

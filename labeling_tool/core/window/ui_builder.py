@@ -778,6 +778,12 @@ def _build_sam_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     row.addWidget(window._btn_sam_cancel)
     row.addWidget(window._btn_sam_undo)
     lay.addLayout(row)
+    # What SAM computes on; the Viewer window fills these in.
+    window._chk_sam_gpu = QCheckBox()
+    window._lbl_sam_device = WrappedLabel("")
+    window._lbl_sam_device.setObjectName("toolHint")
+    lay.addWidget(window._chk_sam_gpu)
+    lay.addWidget(window._lbl_sam_device)
 
 
 def build_tools_group(window: "MainWindow") -> QGroupBox:

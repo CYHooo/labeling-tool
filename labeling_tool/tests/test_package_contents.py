@@ -32,8 +32,10 @@ def test_the_spec_bundles_the_models_and_no_gpu_stack():
     assert '"models", "sam", "*.onnx"' in spec
     models = sorted(p.name for p in (REPO / "labeling_tool/models/sam").glob("*.onnx"))
     assert models == ["sam2.1_small_crack_decoder.onnx",
+                      "sam2.1_small_crack_encoder.gpu.onnx",
                       "sam2.1_small_crack_encoder.int8.onnx",
                       "sam2.1_small_generic_decoder.onnx",
+                      "sam2.1_small_generic_encoder.gpu.onnx",
                       "sam2.1_small_generic_encoder.int8.onnx"]
 
 

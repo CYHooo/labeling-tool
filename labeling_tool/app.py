@@ -109,6 +109,12 @@ def _choose_job(user):
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    for arg in argv:
+        if arg.startswith("--gpu-check="):
+            # The labeling window's helper process (core/sam/gpu.py): before
+            # anything that belongs to a normal start.
+            from labeling_tool.core.sam import gpu
+            return gpu.run_check(arg.partition("=")[2])
     from labeling_tool.core import app_paths
     from labeling_tool.update import patch
     from labeling_tool.core.certs import use_bundled_certificates
@@ -211,6 +217,18 @@ def main(argv: list[str] | None = None) -> int:
     if leftovers_of is not None:
         _clean_up_after_update_later(leftovers_of)
 
+    from labeling_tool.core import i18n, settings
+    from labeling_tool.core.sam import gpu
+    if settings.get_sam_use_gpu(i18n._settings_home()):
+        gpu.engine().start()        # ready by the time SAM is needed
+    try:
+        return _run_jobs(app, wait_for_checks, prompt_pending_update)
+    finally:
+        gpu.engine().shutdown()
+
+
+def _run_jobs(app, wait_for_checks, prompt_pending_update) -> int:
+    """Sign in, label, back to the job list ... until the user is done."""
     # Signed in once per run: a reopened dialog (back from the fetch screen or
     # from a job) starts on its jobs page until the user logs out.
     user = None

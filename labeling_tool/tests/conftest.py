@@ -124,3 +124,12 @@ def _qt_text_removed():
     yield
     from labeling_tool.core.i18n import qt_text
     qt_text.uninstall()
+
+
+@pytest.fixture(autouse=True)
+def _sam_on_the_cpu(tmp_path, monkeypatch):
+    """No test may start a check of the developer's graphics card, nor see
+    another test's engine. test_gpu.py builds its own engines."""
+    from labeling_tool.core.sam import gpu
+    monkeypatch.setenv(gpu.DEVICE_ENV, "cpu")
+    monkeypatch.setattr(gpu, "_engine", gpu.GpuEngine(tmp_path / "gpu"))

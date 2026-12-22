@@ -10,12 +10,13 @@ import uuid
 from dataclasses import replace
 
 from PyQt5 import sip
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QApplication, QPushButton, QMessageBox, QProgressBar, QWidget, QHBoxLayout, QLabel,
 )
 
 from labeling_tool.ui import icons
+from labeling_tool.core import i18n, settings
 from labeling_tool.core.i18n import TRANSLATIONS
 from labeling_tool.core.window.ui_builder import (
     DELETE_PENDING_ROLE, MARK_ROLE, SERVER_MISSING_ROLE, SURFACE_EDITED_ROLE,
@@ -47,6 +48,9 @@ _SURFACE_TEXT_KEYS = {"floor": "surface_floor", "wall": "surface_wall",
 
 
 class ViewerMainWindow(CoreMainWindow):
+    # the GPU engine reports from its own thread; a signal brings it here
+    _sam_device_changed = pyqtSignal()
+
     def __init__(self, workspace: Workspace, manifest: Manifest,
                  client: ViewerApiClient | None, focus: PhotoFocus | None = None,
                  user=None):
@@ -324,17 +328,41 @@ class ViewerMainWindow(CoreMainWindow):
     def _init_sam(self):
         """Wire the SAM2.1 predictors to the canvas (each opens its model on
         first use); without the model files, disable the SAM toggle."""
-        from labeling_tool.core.sam import sam2_predictor
+        from labeling_tool.core.sam import gpu, sam2_predictor
         available = sam2_predictor.models_available()
         if available:
+            engine = gpu.engine()
             self.canvas.set_sam_predictor(
-                sam2_predictor.LazySam2Predictor("generic"),
-                crack=sam2_predictor.LazySam2Predictor("crack"))
+                sam2_predictor.LazySam2Predictor("generic", engine=engine),
+                crack=sam2_predictor.LazySam2Predictor("crack", engine=engine))
+            self._sam_device_changed.connect(self._refresh_sam_device)
+            self._gpu_listener = self._sam_device_changed.emit
+            engine.add_listener(self._gpu_listener)
+            self._chk_sam_gpu.setChecked(settings.get_sam_use_gpu(i18n._settings_home()))
+            self._chk_sam_gpu.toggled.connect(self._on_sam_gpu_toggled)
         btn = getattr(self, "_btn_sam_toggle", None)
         if btn is not None and not available:
             btn.setEnabled(False)
             self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
+        self._refresh_sam_device()
         self._refresh_tools()
+
+    def _on_sam_gpu_toggled(self, checked: bool) -> None:
+        from labeling_tool.core.sam import gpu
+        settings.set_sam_use_gpu(checked, i18n._settings_home())
+        if checked:
+            gpu.engine().forget()       # asked for: check the card afresh
+            gpu.engine().start()
+        else:
+            gpu.engine().stop()
+
+    def _refresh_sam_device(self) -> None:
+        """What SAM computes on, under its buttons."""
+        from labeling_tool.core.sam import gpu
+        engine = gpu.engine()
+        self._chk_sam_gpu.setText(self.tr_("sam_use_gpu"))
+        self._lbl_sam_device.setText(self.tr_(f"sam_device_{engine.state}", name=engine.name))
+        self._lbl_sam_device.setToolTip(engine.reason)
 
     # ------------------------------------------------------------ range view
     def _add_range_bar(self):
@@ -481,6 +509,7 @@ class ViewerMainWindow(CoreMainWindow):
         # extend its single retranslate hook instead of adding a second listener.
         super()._retranslate_ui()
         self.retranslate()
+        self._refresh_sam_device()
 
     # ------------------------------------------------------------------
     def _add_upload_button(self):
@@ -802,6 +831,9 @@ class ViewerMainWindow(CoreMainWindow):
             event.ignore()
             self._back_requested = False
             return
+        if getattr(self, "_gpu_listener", None) is not None:
+            from labeling_tool.core.sam import gpu
+            gpu.engine().remove_listener(self._gpu_listener)
         super().closeEvent(event)
         self.return_to_jobs = self._back_requested
 
