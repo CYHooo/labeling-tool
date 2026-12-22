@@ -2,9 +2,12 @@
 architecture and on the macOS version Info.plist promises.
 
 The Mach-O files here are built by hand, so the checks run on any OS."""
+import os
 import struct
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # The packaging/ directory itself, module by bare name: see
@@ -134,6 +137,7 @@ def test_a_binary_for_the_other_architecture_is_named(tmp_path):
     assert problems == ["Contents/Frameworks/helper: built for x86_64, not arm64"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs a privilege on Windows")
 def test_symlinks_are_not_counted_twice(tmp_path):
     """BUNDLE links every file in Contents/Frameworks into Contents/Resources
     and back; only the real file is a binary to check."""

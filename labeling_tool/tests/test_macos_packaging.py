@@ -8,7 +8,12 @@ itself; these tests hold the parts that can be wrong before a run starts.
 Design: docs/superpowers/specs/2026-12-22-macos-support-design.md.
 """
 import importlib.util
+import os
+import re
+import shutil
 import struct
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -241,13 +246,53 @@ def test_the_bundle_identifier_matches_nothing_else_in_the_repo_by_accident():
     assert SPEC.read_text(encoding="utf-8").count("com.lastmile.labelingtool") == 1
 
 
-# ---- packaging/ci/macos-build.sh ---------------------------------------------
-import os  # noqa: E402
-import re  # noqa: E402
-import shutil  # noqa: E402
-import subprocess  # noqa: E402
-import sys  # noqa: E402
+# ---- where the code looks for its data inside the .app -----------------------
 
+@pytest.mark.skipif(os.name == "nt", reason="builds the bundle's symlinks")
+def test_the_app_finds_its_data_through_the_bundles_cross_links(tmp_path, monkeypatch):
+    """PyInstaller's BUNDLE puts data -- the noarchive .pyc files, icons,
+    ONNX models -- under Contents/Resources and links each data-only
+    directory into Contents/Frameworks, which is sys._MEIPASS and where
+    modules are imported from (PyInstaller/building/osx.py,
+    _process_bundle_toc). app_paths has to come out at real files from both
+    of its starting points: its own __file__ and _MEIPASS."""
+    app = tmp_path / "LM_LabelingTool.app"
+    resources, frameworks = app / "Contents" / "Resources", app / "Contents" / "Frameworks"
+    package = resources / "labeling_tool"
+    (package / "core").mkdir(parents=True)
+    (package / "resources" / "icons").mkdir(parents=True)
+    (resources / "models" / "sam").mkdir(parents=True)
+    frameworks.mkdir()
+    (app / "Contents" / "MacOS").mkdir()
+    shutil.copy2(REPO / "labeling_tool" / "core" / "app_paths.py", package / "core" / "app_paths.py")
+    for data in (package / "resources" / "icon-16.png", package / "resources" / "icons" / "download.svg",
+                 resources / "models" / "sam" / "encoder.onnx", resources / "build-info.json"):
+        data.write_bytes(b"x")
+    (frameworks / "labeling_tool").symlink_to("../Resources/labeling_tool")
+    (frameworks / "models").symlink_to("../Resources/models")
+
+    # imported the way the frozen app imports it: by its path under _MEIPASS
+    spec = importlib.util.spec_from_file_location(
+        "app_paths_in_bundle", frameworks / "labeling_tool" / "core" / "app_paths.py")
+    bundled = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bundled)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(frameworks), raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "executable", str(app / "Contents" / "MacOS" / "LM_LabelingTool"))
+
+    assert bundled.resource_path("icon-16.png").is_file()
+    assert bundled.resource_path("icons/download.svg").is_file()
+    assert bundled.bundled_path("models", "sam", "encoder.onnx").is_file()
+    assert bundled.mac_bundle() == app.resolve()
+    assert bundled.build_info_dir() == app.resolve() / "Contents" / "Resources"
+    assert (bundled.build_info_dir() / "build-info.json").is_file()
+    # writable state never lands in the signed bundle
+    for writable in (bundled.user_data_home(), bundled.user_cache_home()):
+        assert app.resolve() not in writable.parents
+
+
+# ---- packaging/ci/macos-build.sh ---------------------------------------------
 BUILD_SH = REPO / "packaging" / "ci" / "macos-build.sh"
 LINUX_SH = REPO / "packaging" / "ci" / "linux-build.sh"
 needs_bash = pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None,
@@ -279,10 +324,10 @@ def _bash(snippet: str, timeout: float = 30, **env) -> subprocess.CompletedProce
         env={**os.environ, "LT_KILL_GRACE": "0.2", **env})
 
 
+@needs_bash
 def test_the_build_script_is_executable_and_parses():
     assert BUILD_SH.stat().st_mode & 0o111
-    if os.name != "nt" and shutil.which("bash"):
-        subprocess.run(["bash", "-n", str(BUILD_SH)], check=True, timeout=30)
+    subprocess.run(["bash", "-n", str(BUILD_SH)], check=True, timeout=30)
 
 
 def test_the_build_script_keeps_the_pins_it_shares_with_the_other_platforms():
