@@ -7,6 +7,7 @@ decides whether to stay silent (startup check) or report (manual check).
 from __future__ import annotations
 
 import json
+import platform as platform_module
 import re
 import sys
 import urllib.request
@@ -22,6 +23,11 @@ SUMS_ASSET = "SHA256SUMS.txt"
 # must not import packaging code, only agree with it on these two strings.
 WINDOWS = "win32"
 LINUX = "linux"
+# One per architecture: each has its own package (docs/superpowers/specs/
+# 2026-12-22-macos-support-design.md).
+MAC_ARM = "macos-arm64"
+MAC_INTEL = "macos-x86_64"
+MAC_PREFIX = "LM_LabelingTool"
 
 FULL_PREFIX = "LM_LabelingTool-Setup"
 DEB_PACKAGE = "lm-labeling-tool"
@@ -33,7 +39,15 @@ _SUM_LINE = re.compile(r"^([0-9a-fA-F]{64})\s+(\S+)$")
 
 
 def current_platform() -> str:
+    if sys.platform == "darwin":
+        # An Intel build under Rosetta reports x86_64 and so keeps getting
+        # Intel packages.
+        return MAC_ARM if platform_module.machine() == "arm64" else MAC_INTEL
     return WINDOWS if sys.platform.startswith("win") else LINUX
+
+
+def is_mac(platform: str | None = None) -> bool:
+    return (platform or current_platform()) in (MAC_ARM, MAC_INTEL)
 
 
 @dataclass(frozen=True)
@@ -65,7 +79,10 @@ class UpdateInfo:
 def full_asset_name(version: str, platform: str | None = None) -> str:
     """The one package a user downloads by hand, and the full update a
     machine takes when its runtime id no longer matches."""
-    if (platform or current_platform()) == WINDOWS:
+    platform = platform or current_platform()
+    if is_mac(platform):
+        return f"{MAC_PREFIX}-v{version}-{platform}.dmg"
+    if platform == WINDOWS:
         return f"{FULL_PREFIX}-v{version}.exe"
     return f"{DEB_PACKAGE}_{version}_{DEB_ARCH}.deb"
 
@@ -73,7 +90,11 @@ def full_asset_name(version: str, platform: str | None = None) -> str:
 def update_asset_name(version: str, runtime: str, platform: str | None = None) -> str:
     """The app-layer zip built against `runtime`. The id is in the name so a
     client can tell, without downloading, whether the zip fits its install."""
-    tag = "windows" if (platform or current_platform()) == WINDOWS else "linux"
+    platform = platform or current_platform()
+    if is_mac(platform):
+        # Swapping files inside a .app breaks its signature.
+        raise ValueError("macOS has no app-layer zip: it updates by dmg")
+    tag = "windows" if platform == WINDOWS else "linux"
     return f"update-v{version}-{runtime}-{tag}.zip"
 
 
@@ -152,7 +173,7 @@ def find_update(current_version: str, variant: str, repo: str = GITHUB_REPO,
         _read(opener, assets[SUMS_ASSET]["browser_download_url"], timeout))
 
     candidates: list[tuple[str, str]] = []
-    if runtime:
+    if runtime and not is_mac(platform):
         candidates.append(("app", update_asset_name(version, runtime, platform)))
     candidates.append(("full", full_asset_name(version, platform)))
     for kind, name in candidates:

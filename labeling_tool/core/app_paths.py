@@ -9,6 +9,8 @@ Frozen on Linux: the deb installs to ``/opt``, a root-owned, read-only
 directory, so writable state instead lives under the XDG base directories
 (``$XDG_DATA_HOME``/``$XDG_CACHE_HOME``, falling back to ``~/.local/share``
 and ``~/.cache``).
+Frozen on macOS: under ``~/Library`` (Application Support / Caches); the .app
+itself is signed and must never be written to.
 Read-only bundled resources (ONNX models, BPE vocab) keep using ``__file__``.
 """
 
@@ -33,6 +35,24 @@ def app_home() -> Path:
     if is_frozen():
         return Path(sys.executable).resolve().parent
     return REPO_ROOT
+
+
+def mac_bundle() -> Path | None:
+    """The running LM_LabelingTool.app, or None (another OS, a source run).
+    Never write inside it: any change breaks its signature."""
+    if not (is_frozen() and sys.platform == "darwin"):
+        return None
+    for parent in Path(sys.executable).resolve().parents:
+        if parent.suffix == ".app":
+            return parent
+    return None
+
+
+def build_info_dir() -> Path:
+    """Where build-info.json sits: beside the exe, but in Resources in a .app
+    (codesign treats every file in Contents/MacOS as code)."""
+    bundle = mac_bundle()
+    return bundle / "Contents" / "Resources" if bundle else app_home()
 
 
 def bundled_path(*parts: str) -> Path:
@@ -86,6 +106,8 @@ def user_data_home() -> Path:
         return REPO_ROOT
     if sys.platform == "win32":
         return app_home()
+    if sys.platform == "darwin":
+        return _xdg_dir("", "Library/Application Support") / APP_DIR_NAME
     return _xdg_dir("XDG_DATA_HOME", ".local/share") / APP_DIR_NAME
 
 
@@ -109,6 +131,8 @@ def user_cache_home() -> Path:
         return REPO_ROOT / ".cache"
     if sys.platform == "win32":
         return Path(tempfile.gettempdir())
+    if sys.platform == "darwin":
+        return _xdg_dir("", "Library/Caches") / APP_DIR_NAME
     return _xdg_dir("XDG_CACHE_HOME", ".cache") / APP_DIR_NAME
 
 
