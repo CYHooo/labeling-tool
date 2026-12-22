@@ -70,6 +70,13 @@
 | lite / full（安装包变体） | **lite / full** | lite / full | lite / full | 不翻译，与下载文件名一致 |
 | loading（模型加载） | **로딩** | 加载 | Loading | 指把权重载入内存的过程；进行中用 `로딩 중…`，句尾省略号统一用 `…` |
 | full reinstall（完整重装） | **전체 설치** | 完整重装 | Full reinstall | 仅当运行时层（torch/CUDA）变化时需要，约 1.5 GB；应用层更新只有几十 MB |
+| Applications folder（macOS） | **‘응용 프로그램’ 폴더** | 「应用程序」文件夹 | Applications folder | 与 macOS 各语言界面里的文件夹名称一致；韩语用 ‘ ’、中文用「」括起 |
+| installer file（macOS 的 dmg） | **설치 파일(dmg)** | 安装文件（dmg） | installer file (dmg) | 不说「磁盘映像 / 디스크 이미지」；`dmg` 不翻译 |
+| cannot update itself（macOS） | **자동으로 업데이트할 수 없습니다** | 无法自动更新 | cannot update itself | macOS 更新前的检查（`update_mac_blocked_*`）：先说不能更新，再说原因，最后说怎么办。不在「应用程序」文件夹 / 直接在 dmg 里运行 → 让用户把程序移入「应用程序」文件夹后重新打开；没有文件夹权限或其他情况 → 给出下载地址 |
+| install it yourself | **직접 내려받아 설치** | 手动下载…并安装 | Download … and install it yourself | 与现有 `직접 내려받으세요` / 手动下载 一致 |
+| installing the update（macOS） | **업데이트를 설치하는 중입니다…** | 正在安装更新… | Installing the update… | 替换整个 .app（挂载、复制、校验）时的等待提示；Windows/Linux 的程序层更新仍用 `업데이트를 적용하는 중입니다…` / 正在应用更新… |
+| previous version left by an update（macOS） | `LM_LabelingTool-previous` | `LM_LabelingTool-previous` | `LM_LabelingTool-previous` | 文件名，不翻译。只在更新中断、程序没能放回原位时向用户提到（`update_mac_rollback_failed_msg`）：打开它即可自动恢复 |
+| open the app again（macOS） | **프로그램을 다시 열어 주세요** | 请重新打开程序 | Please open the app again | 新版本已装好但没能自动启动时。macOS 文案里统一说 프로그램 / 程序 / the app，动词用 열다 / 打开 / open |
 
 ## 5. 文体规则
 

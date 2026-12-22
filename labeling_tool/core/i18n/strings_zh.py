@@ -274,6 +274,27 @@ STRINGS = {
         "请打开终端并执行：\nsudo apt-get install -f\n\n{detail}",
     "update_linux_restart_title":      "更新安装完成",
     "update_linux_restart_msg":        "更新已成功安装，请重启应用。",
+    # macOS: the whole .app is replaced from a dmg (update/mac.py).
+    "update_mac_installing":           "正在安装更新…请稍候。",
+    "update_mac_blocked_translocated":
+        "现在无法自动更新：程序不是从「应用程序」文件夹运行的。\n\n"
+        "请退出程序，把 LM_LabelingTool 拖入「应用程序」文件夹，然后从那里重新打开。",
+    "update_mac_blocked_disk_image":
+        "现在无法自动更新：程序是直接在安装文件（dmg）里运行的。\n\n"
+        "请退出程序，把 LM_LabelingTool 拖入「应用程序」文件夹，然后从那里重新打开。",
+    "update_mac_blocked_not_writable":
+        "现在无法自动更新：当前用户没有权限修改程序所在的文件夹。\n\n"
+        "请手动下载新版本并安装：\n{url}",
+    "update_mac_blocked_other":
+        "这种安装方式无法自动更新。\n\n请手动下载新版本并安装：\n{url}",
+    "update_mac_failed_msg":
+        "未能安装更新，当前版本可以继续使用。\n\n"
+        "请稍后重试，或手动下载：\n{url}\n\n{detail}",
+    "update_mac_rollback_failed_msg":
+        "更新中途出错，程序被改名为「{name}」。\n\n"
+        "请退出程序，然后打开同一文件夹里的「{name}」，它会自动恢复原状。"
+        "如果打不开，请手动下载并重新安装：\n{url}",
+    "update_mac_restart_msg":          "更新已安装，请重新打开程序。",
 
     # --- app / startup ---
     "app_fewshot_loading":             "正在加载 Few-shot 模型…请稍候。",
