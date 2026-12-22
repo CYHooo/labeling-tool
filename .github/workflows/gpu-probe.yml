@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, windows-2022, ubuntu-22.04, macos-15, macos-14]
+        runner: [windows-latest, windows-2022, ubuntu-22.04, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -29,3 +29,21 @@ jobs:
       - name: Qt before onnxruntime
         if: always()
         run: python tools/probe_gpu_runtime.py qt-first
+      # PyQt5 5.15 brings a msvcp140.dll from 2019; whichever copy loads first
+      # serves the whole process, and onnxruntime 1.32 needs a current one.
+      - name: Qt first, with a current VC runtime in its place
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pip install msvc-runtime
+          $qt = python -c "import PyQt5, os; print(os.path.join(os.path.dirname(PyQt5.__file__), 'Qt5', 'bin'))"
+          foreach ($dir in $qt, (python -c "import sys; print(sys.prefix)"), "$env:SystemRoot\System32") {
+            Get-ChildItem $dir -Recurse -Depth 1 -Include msvcp140*.dll, vcruntime140*.dll, concrt140.dll -ErrorAction SilentlyContinue |
+              ForEach-Object { "$($_.FullName) $($_.VersionInfo.FileVersion)" }
+          }
+          $new = python -c "import sys, pathlib; print(next(p for p in pathlib.Path(sys.prefix).rglob('msvcp140.dll') if 'PyQt5' not in str(p)))"
+          foreach ($old in Get-ChildItem $qt -Filter *140*.dll) {
+            $from = Join-Path (Split-Path $new) $old.Name
+            if (Test-Path $from) { Copy-Item $from $old.FullName -Force; "replaced $($old.Name)" }
+          }
+          python tools/probe_gpu_runtime.py qt-first
