@@ -1,6 +1,7 @@
 """Run every test file in a process of its own, four at a time: a crash ends
 one file only. Failures become workflow annotations. Temporary, like
 gpu-probe.yml."""
+import os
 import re
 import subprocess
 import sys
@@ -17,6 +18,9 @@ def run(path):
 
 
 files = sorted([*Path("tests").glob("test_*.py"), *Path("labeling_tool/tests").glob("test_*.py")])
+only = os.environ.get("ONLY", "").split()
+if only:
+    files = [f for f in files if f.stem in only]
 passed, bad = 0, []
 with ThreadPoolExecutor(4) as pool:
     for path, code, out in pool.map(run, files):
