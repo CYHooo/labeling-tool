@@ -178,7 +178,7 @@ def test_client_body_carries_non_empty_edits():
 def _run_worker(tmp_path, client, **kw):
     from PyQt5.QtWidgets import QApplication
     from labeling_tool.ui.upload_worker import UploadWorker
-    QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])  # noqa: F841 - kept alive
     (tmp_path / "Labeling").mkdir(exist_ok=True)
     worker = UploadWorker(client, session_id=1, specs=[],
                           labeling_dir=str(tmp_path / "Labeling"),

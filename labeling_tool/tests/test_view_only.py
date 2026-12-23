@@ -12,6 +12,7 @@ from labeling_tool.session.manifest import Manifest, PhotoEntry
 from labeling_tool.session.workspace import Workspace
 from labeling_tool.ui.main_window import ViewerMainWindow
 
+_app = QApplication.instance() or QApplication([])
 _FILES = [naming.stitched_filename(n) for n in (1, 2)]
 
 
