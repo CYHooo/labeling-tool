@@ -365,10 +365,13 @@ def test_the_image_list_takes_the_spare_height(tmp_path, monkeypatch):
         tools = win._grp_tools
         assert tools.height() <= tools.sizeHint().height()      # not stretched
         list_before, tools_before = win.file_list.height(), tools.height()
+        height_before = win.height()
         win.resize(1400, 1100)
         _settle()
+        grown = win.height() - height_before        # 200 px, less on a low screen
+        assert grown >= 100
         assert tools.height() == tools_before
-        assert win.file_list.height() - list_before >= 180      # nearly all of the 200 px
+        assert win.file_list.height() - list_before >= 0.9 * grown      # nearly all
         assert win.file_list.minimumHeight() == 120             # no squeeze for the tools
     finally:
         win.close()
