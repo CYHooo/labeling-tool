@@ -19,6 +19,12 @@ def _device(vendor=1, device=2, **meta):
         vendor_id=vendor, device_id=device, vendor="", metadata=meta))
 
 
+class _Clock:
+    """Time that passes only when a fake encoder says so: real times are off
+    by any amount on a busy build machine."""
+    now = 0.0
+
+
 class _Session:
     """An encoder that behaves as told and counts its runs."""
     def __init__(self, error=None, value=0.0, seconds=0.0):
@@ -26,7 +32,7 @@ class _Session:
 
     def run(self, _outputs, _feed):
         self.runs += 1
-        time.sleep(self.seconds)
+        _Clock.now += self.seconds
         if self.error:
             raise self.error
         return [np.full((1, 256, 64, 64), self.value, np.float32),
@@ -62,6 +68,7 @@ def cards(monkeypatch):
     monkeypatch.setattr(gpu, "_known", lambda: known)
     monkeypatch.setattr(sam2_predictor, "load", lambda kind, threads=0:
                         sam2_predictor.Sam2OnnxPredictor(rig.cpu, _Decoder(), 512))
+    monkeypatch.setattr(gpu.time, "perf_counter", lambda: _Clock.now)
     monkeypatch.delenv(gpu.DEVICE_ENV)
     return rig
 
@@ -87,7 +94,7 @@ def _started(tmp_path):
 def test_a_fast_and_correct_card_passes(cards):
     result = gpu.check_devices()
     assert result["ok"] and result["device"] == [1, 2]
-    assert result["gpu_ms"] < result["cpu_ms"]
+    assert result["gpu_ms"] < result["cpu_ms"] == 60
 
 
 def test_a_card_that_computes_nonsense_is_refused(cards):
@@ -101,9 +108,13 @@ def test_a_card_returning_nan_is_refused(cards):
     assert "invalid numbers" in gpu.check_devices()["reason"]
 
 
-def test_a_card_that_is_not_faster_is_refused(cards):
-    cards.gpu = lambda: _Session(seconds=0.055)
-    assert "not faster" in gpu.check_devices()["reason"]
+@pytest.mark.parametrize("milliseconds, used", [(41, True), (43, False), (90, False)])
+def test_a_card_must_take_clearly_less_time_than_the_cpu(cards, milliseconds, used):
+    cards.gpu = lambda: _Session(seconds=milliseconds / 1000)       # the CPU: 60
+    result = gpu.check_devices()
+    assert result["ok"] == used
+    if not used:
+        assert "not faster" in result["reason"]
 
 
 def test_a_card_that_fails_makes_way_for_the_next_one(cards):
