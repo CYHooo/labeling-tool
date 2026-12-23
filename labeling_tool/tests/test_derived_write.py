@@ -18,7 +18,7 @@ def _layers(shift=0):
 
 
 def _read(path):
-    return cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
+    return cv2.imdecode(np.frombuffer(dm.read_file(path), np.uint8), cv2.IMREAD_UNCHANGED)
 
 
 def test_a_reader_never_meets_half_a_file(tmp_path):
@@ -71,6 +71,26 @@ def test_a_refused_replace_is_tried_again(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", busy_once)
     dm.generate_derived_layers(_layers(), 0, tmp_path / "h.png", None)
     assert len(calls) == 2 and _read(tmp_path / "h.png") is not None
+
+
+def test_a_file_being_replaced_is_read_again(tmp_path, monkeypatch):
+    """Windows refuses to open a file in the moment it is replaced; an upload
+    must not fail over that."""
+    monkeypatch.setattr(dm, "_REPLACE_WAIT_S", 0)
+    path = tmp_path / "h.png"
+    path.write_bytes(b"new")
+    real, refusals = type(path).read_bytes, [1, 1]
+
+    def busy(self):
+        if refusals:
+            refusals.pop()
+            raise PermissionError(13, "in use")
+        return real(self)
+    monkeypatch.setattr(type(path), "read_bytes", busy)
+    assert dm.read_file(path) == b"new"
+    refusals.extend([1] * 99)
+    with pytest.raises(PermissionError):
+        dm.read_file(path)
 
 
 def test_a_missing_folder_does_not_raise(tmp_path):

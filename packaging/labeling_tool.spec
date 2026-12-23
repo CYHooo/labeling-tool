@@ -60,7 +60,9 @@ datas += [(png, os.path.join("labeling_tool", "resources")) for png in ICON_PNGS
 datas += [(os.path.join(ROOT, "labeling_tool", "resources", "icons", "*.svg"),
            os.path.join("labeling_tool", "resources", "icons")),
           (os.path.join(ROOT, "labeling_tool", "resources", "icons", "LICENSE-lucide.txt"),
-           os.path.join("labeling_tool", "resources", "icons"))]
+           os.path.join("labeling_tool", "resources", "icons")),
+          (os.path.join(ROOT, "labeling_tool", "resources", "qt", "*.qm"),
+           os.path.join("labeling_tool", "resources", "qt"))]
 # labeling_tool imports several modules lazily inside functions
 hiddenimports = collect_submodules("labeling_tool", filter=_not_tests_or_scripts)
 

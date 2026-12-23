@@ -796,13 +796,14 @@ def test_the_sam_and_repair_area_how_tos_name_the_shared_keys():
 
 
 def test_help_dialog_opens_the_log_folder(tmp_path, monkeypatch):
+    from pathlib import Path
     from labeling_tool import logging_setup
     from labeling_tool.core.window import main_window as core_main
     logs = tmp_path / "logs-here"
     monkeypatch.setattr(logging_setup, "log_dir", lambda: logs)
     opened = []
     monkeypatch.setattr(core_main.QDesktopServices, "openUrl",
-                        staticmethod(lambda url: opened.append(url.toLocalFile()) or True))
+                        staticmethod(lambda url: opened.append(str(Path(url.toLocalFile()))) or True))
     win = _make_window(tmp_path, monkeypatch)
     try:
         win._btn_help.click()

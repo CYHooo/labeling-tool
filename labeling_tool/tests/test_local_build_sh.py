@@ -5,6 +5,7 @@ suite checks the invariants that silently rot instead: the pinned base
 image, the step list staying in sync with the PowerShell original, and the
 smoke test refusing to paper over a missing dependency.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -47,7 +48,8 @@ def _declared_steps(text: str) -> list[str]:
 
 def test_script_exists_and_is_executable():
     assert SH.is_file(), f"{SH} missing"
-    assert SH.stat().st_mode & 0o111, "local-build.sh must be executable"
+    if os.name != "nt":                     # Windows keeps no such bit
+        assert SH.stat().st_mode & 0o111, "local-build.sh must be executable"
 
 
 def test_pins_2204_not_latest():

@@ -168,7 +168,8 @@ def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(
            for px in (16, 32, 48, 256)]
         + [(str(resources / "icons" / "*.svg"), str(Path("labeling_tool") / "resources" / "icons")),
            (str(resources / "icons" / "LICENSE-lucide.txt"),
-            str(Path("labeling_tool") / "resources" / "icons"))])
+            str(Path("labeling_tool") / "resources" / "icons")),
+           (str(resources / "qt" / "*.qm"), str(Path("labeling_tool") / "resources" / "qt"))])
 
     assert calls["PYZ"] == (("Analysis.pure",), {})
     args, kwargs = calls["EXE"]

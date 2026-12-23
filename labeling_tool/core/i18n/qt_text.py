@@ -10,6 +10,7 @@ from __future__ import annotations
 from PyQt5.QtCore import QCoreApplication, QLibraryInfo, QTranslator
 
 from labeling_tool.core import i18n
+from labeling_tool.core.app_paths import resource_path
 from labeling_tool.logging_setup import alog
 
 # Qt's file per UI language; English is what Qt shows without one
@@ -30,7 +31,9 @@ def apply() -> None:
         return
     translator = QTranslator()
     folder = QLibraryInfo.location(QLibraryInfo.TranslationsPath)
-    if not translator.load(name, folder):
+    # Qt 5.15.2, the last PyQt5 build for Windows, has no Simplified Chinese
+    if not (translator.load(name, folder)
+            or translator.load(name, str(resource_path("qt")))):
         alog().warning("Qt texts stay English: no %s in %s", name, folder)
         return
     QCoreApplication.installTranslator(translator)

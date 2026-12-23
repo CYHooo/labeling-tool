@@ -5,6 +5,7 @@ PyInstaller bundles the build machine's system libraries into the runtime
 layer, so an unpinned build environment moves the runtime id on its own:
 libssl.so.3 from a GitHub runner image update did exactly that between
 v0.2.2 and v0.2.3 and sent every Linux user a 1.7 GB full update."""
+import os
 import re
 from pathlib import Path
 
@@ -53,7 +54,8 @@ def test_ci_builds_the_linux_app_only_in_the_pinned_image():
 
 def test_the_build_script_keeps_the_pins_that_hold_the_runtime_id():
     text = BUILD_SH.read_text(encoding="utf-8")
-    assert BUILD_SH.stat().st_mode & 0o111
+    if os.name != "nt":                     # Windows keeps no such bit
+        assert BUILD_SH.stat().st_mode & 0o111
     for pin in ("build-constraints.txt", "build-lock-linux.txt",
                 "pyinstaller==6.22.3", "pyinstaller-hooks-contrib==2026.7", "--selftest=full",
                 "layers.py runtime-id", "layers.py stage", "diag/runtime-id.txt"):

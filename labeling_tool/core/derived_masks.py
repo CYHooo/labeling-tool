@@ -107,6 +107,18 @@ def _write_png(path, image: np.ndarray) -> None:
         cv2.imwrite(str(path), image)   # in place, as a last resort
 
 
+def read_file(path) -> bytes:
+    """The bytes of a file that _write_png may be replacing right now:
+    Windows refuses to open it in that moment."""
+    for attempt in range(_REPLACE_TRIES):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if attempt == _REPLACE_TRIES - 1:
+                raise
+            time.sleep(_REPLACE_WAIT_S)
+
+
 def generate_derived_layers(layers: dict, px_per_cm: float,
                             highlight_path, repair15_path
                             ) -> tuple[np.ndarray, np.ndarray | None]:

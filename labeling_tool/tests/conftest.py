@@ -1,10 +1,13 @@
 """Make any Qt-touching test run headless."""
 
 import os
+import sys
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# On Windows "offscreen" has no fonts, and showing a message box crashes in it.
+os.environ.setdefault("QT_QPA_PLATFORM",
+                      "windows" if sys.platform == "win32" else "offscreen")
 os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"] = ""
 
 
