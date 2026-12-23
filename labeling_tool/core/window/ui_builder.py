@@ -945,6 +945,10 @@ def build_help_dialog(window: "MainWindow") -> QDialog:
     window._lbl_hint.setWordWrap(True)
     lay.addWidget(window._lbl_hint)
     row = QHBoxLayout()
+    # what SAM computes on, for support; _show_help fills it in
+    window._lbl_sam_device = QLabel()
+    window._lbl_sam_device.setObjectName("toolHint")
+    row.addWidget(window._lbl_sam_device)
     row.addStretch()
     window._btn_open_logs = QPushButton(window.tr_("btn_open_logs"))
     window._btn_open_logs.setIcon(icons.icon("folder-open"))

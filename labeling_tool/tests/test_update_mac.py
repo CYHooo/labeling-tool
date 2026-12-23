@@ -467,3 +467,20 @@ def test_relaunch_reports_a_failure_instead_of_raising(setup):
     assert mac.relaunch(setup.bundle, runner=setup.run) is False
     setup.run.fail, setup.run.raises = {}, {"open": FileNotFoundError(2, "open")}
     assert mac.relaunch(setup.bundle, runner=setup.run) is False
+
+
+@pytest.mark.parametrize("system, needed, ok", [
+    ((13, 7), "14.0", False), ((14, 0), "14.0", True), ((26, 1), "14.0", True),
+    ((), "14.0", True), ((13, 7), None, True)])
+def test_a_package_for_a_newer_macos_is_not_installed(tmp_path, monkeypatch, system, needed, ok):
+    import plistlib
+    app = make_app(tmp_path / "LM_LabelingTool.app", "9.0.0")
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(
+        {"LSMinimumSystemVersion": needed} if needed else {}))
+    monkeypatch.setattr(mac, "macos_version", lambda: system)
+    monkeypatch.setattr(mac, "_run", lambda *a: None)
+    if ok:
+        mac.verify_bundle(app, "9.0.0")
+    else:
+        with pytest.raises(mac.MacUpdateError, match="needs macOS 14.0"):
+            mac.verify_bundle(app, "9.0.0")

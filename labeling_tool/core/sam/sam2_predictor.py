@@ -1,4 +1,5 @@
-"""Local SAM2.1 small inference via onnxruntime (CPU, no torch).
+"""Local SAM2.1 small inference via onnxruntime (no torch). The encoder can
+run on the graphics card (gpu.py); everything else is CPU work.
 
 Two models share one interface: "crack" is fine-tuned to select the crack
 line under a click, "generic" is the stock model for every area class. The
@@ -45,8 +46,9 @@ class Sam2OnnxPredictor:
         self._features: dict | None = None
         self._hw = (0, 0)
 
-    def set_image(self, bgr: np.ndarray) -> None:
-        """Encode a crop: scale its long side to 1024, pad right / bottom."""
+    def set_image(self, bgr: np.ndarray, encoder=None) -> None:
+        """Encode a crop: scale its long side to 1024, pad right / bottom.
+        `encoder` replaces the CPU encoder for this one call."""
         h, w = bgr.shape[:2]
         scale = _INPUT / max(h, w)
         nh, nw = round(h * scale), round(w * scale)
@@ -55,8 +57,10 @@ class Sam2OnnxPredictor:
         x = np.zeros((_INPUT, _INPUT, 3), np.float32)
         x[:nh, :nw] = (resized.astype(np.float32) - _MEAN) / _STD
         self._features = None                   # a failed run leaves none behind
-        emb, hr0, hr1 = self._enc.run(
+        emb, hr0, hr1 = (self._enc if encoder is None else encoder).run(
             None, {"images": np.ascontiguousarray(x.transpose(2, 0, 1)[None])})
+        if encoder is not None and not np.isfinite(emb).all():
+            raise RuntimeError("the encoder returned invalid numbers")
         self._features = {"image_embeddings": emb, "high_res_feats_0": hr0,
                           "high_res_feats_1": hr1}
         self._hw = (h, w)
@@ -98,17 +102,27 @@ def load(kind: str, threads: int = 0) -> Sam2OnnxPredictor:
 
 class LazySam2Predictor:
     """Opens its model on the first set_image(), so a window opens without
-    waiting for models that may never be used."""
+    waiting for models that may never be used. With an `engine` (gpu.py) it
+    encodes on the graphics card while that works, else on the CPU."""
 
-    def __init__(self, kind: str, threads: int = 0):
+    def __init__(self, kind: str, threads: int = 0, engine=None):
         self._kind = kind
         self._threads = threads
+        self._engine = engine
         self.crop_px = CROP_PX[kind]
         self._predictor: Sam2OnnxPredictor | None = None
 
     def set_image(self, bgr: np.ndarray) -> None:
         if self._predictor is None:
             self._predictor = load(self._kind, self._threads)
+        encoder = self._engine.encoder(self._kind) if self._engine is not None else None
+        if encoder is not None:
+            try:
+                with self._engine.running():
+                    self._predictor.set_image(bgr, encoder)
+                return
+            except Exception as exc:  # noqa: BLE001 - this click goes on, on the CPU
+                self._engine.fail(exc)
         self._predictor.set_image(bgr)
 
     def predict(self, points_xy, labels) -> np.ndarray:

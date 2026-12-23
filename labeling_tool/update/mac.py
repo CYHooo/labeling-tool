@@ -41,13 +41,16 @@ from __future__ import annotations
 
 import ctypes
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
+from labeling_tool.update.checker import macos_version
 from labeling_tool.update.version import read_build_info
 
 # The bundle's name inside the dmg (packaging) -- the installed one may have
@@ -206,6 +209,20 @@ def verify_bundle(app: Path, version: str, runner=subprocess.run) -> None:
     found = read_build_info(app / "Contents" / "Resources").version
     if found != version:
         raise MacUpdateError(VERSION, f"the package is version {found}, expected {version}")
+    needed, system = _minimum_macos(app), macos_version()
+    if system and needed > system:
+        raise MacUpdateError(
+            VERSION, "the package needs macOS " + ".".join(map(str, needed)))
+
+
+def _minimum_macos(app: Path) -> tuple[int, ...]:
+    """LSMinimumSystemVersion of a .app; () when it names none."""
+    try:
+        with open(app / "Contents" / "Info.plist", "rb") as f:
+            value = str(plistlib.load(f).get("LSMinimumSystemVersion", ""))
+        return tuple(int(n) for n in value.split(".")) if value else ()
+    except (OSError, ValueError, AttributeError, ExpatError):
+        return ()
 
 
 def _swap(bundle: Path, staging: Path, exchange) -> None:

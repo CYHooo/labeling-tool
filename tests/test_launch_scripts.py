@@ -79,6 +79,8 @@ def test_sh_launcher_runs_from_another_directory(tmp_path):
     # one running the tests, which has the app's packages.
     path = os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PATH=path,
+               LT_SAM_DEVICE="cpu",     # no graphics card check left behind
+              
                LM_LABELING_LOG_DIR=str(tmp_path / "logs"))
     with pytest.raises(subprocess.TimeoutExpired):
         subprocess.run([str(ROOT / "run.sh")], cwd=tmp_path, env=env,

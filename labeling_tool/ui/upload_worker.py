@@ -19,6 +19,7 @@ import requests  # noqa: F401 - class sync failures surface as requests errors
 from PyQt5.QtCore import QThread, pyqtSignal
 
 from labeling_tool.session import mask_store
+from labeling_tool.core.derived_masks import read_file
 from labeling_tool.core.mask_codec import decode_layers
 from labeling_tool.core.bbox import load_bboxes, load_scale
 from labeling_tool.session import naming
@@ -105,8 +106,8 @@ class UploadWorker(QThread):
             if px <= 0:
                 continue
             cache[ts] = {"mask": mask_path.read_bytes(),
-                         "high": high_path.read_bytes(),
-                         "repair15": rep_path.read_bytes()}
+                         "high": read_file(high_path),
+                         "repair15": read_file(rep_path)}
             item = build_annotation_item(
                 timestamp=ts,
                 mask_s3_key=naming.mask_s3_key(self._session_id, ts),

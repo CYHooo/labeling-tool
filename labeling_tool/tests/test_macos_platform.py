@@ -28,9 +28,9 @@ def test_other_platforms_are_not_mac():
 
 def test_mac_package_names():
     assert checker.full_asset_name("0.3.0", checker.MAC_ARM) == \
-        "LM_LabelingTool-v0.3.0-macos-arm64.dmg"
+        "LM_LabelingTool-v0.3.0-macos14-arm64.dmg"
     assert checker.full_asset_name("0.3.0", checker.MAC_INTEL) == \
-        "LM_LabelingTool-v0.3.0-macos-x86_64.dmg"
+        "LM_LabelingTool-v0.3.0-macos14-x86_64.dmg"
 
 
 def test_mac_has_no_app_layer_zip():
@@ -56,6 +56,27 @@ def test_a_mac_is_offered_its_own_dmg(monkeypatch):
         "full", checker.full_asset_name("9.0.0", checker.MAC_ARM))
 
 
+@pytest.mark.parametrize("system, offered", [
+    ("13.7.1", False), ("14.0", True), ("26.1", True), ("10.16", True), ("", True)])
+def test_a_mac_too_old_for_the_package_is_offered_nothing(monkeypatch, system, offered):
+    _published(monkeypatch, checker.WINDOWS, checker.MAC_ARM)
+    monkeypatch.setattr(checker.platform_module, "mac_ver", lambda: (system, ("", "", ""), ""))
+    info = checker.find_update("0.1.0", "full", platform=checker.MAC_ARM)
+    assert (info is not None) == offered
+
+
+def test_a_later_release_that_needs_a_newer_macos_is_understood(monkeypatch):
+    monkeypatch.setattr(checker.platform_module, "mac_ver", lambda: ("15.2", ("", "", ""), ""))
+    names = ["LM_LabelingTool-v9.0.0-macos26-arm64.dmg"]
+    assert checker._mac_dmg(names, "9.0.0", checker.MAC_ARM) is None
+
+
+def test_installs_up_to_v0_2_25_do_not_find_the_new_dmg():
+    """They look for this name, and would install it without checking macOS."""
+    assert checker.full_asset_name("0.2.26", checker.MAC_ARM) != \
+        "LM_LabelingTool-v0.2.26-macos-arm64.dmg"
+
+
 @pytest.mark.parametrize("variant", ["production", "full"])
 def test_an_installed_intel_mac_is_offered_nothing(monkeypatch, variant):
     """Its packages ended with v0.2.24. It must stay quiet and never take the
@@ -76,6 +97,7 @@ def bundle(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(exe))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))     # Windows
     return app
 
 

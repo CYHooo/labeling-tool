@@ -324,12 +324,13 @@ class ViewerMainWindow(CoreMainWindow):
     def _init_sam(self):
         """Wire the SAM2.1 predictors to the canvas (each opens its model on
         first use); without the model files, disable the SAM toggle."""
-        from labeling_tool.core.sam import sam2_predictor
+        from labeling_tool.core.sam import gpu, sam2_predictor
         available = sam2_predictor.models_available()
         if available:
+            engine = gpu.engine()
             self.canvas.set_sam_predictor(
-                sam2_predictor.LazySam2Predictor("generic"),
-                crack=sam2_predictor.LazySam2Predictor("crack"))
+                sam2_predictor.LazySam2Predictor("generic", engine=engine),
+                crack=sam2_predictor.LazySam2Predictor("crack", engine=engine))
         btn = getattr(self, "_btn_sam_toggle", None)
         if btn is not None and not available:
             btn.setEnabled(False)

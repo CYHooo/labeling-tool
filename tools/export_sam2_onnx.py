@@ -5,13 +5,16 @@ Run on a machine with torch and sam2 (see tools/requirements-export.txt):
     python -m tools.export_sam2_onnx generic sam2.1_hiera_small.pt
     python -m tools.export_sam2_onnx crack   sam2.1_hiera_small_crack.pt
 
-Writes sam2.1_small_<kind>_encoder.int8.onnx and _decoder.onnx into
-labeling_tool/models/sam/. Three things matter for the result:
+Writes sam2.1_small_<kind>_encoder.int8.onnx (CPU), _encoder.gpu.onnx and
+_decoder.onnx into labeling_tool/models/sam/. Run tools/make_gpu_check.py
+afterwards. Four things matter for the result:
 
 * the encoder's MatMuls are quantized to INT8 with reduce_range, because full
   8-bit weights can saturate on CPUs without VNNI;
 * constants are folded ahead of time (loading takes 0.3 s instead of 2.7 s);
   fold with the onnxruntime version the app is packaged with;
+* the GPU encoder computes in full precision (not every card can do half) but
+  stores its weights in half precision, which halves the file;
 * "crack" returns one mask, "generic" three candidates.
 """
 
@@ -62,6 +65,31 @@ class _Decoder(torch.nn.Module):
         return masks, iou
 
 
+def store_as_half(src: Path, dst: Path) -> None:
+    """Keep the weights as float16 and cast them back when the model loads."""
+    import numpy as np
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+    model = onnx.load(str(src))
+    casts = []
+    for tensor in model.graph.initializer:
+        if tensor.data_type != TensorProto.FLOAT:
+            continue
+        full = numpy_helper.to_array(tensor)
+        if full.size < 1024:
+            continue
+        name, half = tensor.name, full.astype(np.float16)
+        if not np.isfinite(half).all():
+            raise ValueError(f"{name} does not fit half precision")
+        tensor.CopyFrom(numpy_helper.from_array(half, name + "_f16"))
+        casts.append(helper.make_node("Cast", [name + "_f16"], [name],
+                                      to=TensorProto.FLOAT, name=name + "_cast"))
+    for node in reversed(casts):
+        model.graph.node.insert(0, node)
+    onnx.checker.check_model(model)
+    onnx.save(model, str(dst))
+
+
 def _fold_constants(src: Path, dst: Path) -> None:
     options = ort.SessionOptions()
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
@@ -81,6 +109,7 @@ def export(kind: str, checkpoint: Path, out_dir: Path = _OUT_DIR) -> None:
         full, small = Path(tmp) / "full.onnx", Path(tmp) / "int8.onnx"
         torch.onnx.export(encoder, image, full, opset_version=17, dynamo=False,
                           input_names=["images"], output_names=_FEATURES)
+        store_as_half(full, out_dir / f"sam2.1_small_{kind}_encoder.gpu.onnx")
         quantize_dynamic(str(full), str(small), op_types_to_quantize=["MatMul", "Gemm"],
                          per_channel=True, reduce_range=True, weight_type=QuantType.QInt8)
         _fold_constants(small, out_dir / f"sam2.1_small_{kind}_encoder.int8.onnx")

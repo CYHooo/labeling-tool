@@ -102,7 +102,8 @@ def test_make_icon_reproduces_the_committed_icns(tmp_path):
 SPEC = REPO / "packaging" / "labeling_tool.spec"
 
 
-def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None):
+def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None,
+              binaries=()):
     """Execute the spec with recording stand-ins for PyInstaller's build
     classes and collectors, as if on `platform_name`. Returns {class name:
     (args, kwargs)}; a class the spec never calls is absent."""
@@ -113,6 +114,7 @@ def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None)
 
     monkeypatch.setattr(hooks, "collect_submodules",
                         lambda pkg, filter=None: [f"{pkg}.sub"])
+    monkeypatch.setattr(hooks, "collect_dynamic_libs", lambda pkg: [("webgpu-plugin", pkg)])
     monkeypatch.setattr(sys, "platform", platform_name)
     monkeypatch.setattr(platform, "machine", lambda: machine)
     monkeypatch.delenv("LT_VERSION", raising=False)
@@ -126,7 +128,7 @@ def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None)
             assert kind not in calls, f"{kind} called twice"
             calls[kind] = (args, kwargs)
             return SimpleNamespace(kind=kind, pure=f"{kind}.pure", scripts=f"{kind}.scripts",
-                                   binaries=f"{kind}.binaries", datas=f"{kind}.datas")
+                                   binaries=list(binaries), datas=f"{kind}.datas")
         return build
 
     scope = {kind: recorder(kind) for kind in ("Analysis", "PYZ", "EXE", "COLLECT", "BUNDLE")}
@@ -136,27 +138,38 @@ def _run_spec(monkeypatch, platform_name, machine="x86_64", env=None, text=None)
 
 
 @pytest.mark.parametrize("platform_name", ["linux", "win32"])
-def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(monkeypatch, platform_name):
+def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(
+        monkeypatch, tmp_path, platform_name):
     """The Windows and Linux runtime ids hash the bundle's paths and sizes:
     a changed argument here is a full update for every user. LT_VERSION is
     set to show it is not even read."""
+    import sys
+    runtime = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll"]
+    for name in runtime:
+        (tmp_path / name).touch()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
     calls = _run_spec(monkeypatch, platform_name, machine="arm64",
                       env={"LT_VERSION": "v9.9.9"})
     assert set(calls) == {"Analysis", "PYZ", "EXE", "COLLECT"}, "BUNDLE is macOS only"
 
     args, kwargs = calls["Analysis"]
     assert args == ([str(REPO / "labeling_tool" / "app.py")],)
-    assert set(kwargs) == {"pathex", "datas", "hiddenimports", "noarchive"}
+    assert set(kwargs) == {"pathex", "binaries", "datas", "hiddenimports",
+                           "noarchive"}
+    assert kwargs["binaries"] == [("webgpu-plugin", "onnxruntime_ep_webgpu")] + (
+        [(str(tmp_path / name), ".") for name in runtime] if platform_name == "win32" else [])
     assert kwargs["pathex"] == [str(REPO)] and kwargs["noarchive"] is True
     assert kwargs["hiddenimports"] == ["labeling_tool.sub"]
     resources = REPO / "labeling_tool" / "resources"
     assert kwargs["datas"] == (
-        [(str(REPO / "labeling_tool" / "models" / "sam" / "*.onnx"), str(Path("models") / "sam"))]
+        [(str(REPO / "labeling_tool" / "models" / "sam" / "*.onnx"), str(Path("models") / "sam")),
+         (str(REPO / "labeling_tool" / "models" / "sam" / "*.npz"), str(Path("models") / "sam"))]
         + [(str(resources / f"icon-{px}.png"), str(Path("labeling_tool") / "resources"))
            for px in (16, 32, 48, 256)]
         + [(str(resources / "icons" / "*.svg"), str(Path("labeling_tool") / "resources" / "icons")),
            (str(resources / "icons" / "LICENSE-lucide.txt"),
-            str(Path("labeling_tool") / "resources" / "icons"))])
+            str(Path("labeling_tool") / "resources" / "icons")),
+           (str(resources / "qt" / "*.qm"), str(Path("labeling_tool") / "resources" / "qt"))])
 
     assert calls["PYZ"] == (("Analysis.pure",), {})
     args, kwargs = calls["EXE"]
@@ -164,7 +177,7 @@ def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(monkeypatch, pl
     assert kwargs == {"exclude_binaries": True, "name": "LM_LabelingTool", "console": False,
                       "upx": False, "icon": str(resources / "icon.ico")}
     args, kwargs = calls["COLLECT"]
-    assert args[1:] == ("Analysis.binaries", "Analysis.datas")
+    assert args[1:] == ([], "Analysis.datas")
     assert kwargs == {"strip": False, "upx": False, "name": "LM_LabelingTool"}
 
 
@@ -183,7 +196,7 @@ def test_on_macos_the_spec_builds_the_app_bundle(monkeypatch, arch):
     assert bundle["version"] == "0.2.24"
     plist = bundle["info_plist"]
     assert plist["CFBundleVersion"] == "0.2.24"
-    assert plist["LSMinimumSystemVersion"] == "13.0"
+    assert plist["LSMinimumSystemVersion"] == "14.0"
     assert plist["NSHighResolutionCapable"] is True
     # dark-mode-safe: one appearance whatever the system setting
     assert plist["NSRequiresAquaSystemAppearance"] is True
@@ -304,13 +317,15 @@ def test_the_minimum_macos_is_one_number_in_the_script_and_the_plist():
     spec = SPEC.read_text(encoding="utf-8")
     minimum = re.search(r'"LSMinimumSystemVersion": "([\d.]+)"', spec).group(1)
     assert f'MIN_MACOS="{minimum}"' in _script()
+    from labeling_tool.update import checker
+    assert minimum == f"{checker.MIN_MACOS}.0"
     assert '--platform "macosx_${MIN_MACOS/./_}_$arch"' in _script()
     assert '--max-macos "$MIN_MACOS" --arch "$arch"' in _script()
 
 
 def test_packages_are_downloaded_capped_then_installed_from_that_folder_only():
-    """pip on macOS 15 prefers scipy's macOS 14 wheel; installing from the
-    capped download is what keeps the app able to start on macOS 13."""
+    """pip prefers the newest wheel the build machine can run; installing
+    from the capped download keeps the app able to start on MIN_MACOS."""
     commands = [c for c in _commands(_script()) if "-m pip " in c]
     downloads = [c for c in commands if "pip download" in c]
     installs = [c for c in commands if "pip install" in c]
@@ -361,7 +376,7 @@ def test_the_dmg_holds_the_app_and_an_applications_link_under_the_clients_name()
     # and the name the script asks for is the one the updater will look for
     from labeling_tool.update import checker
     assert checker.full_asset_name("dev-abc1234", "macos-arm64") == \
-        "LM_LabelingTool-vdev-abc1234-macos-arm64.dmg"
+        "LM_LabelingTool-vdev-abc1234-macos14-arm64.dmg"
 
 
 def test_every_wait_in_the_build_script_is_bounded():
@@ -471,7 +486,7 @@ def test_the_wheelhouse_check_accepts_exactly_the_lock_as_macos_13_wheels(tmp_pa
 
 @needs_bash
 @pytest.mark.parametrize("extra, complaint", [
-    ("scipy-1.17.1-cp312-cp312-macosx_14_0_arm64.whl", "built for macOS 14"),
+    ("scipy-1.17.1-cp312-cp312-macosx_15_0_arm64.whl", "built for macOS 15"),
     ("opencv-python-4.11.0.86.tar.gz", "fell back to the source"),
     ("notes.txt", "unexpected file"),
     ("six-1.17.0-py2.py3-none-any.whl", "the lock pins 1 packages, 2 files"),
@@ -595,3 +610,20 @@ def test_the_workflow_uses_the_action_versions_the_release_does():
     release = RELEASE_WF.read_text(encoding="utf-8")
     for action in re.findall(r"uses: (\S+)", MACOS_WF.read_text(encoding="utf-8")):
         assert f"uses: {action}" in release, action
+
+
+def test_the_windows_package_has_one_vc_runtime_only(monkeypatch, tmp_path):
+    """PyQt5's copies from 2019 sit in its own folder and, loaded first (the
+    entry script and PyInstaller's Qt hook both import PyQt5 early), broke
+    onnxruntime: the current files take their place."""
+    import sys
+    for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll"):
+        (tmp_path / name).touch()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    qt = r"PyQt5\Qt5\bin" + "\\"
+    found = [(qt + "MSVCP140.dll", "old", "BINARY"), (qt + "Qt5Core.dll", "qt", "BINARY"),
+             (qt + "VCRUNTIME140_1.dll", "old", "BINARY"), ("python312.dll", "py", "BINARY")]
+    calls = _run_spec(monkeypatch, "win32", binaries=found)
+    assert calls["COLLECT"][0][1] == [
+        (qt + "MSVCP140.dll", str(tmp_path / "msvcp140.dll"), "BINARY"), found[1],
+        (qt + "VCRUNTIME140_1.dll", str(tmp_path / "vcruntime140_1.dll"), "BINARY"), found[3]]

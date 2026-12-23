@@ -271,6 +271,10 @@ class MainWindow(QMainWindow):
     def _show_help(self):
         if getattr(self, "_help_dialog", None) is None:
             self._help_dialog = build_help_dialog(self)
+        from labeling_tool.core.sam import gpu
+        engine = gpu.engine()
+        self._lbl_sam_device.setText(self.tr_(f"sam_device_{engine.state}", name=engine.name))
+        self._lbl_sam_device.setToolTip(engine.reason)
         self._help_dialog.show()
         self._help_dialog.raise_()
         self._help_dialog.activateWindow()

@@ -33,6 +33,14 @@ def test_standard_buttons_follow_the_language(code, ok, cancel, yes):
     assert yes in _button(QMessageBox.Yes)
 
 
+def test_chinese_works_where_qt_ships_no_file_for_it(monkeypatch, tmp_path):
+    """PyQt5's Windows wheels (Qt 5.15.2) have no qtbase_zh_CN.qm."""
+    monkeypatch.setattr(qt_text.QLibraryInfo, "location", lambda _which: str(tmp_path))
+    i18n.set_language("zh")
+    qt_text.apply()
+    assert _button(QMessageBox.Cancel) == "取消"
+
+
 def test_switching_the_language_switches_the_buttons():
     i18n.set_language("zh")
     i18n.set_language("ko")

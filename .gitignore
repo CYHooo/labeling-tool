@@ -7,6 +7,9 @@ labeling_tool/config.json
 # UI language setting + pending-update marker, written at the repo root by
 # a source run (labeling_tool/core/settings.py, labeling_tool/update/ui.py)
 ui-settings.json
+gpu-state.json
+gpu-check-*.json*
+gpu-running
 update-state.json
 # left over from the removed few-shot tool
 dataset/

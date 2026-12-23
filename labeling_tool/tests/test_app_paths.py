@@ -39,6 +39,7 @@ def test_linux_frozen_falls_back_to_dot_local_share(frozen, tmp_path, monkeypatc
     frozen("linux", tmp_path / "opt")
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))     # Windows
     assert app_paths.user_data_home() == tmp_path / "home" / ".local/share/lm-labeling-tool"
 
 
@@ -49,6 +50,7 @@ def test_blank_xdg_data_home_is_treated_as_unset(frozen, tmp_path, monkeypatch, 
     frozen("linux", tmp_path / "opt")
     monkeypatch.setenv("XDG_DATA_HOME", value)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))     # Windows
     assert app_paths.user_data_home() == tmp_path / "home" / ".local/share/lm-labeling-tool"
 
 
@@ -58,6 +60,7 @@ def test_relative_xdg_data_home_is_rejected(frozen, tmp_path, monkeypatch):
     frozen("linux", tmp_path / "opt")
     monkeypatch.setenv("XDG_DATA_HOME", "relative/data")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))     # Windows
     assert app_paths.user_data_home() == tmp_path / "home" / ".local/share/lm-labeling-tool"
 
 

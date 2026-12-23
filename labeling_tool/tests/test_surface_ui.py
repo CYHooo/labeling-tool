@@ -363,7 +363,8 @@ def test_the_missing_label_shows_without_a_trash_column(monkeypatch):
         view.clearSelection()
         view.viewport().repaint()
         _settle()
-        assert drawn == [i18n.tr("server_missing_label")]   # never "삭제 예정"
+        # (Windows may paint the row twice)
+        assert set(drawn) == {i18n.tr("server_missing_label")}   # never "삭제 예정"
         assert _red_pixels(view, 0) == 0
     finally:
         view.close()

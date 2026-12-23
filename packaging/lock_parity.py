@@ -31,9 +31,8 @@ PLATFORM_ONLY: dict[str, str] = {
                       "code signing; there is no Linux equivalent.",
     "colorama": "Only needed to translate ANSI escape codes for Windows "
                 "terminals; Linux terminals already support ANSI natively.",
-    "pyreadline3": "A readline reimplementation for Windows, which has no "
-                   "native readline; Linux's CPython is built against the "
-                   "system readline/libedit directly.",
+    "msvc-runtime": "The current Visual C++ runtime the Windows package "
+                    "carries (labeling_tool/core/vc_runtime.py).",
 }
 
 # Packages that are present on BOTH platforms but can never be pinned to the

@@ -3,7 +3,7 @@
 torch>=2.5
 onnx==1.17.0
 # 앱에 포함되는 버전과 같아야 합니다 (packaging/build-lock*.txt)
-onnxruntime==1.17.3
+onnxruntime==1.32.0
 numpy<2
 # SAM2 — 공식 저장소에서 설치:
 #   pip install git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4

@@ -19,7 +19,7 @@ GPU_STACK = re.compile(r"^(torch|torchvision|triton|sam-?2|hydra-core|omegaconf|
 def test_locks_carry_no_gpu_stack(name):
     lock = lock_parity.parse_lock((REPO / "packaging" / name).read_text(encoding="utf-8"))
     assert not [p for p in lock if GPU_STACK.match(p)]
-    assert lock["onnxruntime"] == "1.17.3" and lock["numpy"] == "1.26.4"
+    assert lock["onnxruntime"] == "1.32.0" and lock["numpy"] == "1.26.4"
 
 
 def test_parity_rules_name_no_gpu_package():
@@ -32,8 +32,10 @@ def test_the_spec_bundles_the_models_and_no_gpu_stack():
     assert '"models", "sam", "*.onnx"' in spec
     models = sorted(p.name for p in (REPO / "labeling_tool/models/sam").glob("*.onnx"))
     assert models == ["sam2.1_small_crack_decoder.onnx",
+                      "sam2.1_small_crack_encoder.gpu.onnx",
                       "sam2.1_small_crack_encoder.int8.onnx",
                       "sam2.1_small_generic_decoder.onnx",
+                      "sam2.1_small_generic_encoder.gpu.onnx",
                       "sam2.1_small_generic_encoder.int8.onnx"]
 
 

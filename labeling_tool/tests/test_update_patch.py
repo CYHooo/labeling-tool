@@ -1,4 +1,5 @@
 """The app-layer zip: verify, swap with a journal, roll back, recover."""
+import os
 import hashlib
 import json
 import zipfile
@@ -184,7 +185,8 @@ def test_the_executable_bit_survives_the_swap_on_linux(tmp_path):
     sha = hashlib.sha256(z.read_bytes()).hexdigest()
     patch.apply_patch(z, root, sha, platform="linux")
     assert (root / "LM_LabelingTool").read_bytes() == b"new"
-    assert (root / "LM_LabelingTool").stat().st_mode & 0o100
+    if os.name != "nt":                     # Windows keeps no such bit
+        assert (root / "LM_LabelingTool").stat().st_mode & 0o100
 
 
 def test_an_interrupted_recover_can_be_rerun(tmp_path, monkeypatch):
