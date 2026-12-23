@@ -217,10 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     if leftovers_of is not None:
         _clean_up_after_update_later(leftovers_of)
 
-    from labeling_tool.core import i18n, settings
     from labeling_tool.core.sam import gpu
-    if settings.get_sam_use_gpu(i18n._settings_home()):
-        gpu.engine().start()        # ready by the time SAM is needed
+    gpu.engine().start()            # ready by the time SAM is needed
     try:
         return _run_jobs(app, wait_for_checks, prompt_pending_update)
     finally:

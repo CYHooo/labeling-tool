@@ -124,7 +124,6 @@ STRINGS = {
     "btn_sam_commit":  "Confirm",
     "btn_sam_cancel":  "Cancel",
     "btn_sam_undo":    "Undo point",
-    "sam_use_gpu":     "Use the GPU",
     "sam_device_gpu":  "SAM: GPU ({name})",
     "sam_device_cpu":  "SAM: CPU",
     "sam_device_checking": "SAM: CPU (checking the graphics card…)",

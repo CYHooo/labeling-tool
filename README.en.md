@@ -15,9 +15,9 @@ Workflow: **Log in → Fetch a new job → Label → Upload to EC2**
 
 | System | File | Size |
 |---|---|---|
-| Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<version>.exe` | about 250 MB |
-| Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<version>_amd64.deb` | about 250 MB |
-| macOS 14 or later, Apple Silicon (M series) | `LM_LabelingTool-v<version>-macos14-arm64.dmg` | about 250 MB |
+| Windows 10 / 11 (64-bit) | `LM_LabelingTool-Setup-v<version>.exe` | about 400 MB |
+| Ubuntu 22.04 / 24.04 (64-bit) | `lm-labeling-tool_<version>_amd64.deb` | about 400 MB |
+| macOS 14 or later, Apple Silicon (M series) | `LM_LabelingTool-v<version>-macos14-arm64.dmg` | about 400 MB |
 
 ## Install
 
@@ -52,7 +52,7 @@ The build is not signed with an Apple developer certificate or notarized, which 
 The app checks for a new version **at startup and every 4 hours while running**. To check yourself, click "Check for updates" on the login screen.
 
 - Small updates (a few MB) are downloaded in the background first, then offered. "Restart and update" applies them right away. On Ubuntu you enter your password once.
-- On macOS every update downloads the whole dmg (about 250 MB). The app shows the size first and, once you agree, replaces itself and restarts.
+- On macOS every update downloads the whole dmg (about 400 MB). The app shows the size first and, once you agree, replaces itself and restarts.
 - While you are labeling, the app does not interrupt you; it asks when you close the job window.
 - A large update that needs the full installer shows its size first and is never downloaded without your consent.
 - If an update fails or the power goes out midway, the app returns to the previous version.
@@ -83,6 +83,7 @@ The top of the right panel shows the job ID, inspection name and photo count; "?
 | **Scale (px/cm)** | Uses the value the server computed. To correct it, use "Measure": click two points of a reference line and enter its real length. |
 | **SAM segment (cracks)** | Choose the "Crack" category and click a crack once: the connected crack is selected at its width. Right-click to exclude. If only part is selected, keep clicking along the crack, and fill in what is still missing with the brush. Fine cracks can come out 1-2 px too wide, so check them when the width matters. |
 | **SAM segment (spalling · your own categories)** | Left-click to include and right-click to exclude; the region is found automatically. "Confirm" records it as the chosen (area) category; Enter also confirms. Ctrl+Z undoes the last point and Esc clears all unconfirmed points. Pressing S or moving to another photo confirms an unconfirmed selection automatically. |
+| **SAM speed** | A usable GPU is used automatically, otherwise the CPU. There is nothing to set. The "?" help window shows at the bottom which one is in use. |
 | **Highlight / 15cm zone** | Preview the highlight around cracks and the 15 cm boundary around repair areas. |
 | **Surface** | "Display · Scale" shows the photo's surface (Floor / Wall / Ceiling) and the shooting angle; if the surface is wrong, fix it with the buttons. The server decides the surface; with no value it shows "Unknown". The image list shows it in the "Side" column, with corrected values in amber. An upload sends only the surface, not the images again. |
 | **Delete photo** | Signed in with a server account allowed to delete photos, each row of the image list ends in a trash button. After you confirm, the original photo and its labels are deleted on the server at once, for good. Only a delete the server confirms removes the photo from this PC; the photo numbers are then fetched again. Photos cannot be deleted while an upload runs. |

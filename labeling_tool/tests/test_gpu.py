@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from PyQt5.QtWidgets import QApplication
 
-from labeling_tool.core import settings
 from labeling_tool.core.sam import gpu, sam2_predictor
 
 _app = QApplication.instance() or QApplication([])
@@ -194,7 +193,7 @@ def test_after_a_crash_in_the_card_the_next_start_keeps_to_the_cpu(cards, monkey
     for _ in range(2):                                  # and it is remembered
         engine = _started(tmp_path)
         assert engine.state == gpu.CPU and "ended while using" in engine.reason
-    engine.forget()                                     # the user asks again
+    engine.forget()                                     # as if a week had passed
     assert _started(tmp_path).state == gpu.GPU
 
 
@@ -265,27 +264,30 @@ def window(tmp_path, monkeypatch):
     win.close()
 
 
-def test_the_panel_shows_what_sam_runs_on(window):
-    engine = gpu.engine()
+def test_nothing_about_the_gpu_is_offered_in_the_tool_panel(window):
+    from PyQt5.QtWidgets import QAbstractButton, QLabel
+    texts = [w.text() for kind in (QAbstractButton, QLabel)
+             for w in window._panel_layout.parentWidget().findChildren(kind)]
+    assert texts and not [t for t in texts if "GPU" in t]
+
+
+def test_the_help_window_tells_what_sam_runs_on(window):
     for state, wanted in ((gpu.CHECKING, "…"), (gpu.GPU, "Card"), (gpu.CPU, "CPU")):
-        engine._set(state, name="Card")
-        QApplication.processEvents()
+        gpu.engine()._set(state, name="Card")
+        window._show_help()
         assert wanted in window._lbl_sam_device.text()
-    window.close()
-    assert not engine._listeners
 
 
-def test_the_switch_is_remembered_and_acts_at_once(window, monkeypatch):
-    from labeling_tool.core import i18n
-    calls = []
-    monkeypatch.setattr(gpu.GpuEngine, "start", lambda self: calls.append("start"))
-    monkeypatch.setattr(gpu.GpuEngine, "stop", lambda self: calls.append("stop"))
-    assert window._chk_sam_gpu.isChecked()
-    window._chk_sam_gpu.setChecked(False)
-    assert not settings.get_sam_use_gpu(i18n._settings_home())
-    window._chk_sam_gpu.setChecked(True)
-    assert settings.get_sam_use_gpu(i18n._settings_home())
-    assert calls == ["stop", "start"]
+def test_a_refused_card_is_tried_again_the_next_day_a_crashed_one_later(
+        cards, monkeypatch, tmp_path):
+    engine = gpu.GpuEngine(tmp_path)
+    now = time.time()
+    for result, days in ((GOOD, 7), ({"ok": False}, 1), ({"ok": False, "crashed": True}, 7)):
+        engine._save_result(result)
+        for age, known in ((days - 0.1, True), (days + 0.1, False)):
+            monkeypatch.setattr(gpu.time, "time", lambda: now + age * 86400)
+            assert (engine._load_result() is not None) == known, (result, age)
+        monkeypatch.setattr(gpu.time, "time", lambda: now)
 
 
 # -------------------------------------------------------- the real models

@@ -124,7 +124,6 @@ STRINGS = {
     "btn_sam_commit":  "确认",
     "btn_sam_cancel":  "取消",
     "btn_sam_undo":    "撤回点",
-    "sam_use_gpu":     "使用 GPU",
     "sam_device_gpu":  "SAM：GPU（{name}）",
     "sam_device_cpu":  "SAM：CPU",
     "sam_device_checking": "SAM：CPU（正在检查显卡…）",

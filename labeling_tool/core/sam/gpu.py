@@ -5,7 +5,7 @@ The app always starts on the CPU. In the background a card has to prove
 itself: a separate process (`--gpu-check`, so that a driver crash cannot take
 the labeling window along) encodes a known picture and compares speed and
 result with the CPU's. A software "card" for example runs, takes seconds and
-returns nonsense without any error. Only then the window's own encoders are
+returns nonsense without any error. Nobody has to choose anything. Only then the window's own encoders are
 opened, checked once more, and used from the next encode on. Anything that
 goes wrong later puts SAM back on the CPU for the rest of the run.
 
@@ -33,7 +33,8 @@ CHECK_ARG = "--gpu-check"
 CHECK_SECONDS = 60
 MIN_IOU = 0.95                      # with the stored full-precision result
 MAX_TIME_RATIO = 0.7                # of the CPU's encode time, to be worth it
-RESULT_DAYS = 7                     # then a card is tried again
+RESULT_DAYS = 7                     # then the card is checked again;
+REFUSED_DAYS = 1                    # sooner after a refusal: a driver may be installed
 KINDS = ("crack", "generic")
 STATE_NAME = "gpu-state.json"
 RUNNING_NAME = "gpu-running"
@@ -178,31 +179,17 @@ class GpuEngine:
         self._threads: list[threading.Thread] = []
         self._run = 0
         self._child: subprocess.Popen | None = None
-        self._listeners: list = []
         self.state = CPU
         self.name = ""          # the card, once in use
         self.reason = ""        # why not, for the log
 
     # -- state
-    def add_listener(self, notify) -> None:
-        """`notify()` is called on every change, from any thread."""
-        self._listeners.append(notify)
-
-    def remove_listener(self, notify) -> None:
-        if notify in self._listeners:
-            self._listeners.remove(notify)
-
     def _set(self, state: str, name: str = "", reason: str = "") -> None:
         self.state, self.name, self.reason = state, name, reason
         if state == GPU:
             vlog().info("SAM runs on the GPU: %s", name)
         elif state == CPU:
             vlog().info("SAM runs on the CPU: %s", reason)
-        for notify in list(self._listeners):
-            try:
-                notify()
-            except RuntimeError:                # its window is gone
-                self.remove_listener(notify)
 
     def encoder(self, kind: str):
         return self._encoders.get(kind) if self.state == GPU else None
@@ -219,9 +206,11 @@ class GpuEngine:
     def _load_result(self) -> dict | None:
         try:
             data = json.loads(self._file(STATE_NAME).read_text(encoding="utf-8"))
-            fresh = 0 <= time.time() - float(data["time"]) < RESULT_DAYS * 86400
+            result = dict(data["result"])
+            days = RESULT_DAYS if result.get("ok") or result.get("crashed") else REFUSED_DAYS
+            fresh = 0 <= time.time() - float(data["time"]) < days * 86400
             if data["key"] == self._version_key() and fresh:
-                return dict(data["result"])
+                return result
         except (OSError, ValueError, KeyError, TypeError):
             pass
         return None
@@ -318,7 +307,8 @@ class GpuEngine:
     def _checked(self, run: int) -> dict:
         mark = self._file(RUNNING_NAME)
         if mark.exists():
-            result = {"ok": False, "reason": "the app ended while using the card"}
+            result = {"ok": False, "crashed": True,
+                      "reason": "the app ended while using the card"}
             self._save_result(result)
             with contextlib.suppress(OSError):
                 mark.unlink()

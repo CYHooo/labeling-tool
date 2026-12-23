@@ -74,17 +74,6 @@ def set_language_setting(code: str, home: Path | None = None) -> None:
     save_settings(data, home)
 
 
-def get_sam_use_gpu(home: Path | None = None) -> bool:
-    """Whether SAM may use the graphics card; on unless turned off."""
-    return load_settings(home).get("sam_use_gpu") is not False
-
-
-def set_sam_use_gpu(on: bool, home: Path | None = None) -> None:
-    data = load_settings(home)
-    data["sam_use_gpu"] = bool(on)
-    save_settings(data, home)
-
-
 def get_list_column_width(home: Path | None = None) -> int:
     """The image-list column's last width in px; DEFAULT_LIST_WIDTH when
     missing or not a positive whole number (the window clamps it to its

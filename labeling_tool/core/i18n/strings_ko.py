@@ -129,7 +129,6 @@ STRINGS = {
     "btn_sam_commit":  "확정",
     "btn_sam_cancel":  "취소",
     "btn_sam_undo":    "포인트 취소",
-    "sam_use_gpu":     "GPU 사용",
     "sam_device_gpu":  "SAM: GPU({name})",
     "sam_device_cpu":  "SAM: CPU",
     "sam_device_checking": "SAM: CPU (그래픽 카드 확인 중…)",

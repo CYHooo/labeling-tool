@@ -778,12 +778,6 @@ def _build_sam_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     row.addWidget(window._btn_sam_cancel)
     row.addWidget(window._btn_sam_undo)
     lay.addLayout(row)
-    # What SAM computes on; the Viewer window fills these in.
-    window._chk_sam_gpu = QCheckBox()
-    window._lbl_sam_device = WrappedLabel("")
-    window._lbl_sam_device.setObjectName("toolHint")
-    lay.addWidget(window._chk_sam_gpu)
-    lay.addWidget(window._lbl_sam_device)
 
 
 def build_tools_group(window: "MainWindow") -> QGroupBox:
@@ -951,6 +945,10 @@ def build_help_dialog(window: "MainWindow") -> QDialog:
     window._lbl_hint.setWordWrap(True)
     lay.addWidget(window._lbl_hint)
     row = QHBoxLayout()
+    # what SAM computes on, for support; _show_help fills it in
+    window._lbl_sam_device = QLabel()
+    window._lbl_sam_device.setObjectName("toolHint")
+    row.addWidget(window._lbl_sam_device)
     row.addStretch()
     window._btn_open_logs = QPushButton(window.tr_("btn_open_logs"))
     window._btn_open_logs.setIcon(icons.icon("folder-open"))

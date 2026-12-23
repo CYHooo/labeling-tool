@@ -23,11 +23,11 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
 
 | 文件 | 大小 | 用途 |
 |---|---|---|
-| `LM_LabelingTool-Setup-v<版本>.exe` | 约 250 MB | Windows 手动下载；运行时变化时的完整更新 |
-| `lm-labeling-tool_<版本>_amd64.deb` | 约 250 MB（`xz -9`） | Linux 手动下载；运行时变化时的完整更新 |
+| `LM_LabelingTool-Setup-v<版本>.exe` | 约 400 MB | Windows 手动下载；运行时变化时的完整更新 |
+| `lm-labeling-tool_<版本>_amd64.deb` | 约 400 MB（`xz -9`） | Linux 手动下载；运行时变化时的完整更新 |
 | `update-v<版本>-<runtime id>-windows.zip` | 约 1–2 MB | Windows 增量更新（仅应用层，程序自动下载） |
 | `update-v<版本>-<runtime id>-linux.zip` | 约 1–2 MB | Linux 增量更新（仅应用层，程序自动下载） |
-| `LM_LabelingTool-v<版本>-macos14-arm64.dmg` | 约 250 MB | macOS（Apple Silicon）手动下载和应用内更新 |
+| `LM_LabelingTool-v<版本>-macos14-arm64.dmg` | 约 400 MB | macOS（Apple Silicon）手动下载和应用内更新 |
 | `SHA256SUMS.txt` | 很小 | 以上五个文件的校验码 |
 | Source code (zip / tar.gz) | — | GitHub 自动生成，无法关闭 |
 
