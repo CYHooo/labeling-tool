@@ -261,6 +261,10 @@ def window(tmp_path, monkeypatch):
     monkeypatch.setattr("PyQt5.QtWidgets.QMessageBox.warning", lambda *a, **k: None)
     win = ViewerMainWindow(ws, Manifest(session_id=45, base=""), None)
     yield win
+    # Never shown, the window does not take its help dialog along, and other
+    # tests count the dialogs on screen.
+    if getattr(win, "_help_dialog", None) is not None:
+        win._help_dialog.close()
     win.close()
 
 
