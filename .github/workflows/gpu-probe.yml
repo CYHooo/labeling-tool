@@ -35,7 +35,14 @@ jobs:
           & "$env:RUNNER_TEMP\buildenv\Scripts\python.exe" -m pip install -c packaging/build-constraints.txt -c packaging/build-lock.txt -r requirements-dev.txt pyinstaller==6.22.3
           if ($LASTEXITCODE -ne 0) { throw "install failed" }
       - name: Tests
-        run: python .github/test_each_file.py
+        run: |
+          # The runner's 1024 x 768 screen is smaller than the test windows.
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          "::notice title=screen::$([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+          python .github/test_each_file.py
+          exit $LASTEXITCODE
       - name: Build
         if: ${{ !cancelled() }}
         run: |

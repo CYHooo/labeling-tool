@@ -107,7 +107,7 @@ def test_no_call_site_reads_dollar_question_inside_a_negated_if():
     )
 
 
-@pytest.mark.skipif(shutil.which("timeout") is None,
+@pytest.mark.skipif(os.name == "nt" or shutil.which("timeout") is None,
                     reason="bounded() needs GNU timeout; macOS has none")
 def test_bounded_propagates_the_wrapped_commands_real_exit_code():
     # A behavioural companion to the static check above: actually drive
