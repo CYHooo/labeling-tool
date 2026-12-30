@@ -4,6 +4,7 @@ range, then fetch + download + prebuild."""
 
 from __future__ import annotations
 
+from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import (
     QDialog, QFormLayout, QPushButton, QHBoxLayout, QVBoxLayout,
     QLabel, QProgressBar, QMessageBox, QSpinBox, QComboBox, QApplication,
@@ -12,13 +13,13 @@ from PyQt5.QtWidgets import (
 
 from labeling_tool.core.i18n import tr
 from labeling_tool.ui import icons
+from labeling_tool.api import server
 from labeling_tool.api.client import ViewerApiClient
 from labeling_tool.api.errors import ViewerApiError
 from labeling_tool.api.error_text import user_message
 from labeling_tool.api.edit_fields import photo_fields
 from labeling_tool.api.downloader import download_photos
 from labeling_tool.api.photos import fetch_all_photos
-from labeling_tool.ui.dialog_helpers import save_config
 from labeling_tool.session.workspace import Workspace
 from labeling_tool.session.manifest import Manifest, PhotoEntry
 from labeling_tool.session.photo_edits import apply_photo_refresh
@@ -56,13 +57,16 @@ _MAX_PHOTO_NUM = 10_000_000      # range limit when the job's photo count is unk
 
 
 class FetchDialog(QDialog):
-    def __init__(self, base: str, key: str, parent=None):
+    def __init__(self, base: str, key: str = "", parent=None, user=None):
+        """`user`: the signed-in account; its token goes along when `base`
+        is the server that issued it. `key`: one saved by an older version
+        for `base`, or ""."""
         super().__init__(parent)
         self.setWindowTitle(tr("login_new_job"))
         self.resize(520, 300)
         self.base = base
-        self.key = key
-        self.client = ViewerApiClient(base_url=base, api_key=key)
+        self.client = ViewerApiClient(base_url=base, api_key=key,
+                                      token=server.token_for(user, base))
         self.workspace: Workspace | None = None
         self.manifest: Manifest | None = None
         # set after a range fetch: the window opens on just those photos
@@ -120,11 +124,11 @@ class FetchDialog(QDialog):
         # app.py orchestration loop reopens LoginDialog instead of exiting.
         self.go_back = False
         self.btn_back = QPushButton(tr("fetch_back"))
-        self.btn_back.setIcon(icons.icon("arrow-left"))
+        icons.set_text_icon(self.btn_back, "arrow-left")
         self.btn_back.clicked.connect(self._on_back)
         self.btn_fetch = QPushButton(tr("fetch_btn"))
         self.btn_fetch.setObjectName("primaryAction")
-        self.btn_fetch.setIcon(icons.icon("download", primary=True))
+        icons.set_text_icon(self.btn_fetch, "download", primary=True)
         self.btn_fetch.setDefault(True)
         self.btn_fetch.clicked.connect(self._on_fetch)
         btns = QHBoxLayout()
@@ -149,6 +153,14 @@ class FetchDialog(QDialog):
         try:
             sessions = self.client.list_sessions()
         except Exception as e:  # endpoint pending / network error -> manual
+            if getattr(e, "http_status", None) == 401:
+                # The sign-in ran out: typing a job number would fail the
+                # same way. Say so and go back; app.py asks to sign in again
+                # (it reads client.auth_expired).
+                QMessageBox.warning(self, tr("fetch_sessions_failed_title"),
+                                    tr("signin_expired"))
+                QTimer.singleShot(0, self._on_back)     # not from inside showEvent
+                return
             QMessageBox.warning(
                 self, tr("fetch_sessions_failed_title"),
                 tr("fetch_sessions_failed_msg",
@@ -288,7 +300,6 @@ class FetchDialog(QDialog):
                         vlog().warning("session %s: range not saved (%s)", sid, exc)
                 attach_session_log(ws.session_dir)
                 vlog().info("=== session %s opened from fetch (already on this PC) ===", sid)
-                save_config(self.base, self.key)
                 self.workspace, self.manifest = ws, previous
                 self.focus = focus_from_manifest(previous)
                 self.accept()
@@ -344,7 +355,6 @@ class FetchDialog(QDialog):
             set_focus_range(manifest, from_num, to_num,
                             timestamps=[int(p["timestamp"]) for p in photos])
         manifest.save(ws.manifest_path)
-        save_config(self.base, self.key)
 
         if failures:
             QMessageBox.warning(

@@ -374,7 +374,7 @@ def test_an_upload_error_shows_plain_text(tmp_path, monkeypatch, refreshes, warn
     win = _window(tmp_path, monkeypatch, _Client(), _user())
     try:
         win._on_upload_error(ViewerApiError("UNAUTHORIZED", "bad key", 401))
-        assert warnings == [(i18n.tr("vmw_upload_failed"), i18n.tr("err_api_key"))]
+        assert warnings == [(i18n.tr("vmw_upload_failed"), i18n.tr("err_session_expired"))]
     finally:
         win.close()
 

@@ -1,5 +1,9 @@
-"""Shared helpers for the login + fetch dialogs: config persistence
-(lifted from the old ConnectDialog)."""
+"""config.json: what the login dialog remembers between runs.
+
+Today that is the last signed-in ID. Versions up to 0.2.27 also saved the
+server and its key here (`base`, `apiKey`); those are still read -- the key
+keeps going to the server it was saved with, see labeling_tool.api.server --
+but nothing writes them any more."""
 
 from __future__ import annotations
 
@@ -31,10 +35,6 @@ def _update_config(**values) -> None:
     # because the exe's own directory always exists.
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-
-def save_config(base: str, api_key: str) -> None:
-    _update_config(base=base, apiKey=api_key)
 
 
 def save_user_id(user_id: str) -> None:

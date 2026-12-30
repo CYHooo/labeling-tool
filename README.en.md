@@ -49,7 +49,10 @@ The build is not signed with an Apple developer certificate or notarized, which 
 
 ## Updates
 
-The app checks for a new version **at startup and every 4 hours while running**. To check yourself, click "Check for updates" on the login screen.
+The app checks for a new version **at startup, every 4 hours while running**, and **when you log in**.
+
+- At log-in, a new version has to be installed before the job list opens. "Update" installs it and restarts the app; log in again afterwards. "Cancel" keeps you on the login screen. Without an internet connection, or if the update fails, the app says why and continues with the current version.
+- The checks at startup and every 4 hours still offer "Later".
 
 - Small updates (a few MB) are downloaded in the background first, then offered. "Restart and update" applies them right away. On Ubuntu you enter your password once.
 - On macOS every update downloads the whole dmg (about 400 MB). The app shows the size first and, once you agree, replaces itself and restarts.
@@ -63,13 +66,14 @@ After signing in, the job list opens. Fetch a new job from the server, or contin
 
 ### 1. Log in and open a job
 
-On the first screen, enter your **ID / password** and the **server** (`BASE URL`, `X-Viewer-Api-Key`), then click "Log in". The ID and server are saved and filled in next time; the password is never stored. For now the development account `admin` / `admin` is used (per-user accounts will come with server support).
+On the first screen, enter the **ID** and **password** of your server account, then click "Log in". There is no server address or key to enter. The ID is saved and filled in next time; the password is never stored. The display language and the version are at the bottom of this screen.
 
-After logging in, the jobs screen opens: **Local jobs** lists the jobs already on this PC, newest first. "Log out" returns to the first screen.
+After logging in, the jobs screen opens: **Local jobs** lists the jobs already on this PC, newest first. "Log out" at the top right returns to the first screen. When a sign-in expires after a long time without use, the app asks you to log in again; the labeling on this PC is kept.
 
 - **A new job**: "Fetch a new job" → pick the "Job ID"; photos are "All" by default, or choose "Range" for a photo-number range (e.g. 10 ~ 50) → "Fetch". The labeling window opens once the photos are in. After a "Range" fetch it lists just those photos; "Show all" above the list shows every photo of the job on this PC (upload covers the listed photos).
-- **A job you already have**: pick it in the list and click "Open" (or double-click). Uploads go to the server the job came from; with the Key empty, work is saved on this PC only.
-- The list opens most recently modified first. Click a column header (job, inspection name, photos, last modified) to sort by it; click again to reverse.
+- **A job you already have**: pick it in the list and click "Open" (or double-click). Uploads go to the server the job came from.
+- The list opens most recently modified first. Click a column header (inspection name, photos / uploaded, last modified) to sort by it; click again to reverse. Hover over a row to see its job number. The photo count leaves out photos deleted on the server.
+- When the server cannot be reached, `admin` / `admin` logs in to open and save the jobs already on this PC. Fetching a new job and uploading need a server account.
 - Fetching a job that is already on this PC asks "Open" or "Fetch again". Fetching again keeps your labeling and upload records. A same-numbered job fetched from another server can't be opened here.
 
 ### 2. Label

@@ -1,0 +1,158 @@
+# The test suite on Windows, Ubuntu and macOS (Apple Silicon), side by
+# side, for every push to main. It builds and packages nothing and
+# publishes nothing.
+#
+# Why: the suite used to reach GitHub's machines only inside a release
+# build, so a test that fails on Windows or on a Mac but not on the
+# developer's Linux was first seen on the tag -- v0.2.27 was tagged three
+# times, the first two runs red in the Mac job. Now main is known to be
+# green on all three before a release candidate is built
+# (docs/RELEASING.md).
+#
+# Not on a push that only changes documentation. By hand for any branch:
+#   gh workflow run test.yml --ref <branch>
+#
+# A newer push to the same branch cancels the older run of THIS workflow
+# (its result is no longer of interest). The group is this workflow's own:
+# release.yml and macos.yml have no `concurrency` at all, so nothing here
+# -- and nothing anywhere -- can cancel a release.
+name: test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          # pip's download cache, keyed on the lock.
+          cache: pip
+          cache-dependency-path: |
+            packaging/build-lock.txt
+            packaging/build-constraints.txt
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install the locked packages
+        run: |
+          # The versions a release is built from (packaging/build-lock.txt).
+          # Whole-array splat only: see release.yml's ISCC step.
+          $pipArgs = @("-m", "pip", "install", "-c", "packaging/build-constraints.txt",
+                       "-c", "packaging/build-lock.txt", "-r", "requirements-dev.txt")
+          python @pipArgs
+          if ($LASTEXITCODE -ne 0) { throw "installing the locked packages failed" }
+
+      - name: Tests
+        run: |
+          # No QT_QPA_PLATFORM here: on Windows the tests use the real
+          # "windows" platform (labeling_tool/tests/conftest.py) -- Qt's
+          # "offscreen" has no fonts there and crashes on a message box.
+          # Real windows need a real screen, and the runner's 1024 x 768 is
+          # smaller than the labeling window: tests that measure the layout
+          # failed until the screen was made full size.
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+          # Every test file in a process of its own: the only way the suite
+          # has passed on Windows. A hung test ends itself after 120 s and
+          # is named; a file that stops answering is stopped after 10
+          # minutes and named.
+          python packaging/ci/test_each_file.py
+          if ($LASTEXITCODE -ne 0) { throw "the test suite failed" }
+
+  linux:
+    # 22.04, as the release build: the older of the two supported releases.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: |
+            packaging/build-lock-linux.txt
+            packaging/build-constraints.txt
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install the libraries Qt needs
+        run: |
+          set -euo pipefail
+          # The deb's own dependency list (packaging/deb.py), as release.yml
+          # installs it on its runner: what a user's desktop has and a bare
+          # runner lacks.
+          sudo apt-get update
+          depends=$(python -c "import sys; sys.path.insert(0, 'packaging'); import deb; print(', '.join(deb.RUNTIME_DEPENDS + deb.BUNDLED_LIBS))")
+          sudo apt-get satisfy -y --no-install-recommends "$depends"
+
+      - name: Install the locked packages
+        run: python -m pip install -c packaging/build-constraints.txt -c packaging/build-lock-linux.txt -r requirements-dev.txt
+
+      - name: Tests
+        run: python packaging/ci/test_each_file.py
+
+  macos:
+    # The command, runner and lock of the release's own Mac test job
+    # (macos.yml, test-macos), so a test that only fails there is seen on
+    # main. When GitHub has no free machine this job is cancelled after 15
+    # minutes ("not acquired by Runner"): `gh run rerun <run id> --failed`.
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: packaging/build-lock-macos-arm64.txt
+
+      - name: Test suite
+        timeout-minutes: 40
+        run: bash packaging/ci/macos-build.sh --tests-only
+
+      - name: Upload the test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-tests-macos-arm64
+          path: diag/*
+          if-no-files-found: warn
+          retention-days: 7

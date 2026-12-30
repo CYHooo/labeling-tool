@@ -33,19 +33,37 @@
 # is generated from the tag's annotation, which must be Korean
 # (packaging/release_notes.py).
 #
-# Triggers: a version tag (v*) builds and publishes every platform. A
-# manual run builds with fast compression and uploads the packages and
-# zips as workflow artifacts only -- a dry run of the release job's input.
-# Tick release_compression on a manual run to rehearse a tag exactly:
-# release compression on Windows and Linux, and the asset size ceilings
-# enforced -- still without publishing anything.
+# Triggers: a version tag (v*) publishes every platform. A manual run
+# publishes NOTHING, whatever its inputs; its packages and zips are workflow
+# artifacts only:
+#   * no input: a test build, fast compression, named dev-<sha>.
+#   * release_compression: also compress like a release and enforce the
+#     asset size ceilings.
+#   * version (say 0.2.28): a RELEASE CANDIDATE -- built exactly as the tag
+#     v0.2.28 would build it (that version in every file name and
+#     build-info.json, release compression, the ceilings), kept 7 days.
+#
+# Build once, publish that build. The `plan` job of a tag's run looks for a
+# green candidate of the tag's own commit and version. When there is one,
+# the build jobs are skipped and `release` publishes the candidate's
+# packages: about two minutes from tag to release, and a build that fails
+# or waits for a machine (GitHub often has no free Apple Silicon runner for
+# 15 minutes at a time) does so before the tag exists, not after. When
+# there is none, or anything about it is in doubt, the tag builds
+# everything, as it always did. The rules are packaging/candidate.py.
+#
+# No `concurrency` here, ever: nothing may cancel a release half-way.
 name: release
 
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: "Release candidate: the version to build, digits and dots only (e.g. 0.2.28). Publishes nothing; pushing the tag on the same commit then publishes this build."
+        type: string
+        default: ""
       release_compression:
-        description: "Compress like a release and enforce the asset size ceilings (slower)"
+        description: "Compress like a release and enforce the asset size ceilings (slower). Always on for a release candidate."
         type: boolean
         default: false
   push:
@@ -55,15 +73,81 @@ permissions:
   contents: read
 
 env:
-  # "true" on a tag, or on a manual run that asked for it. Every compression
-  # switch and asset size ceiling below keys off this one variable: dry runs
-  # used to compress fast and skip the ceilings, so v2.0.0's real runtime
-  # deb size was first measured by the tag itself -- and failed (CI run
-  # 36965987450).
-  LT_RELEASE_COMPRESSION: ${{ github.ref_type == 'tag' || inputs.release_compression }}
+  # "true" on a tag, on a release candidate, or on a manual run that asked
+  # for it. Every compression switch and asset size ceiling below keys off
+  # this one variable: dry runs used to compress fast and skip the ceilings,
+  # so v2.0.0's real runtime deb size was first measured by the tag itself
+  # -- and failed (CI run 36965987450). A candidate is what the tag
+  # publishes, so it is never the fast kind.
+  LT_RELEASE_COMPRESSION: ${{ github.ref_type == 'tag' || inputs.release_compression || inputs.version != '' }}
+  # The `version` input reaches scripts only through this variable, never
+  # pasted into them: it is typed by hand. `plan` refuses anything but
+  # digits and dots before a build job starts.
+  LT_INPUT_VERSION: ${{ inputs.version }}
 
 jobs:
+  # First, and in well under a minute: is the version well-formed, are the
+  # tag's notes Korean, and does this tag publish a candidate or build?
+  # Every other job waits for it.
+  plan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read      # list this repository's runs and their artifacts
+    outputs:
+      # "build" or "candidate". The build jobs run only for "build"; the
+      # release job requires that the builds' results agree with it.
+      path: ${{ steps.plan.outputs.path }}
+      candidate_run_id: ${{ steps.plan.outputs.candidate_run_id }}
+      # The commit being released (for an annotated tag, the commit it
+      # points to), which the published packages must have been built from.
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          # No fetch-tags: on a tag push it makes checkout fetch the tag twice
+          # ("Cannot fetch both <sha> and refs/tags/<tag>"); the step that
+          # reads the annotation fetches the real tag itself.
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+
+      - name: Check the tag's Korean release notes
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "tag '$GITHUB_REF_NAME' does not match ^v[0-9]+(\.[0-9]+)*\$ (e.g. a '-rc1' suffix breaks the deb Version field)" >&2
+            exit 1
+          fi
+          # The tag's annotation becomes the release page's change notes,
+          # and they must be Korean. Checked here, before anything is built
+          # or published -- on the candidate path there is no build job left
+          # to check it. actions/checkout leaves a lightweight copy of the
+          # tag behind; fetch the real annotated one. Subject and body only:
+          # %(contents) of a signed tag also carries its PGP signature. A
+          # lightweight tag yields the commit's (English) subject, which the
+          # check still rejects.
+          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.txt"
+          python packaging/release_notes.py check "$RUNNER_TEMP/notes.txt"
+
+      - name: Build, or publish a candidate that is already built?
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Prints why; fails only on a version that is not digits and dots.
+          # Any doubt about a candidate, and any API error, is a full build.
+          python packaging/candidate.py plan --sha "$(git rev-parse 'HEAD^{commit}')"
+
   build-windows:
+    needs: plan
+    if: needs.plan.outputs.path == 'build'
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -96,7 +180,14 @@ jobs:
 
       - name: Version
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+          if ($env:LT_INPUT_VERSION) {
+            # A release candidate: named and stamped exactly as the tag's
+            # build would be, so the tag can publish it.
+            if ($env:LT_INPUT_VERSION -notmatch '^\d+(\.\d+)*\z') {
+              throw "version '$($env:LT_INPUT_VERSION)' is not digits and dots (e.g. 0.2.28)"
+            }
+            $ver = "v" + $env:LT_INPUT_VERSION
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -notmatch '^v\d+(\.\d+)*$') {
               throw "tag '$($env:GITHUB_REF_NAME)' does not match ^v\d+(\.\d+)*$ (e.g. a '-rc1' suffix breaks VersionInfoVersion and is misclassified as a dev build)"
             }
@@ -281,10 +372,11 @@ jobs:
           name: LM_LabelingTool-${{ env.LT_VERSION }}
           path: out/*
           compression-level: 0
-          # Only this run's release job reads it; the release assets are the
-          # lasting copy. The default 90 days filled the account's artifact
-          # quota (178 GB) and blocked v0.2.21's upload.
-          retention-days: 3
+          # Only a release job reads it -- this run's, or within 7 days the
+          # run of the tag that publishes this candidate; the release assets
+          # are the lasting copy. The default 90 days filled the account's
+          # artifact quota (178 GB) and blocked v0.2.21's upload.
+          retention-days: ${{ inputs.version != '' && 7 || 3 }}
 
       # Diagnostics only. Kept out of the artifact above because the release
       # job publishes everything named LM_LabelingTool-*.
@@ -297,6 +389,8 @@ jobs:
   build-linux:
     # See the top-of-file comment: pinned to the OLDER of our two supported
     # Ubuntu releases on purpose, never ubuntu-latest.
+    needs: plan
+    if: needs.plan.outputs.path == 'build'
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     permissions:
@@ -363,23 +457,22 @@ jobs:
 
       - name: Version
         run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+          # (The tag's Korean notes are checked by the `plan` job, before
+          # any build starts.)
+          if [ -n "${LT_INPUT_VERSION:-}" ]; then
+            # A release candidate: named and stamped exactly as the tag's
+            # build would be, so the tag can publish it.
+            if ! [[ "$LT_INPUT_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+              echo "version '$LT_INPUT_VERSION' is not digits and dots (e.g. 0.2.28)" >&2
+              exit 1
+            fi
+            ver="v$LT_INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
               echo "tag '$GITHUB_REF_NAME' does not match ^v[0-9]+(\.[0-9]+)*\$ (e.g. a '-rc1' suffix breaks the deb Version field)" >&2
               exit 1
             fi
             ver="$GITHUB_REF_NAME"
-            # The tag's annotation becomes the release page's change notes,
-            # and they must be Korean. Checked here, before the 30-minute
-            # builds, not by the release job after them. actions/checkout
-            # leaves a lightweight copy of the tag behind; fetch the real
-            # annotated one. A manual run has no tag message to check.
-            # Subject and body only: %(contents) of a signed tag also carries
-            # its PGP signature. A lightweight tag yields the commit's
-            # (English) subject, which the check still rejects.
-            git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
-            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.txt"
-            python packaging/release_notes.py check "$RUNNER_TEMP/notes.txt"
           else
             ver="0.0.0-dev-${GITHUB_SHA:0:7}"
           fi
@@ -755,7 +848,7 @@ jobs:
           name: LM_LabelingTool-Linux-${{ env.LT_VERSION }}
           path: out/*
           compression-level: 0
-          retention-days: 3    # see the Windows artifact
+          retention-days: ${{ inputs.version != '' && 7 || 3 }}    # see the Windows artifact
 
       # Diagnostics only. Kept out of the artifact above because the release
       # job publishes everything named LM_LabelingTool-*.
@@ -765,19 +858,52 @@ jobs:
           path: diag/runtime-manifest-linux.txt
           retention-days: 30   # small; kept for diffing two runs' runtime ids
 
-  # Both dmgs, by the same workflow that makes the test builds. When GitHub
-  # has no free Apple Silicon runner for 15 minutes it cancels that job
-  # ("not acquired by Runner"): re-run the failed jobs, nothing is published
-  # until every build is there.
+  # The dmg and the Mac test suite (two jobs), by the same workflow that
+  # makes the test builds. When GitHub has no free Apple Silicon runner for
+  # 15 minutes it cancels that job ("not acquired by Runner"): re-run the
+  # failed jobs (`gh run rerun <run id> --failed`), nothing is published
+  # until every build is there. Building a release candidate first moves
+  # that wait in front of the tag.
   build-macos:
+    needs: plan
+    if: needs.plan.outputs.path == 'build'
     uses: ./.github/workflows/macos.yml
+    with:
+      version: ${{ inputs.version }}
 
+  # Publishes, so it runs for a pushed tag only (never for a manual run,
+  # not even one started on a tag), and only in one of two states:
+  #   * plan said "build" and EVERY build of this run succeeded, or
+  #   * plan found a verified candidate and every build was skipped for it.
+  # A status function is needed at all because a job whose `needs` were
+  # skipped is otherwise skipped too. It is !cancelled(), not always():
+  # a cancelled run must not publish. Every result is then spelled out, so
+  # a failed, cancelled or unexpectedly skipped build can never satisfy it
+  # (test_release_workflow.py goes through every combination).
   release:
-    needs: [build-windows, build-linux, build-macos]
-    if: github.ref_type == 'tag'
+    needs: [plan, build-windows, build-linux, build-macos]
+    if: >-
+      ${{
+        !cancelled()
+        && github.event_name == 'push' && github.ref_type == 'tag'
+        && needs.plan.result == 'success'
+        && (
+          (needs.plan.outputs.path == 'build'
+            && needs.build-windows.result == 'success'
+            && needs.build-linux.result == 'success'
+            && needs.build-macos.result == 'success')
+          ||
+          (needs.plan.outputs.path == 'candidate'
+            && needs.plan.outputs.candidate_run_id != ''
+            && needs.build-windows.result == 'skipped'
+            && needs.build-linux.result == 'skipped'
+            && needs.build-macos.result == 'skipped')
+        )
+      }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      actions: read      # download the candidate run's artifacts
     steps:
       # Needed so the gate step below can import labeling_tool.update.checker
       # -- the single source of truth for asset-name templates -- instead of
@@ -790,7 +916,9 @@ jobs:
         with:
           python-version: "3.12.10"
 
-      - uses: actions/download-artifact@v4
+      - name: Download the packages this run built
+        if: needs.plan.outputs.path == 'build'
+        uses: actions/download-artifact@v4
         with:
           # Only the packages and zips: the runtime manifests are diagnostics,
           # not something to publish. No merge-multiple here on purpose --
@@ -799,6 +927,28 @@ jobs:
           # SHA256SUMS.txt files do not collide before they are merged below.
           pattern: LM_LabelingTool-*
           path: artifacts
+
+      - name: Download the candidate's packages
+        if: needs.plan.outputs.path == 'candidate'
+        uses: actions/download-artifact@v4
+        with:
+          # The same artifacts, from the run `plan` verified.
+          pattern: LM_LabelingTool-*
+          path: artifacts
+          run-id: ${{ needs.plan.outputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify the packages against this tag
+        env:
+          LT_COMMIT: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # On both paths, before anything is merged or published: exactly
+          # the three artifacts of THIS version, each file matching its
+          # checksum, and each update zip stamped at build time with this
+          # version and this commit. A candidate of another commit or
+          # version cannot get past here even if `plan` had been fooled.
+          python packaging/candidate.py verify artifacts "$GITHUB_REF_NAME" "$LT_COMMIT"
 
       - name: Merge every platform's assets and checksums into one release
         run: |

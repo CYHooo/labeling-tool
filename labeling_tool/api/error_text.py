@@ -14,9 +14,9 @@ from labeling_tool.api.errors import BAD_RESPONSE, ViewerApiError
 from labeling_tool.logging_setup import vlog
 
 # what the request was for: a 401 means a different thing for each
-ACTION_SIGN_IN = "sign_in"      # account sign-in: wrong ID / password / key
-ACTION_DELETE = "delete"        # needs the account token: it expired
-ACTION_OTHER = "other"          # API key only: the key is wrong
+ACTION_SIGN_IN = "sign_in"      # account sign-in: wrong ID / password
+ACTION_DELETE = "delete"        # deleting a photo: a 403 is the delete permission
+ACTION_OTHER = "other"
 
 NO_TOOL_PERMISSION = "NO_LABELING_TOOL_PERMISSION"
 NO_DELETE_PERMISSION = "NO_DELETE_PERMISSION"
@@ -36,9 +36,10 @@ def error_key(exc: BaseException, action: str = ACTION_OTHER) -> str:
         if status == 401:
             if action == ACTION_SIGN_IN:
                 return "signin_error_server"
-            if action == ACTION_DELETE:
-                return "err_session_expired"
-            return "err_api_key"
+            # Every other request carries the account token: it ran out.
+            # (No key is typed any more, so "check the key" would lead
+            # nowhere; a new sign-in is the one thing the user can do.)
+            return "err_session_expired"
         if status == 403:
             if reason == NO_TOOL_PERMISSION:
                 return "err_no_tool_permission"

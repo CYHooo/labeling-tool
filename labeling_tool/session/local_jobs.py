@@ -18,8 +18,8 @@ class LocalJob:
     session_id: int
     base: str                      # server the job was fetched from
     inspection_name: str | None
-    photo_count: int
-    synced_count: int              # photos already uploaded
+    photo_count: int               # on this PC and still on the server
+    synced_count: int              # of those, already uploaded
     modified: float                # latest mtime of manifest / Labeling edits
 
 
@@ -38,13 +38,16 @@ def _read_job(session_dir: Path) -> LocalJob | None:
         return None
     try:
         data = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
-        photos = data.get("photos", {})
+        # Photos deleted on the server stay on this PC, view-only: they are
+        # no longer part of the job, so neither number counts them.
+        photos = [p for p in data.get("photos", {}).values()
+                  if not p.get("server_missing")]
         return LocalJob(
             session_id=int(suffix),
             base=data.get("base", ""),
             inspection_name=data.get("inspectionName"),
             photo_count=len(photos),
-            synced_count=sum(1 for p in photos.values() if p.get("synced")),
+            synced_count=sum(1 for p in photos if p.get("synced")),
             modified=_last_modified(session_dir),
         )
     except (OSError, ValueError, AttributeError):
