@@ -601,3 +601,26 @@ def test_fill_does_nothing_on_a_deleted_photo(make_win):
     assert not win.canvas.fill_mode and not win.canvas.brush_mode
     _click(win, 70, 70)
     assert all(np.array_equal(before[k], win.canvas.layers[k]) for k in before)
+
+
+# ---------------------------------------------------------------- icon and text
+def test_every_text_button_of_the_window_keeps_the_icon_gap(make_win):
+    from PyQt5.QtWidgets import QPushButton
+    from labeling_tool.ui import icons
+    win = make_win()
+    win._show_help()
+    try:
+        buttons = win.findChildren(QPushButton) + win._help_dialog.findChildren(QPushButton)
+        with_both = [b for b in buttons if b.text() and not b.icon().isNull()]
+        assert len(with_both) >= 18
+        for button in with_both:
+            assert button.iconSize() == icons.TEXT_ICON_SIZE, button.text()
+        # icon-only buttons keep the plain, centred icon
+        for button in (win.btn_prev, win.btn_next):
+            assert button.iconSize() != icons.TEXT_ICON_SIZE
+        # the chosen tool's icon is still redrawn white on every change
+        for tool in (BRUSH, VIEW):
+            win._tool_picker.setCurrentIndex(tool)
+            assert win._tool_picker.button(tool).iconSize() == icons.TEXT_ICON_SIZE
+    finally:
+        win._help_dialog.close()

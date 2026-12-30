@@ -487,7 +487,7 @@ class ViewerMainWindow(CoreMainWindow):
     def _add_upload_button(self):
         self.btn_upload = QPushButton(self.tr_("vmw_btn_upload"))
         self.btn_upload.setObjectName("primaryAction")
-        self.btn_upload.setIcon(icons.icon("cloud-upload", primary=True))
+        icons.set_text_icon(self.btn_upload, "cloud-upload", primary=True)
         self.btn_upload.clicked.connect(self._on_upload)
         # Inline progress bar, shown right under the button during upload so the
         # progress is always visible in a fixed place (no easy-to-miss popup).

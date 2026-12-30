@@ -54,7 +54,7 @@ _GROUP_SPACING = 6
 # toggles it (in the tooltips). The minimum fits the navigation row with
 # its "save draft" button and the collapse bar in every language (English
 # is the widest; tests check it).
-LIST_COLUMN_MIN_WIDTH = 236
+LIST_COLUMN_MIN_WIDTH = 240
 LIST_COLUMN_MAX_WIDTH = 640
 LIST_COLUMN_STRIP_WIDTH = 24
 # The bar at the expanded column's right edge that holds the collapse button.
@@ -531,7 +531,7 @@ def build_list_group(window: "MainWindow") -> QGroupBox:
     for btn in (window.btn_prev, window.btn_next):
         btn.setObjectName("navIconButton")
     window.btn_save = QPushButton(window.tr_("btn_save"))
-    window.btn_save.setIcon(icons.icon("save", primary=True))
+    icons.set_text_icon(window.btn_save, "save", primary=True)
     window.btn_save.setObjectName("primaryAction")
     window.btn_prev.clicked.connect(window.go_prev)
     window.btn_next.clicked.connect(window.go_next)
@@ -549,15 +549,15 @@ def _build_mode_toggles(window: "MainWindow", parent: QWidget) -> None:
     picker drives them, and they stay the single record of the active mode
     (their handlers keep the modes exclusive; B and X toggle them)."""
     window._btn_brush_toggle = QPushButton(window.tr_("btn_brush_on"), parent)
-    window._btn_brush_toggle.setIcon(icons.icon("brush"))
+    icons.set_text_icon(window._btn_brush_toggle, "brush")
     window._btn_brush_toggle.setCheckable(True)
     window._btn_brush_toggle.toggled.connect(window._on_brush_toggle)
     window._btn_sam_toggle = QPushButton(window.tr_("btn_sam"), parent)
-    window._btn_sam_toggle.setIcon(icons.icon("wand-sparkles"))
+    icons.set_text_icon(window._btn_sam_toggle, "wand-sparkles")
     window._btn_sam_toggle.setCheckable(True)
     window._btn_sam_toggle.toggled.connect(window._on_sam_toggle)
     window._btn_bbox_toggle = QPushButton(window.tr_("btn_bbox_on"), parent)
-    window._btn_bbox_toggle.setIcon(icons.icon("scan"))
+    icons.set_text_icon(window._btn_bbox_toggle, "scan")
     window._btn_bbox_toggle.setCheckable(True)
     window._btn_bbox_toggle.toggled.connect(window._on_bbox_toggle)
     for btn in (window._btn_brush_toggle, window._btn_sam_toggle, window._btn_bbox_toggle):
@@ -603,7 +603,6 @@ class ToolPicker(QWidget):
         btn = QPushButton(text)
         btn.setObjectName("toolButton")
         btn.setCheckable(True)
-        btn.setIconSize(QSize(18, 18))
         btn.setFixedHeight(38)
         self._group.addButton(btn, idx)
         self._grid.addWidget(btn, idx // 2, idx % 2)
@@ -668,7 +667,7 @@ class ToolPicker(QWidget):
         self._current = idx
         self._buttons[idx].setChecked(True)
         for i, (btn, page) in enumerate(zip(self._buttons, self._pages)):
-            btn.setIcon(icons.icon(_TOOL_ICONS[i], primary=(i == idx)))
+            icons.set_text_icon(btn, _TOOL_ICONS[i], primary=(i == idx))
             # hidden pages take no space: the picker is as tall as this page
             page.setVisible(i == idx)
 
@@ -713,11 +712,11 @@ def _build_brush_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     action_row = QHBoxLayout()
     window._btn_fill = QPushButton(window.tr_("btn_fill"))
     window._btn_fill.setObjectName("fillToggle")
-    window._btn_fill.setIcon(icons.icon("paint-bucket"))
+    icons.set_text_icon(window._btn_fill, "paint-bucket")
     window._btn_fill.setCheckable(True)
     window._btn_fill.toggled.connect(window._on_fill_toggle)
     window._btn_ai_reset = QPushButton(window.tr_("btn_ai_reset"))
-    window._btn_ai_reset.setIcon(icons.icon("rotate-ccw"))
+    icons.set_text_icon(window._btn_ai_reset, "rotate-ccw")
     window._btn_ai_reset.clicked.connect(window._on_ai_reset)
     action_row.addWidget(window._btn_fill)
     action_row.addWidget(window._btn_ai_reset, 1)
@@ -725,10 +724,10 @@ def _build_brush_options(window: "MainWindow", lay: QVBoxLayout) -> None:
 
     undo_row = QHBoxLayout()
     window._btn_undo = QPushButton(window.tr_("btn_undo"))
-    window._btn_undo.setIcon(icons.icon("undo-2"))
+    icons.set_text_icon(window._btn_undo, "undo-2")
     window._btn_undo.clicked.connect(window._on_undo)
     window._btn_redo = QPushButton(window.tr_("btn_redo"))
-    window._btn_redo.setIcon(icons.icon("redo-2"))
+    icons.set_text_icon(window._btn_redo, "redo-2")
     window._btn_redo.clicked.connect(window._on_redo)
     for btn in (window._btn_undo, window._btn_redo):
         btn.setEnabled(False)
@@ -742,13 +741,13 @@ def _build_sam_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     window._class_picker_sam.addRequested.connect(window._on_add_class)
     lay.addWidget(window._class_picker_sam)
     window._btn_sam_commit = QPushButton(window.tr_("btn_sam_commit"))
-    window._btn_sam_commit.setIcon(icons.icon("check"))
+    icons.set_text_icon(window._btn_sam_commit, "check")
     window._btn_sam_commit.clicked.connect(window._on_sam_commit)
     window._btn_sam_cancel = QPushButton(window.tr_("btn_sam_cancel"))
-    window._btn_sam_cancel.setIcon(icons.icon("x"))
+    icons.set_text_icon(window._btn_sam_cancel, "x")
     window._btn_sam_cancel.clicked.connect(window._on_sam_cancel)
     window._btn_sam_undo = QPushButton(window.tr_("btn_sam_undo"))
-    window._btn_sam_undo.setIcon(icons.icon("undo-2"))
+    icons.set_text_icon(window._btn_sam_undo, "undo-2")
     window._btn_sam_undo.clicked.connect(window._on_sam_undo)
     for btn in (window._btn_sam_commit, window._btn_sam_cancel, window._btn_sam_undo):
         btn.setEnabled(False)
@@ -814,7 +813,7 @@ def build_display_group(window: "MainWindow") -> QGroupBox:
     window._lbl_scale = QLabel(window.tr_("lbl_scale", scale="--"))
     window._lbl_scale.setObjectName("scaleLabel")
     window._btn_measure = QPushButton(window.tr_("btn_measure"))
-    window._btn_measure.setIcon(icons.icon("ruler"))
+    icons.set_text_icon(window._btn_measure, "ruler")
     window._btn_measure.setObjectName("measureToggle")
     window._btn_measure.setCheckable(True)
     window._btn_measure.toggled.connect(window._on_measure_toggle)
@@ -863,7 +862,7 @@ def build_list_column(window: "MainWindow") -> QWidget:
     body_layout.setSpacing(8)
     body_layout.setContentsMargins(6, 8, 0, 6)
     window._btn_back_to_jobs = QPushButton(window.tr_("btn_back_to_jobs"))
-    window._btn_back_to_jobs.setIcon(icons.icon("arrow-left"))
+    icons.set_text_icon(window._btn_back_to_jobs, "arrow-left")
     window._btn_back_to_jobs.setFocusPolicy(Qt.NoFocus)     # keys stay with the canvas
     window._btn_back_to_jobs.clicked.connect(window._on_back_to_jobs)
     body_layout.addWidget(window._btn_back_to_jobs)
@@ -985,7 +984,7 @@ def build_help_dialog(window: "MainWindow") -> QDialog:
     row.addWidget(window._lbl_sam_device)
     row.addStretch()
     window._btn_open_logs = QPushButton(window.tr_("btn_open_logs"))
-    window._btn_open_logs.setIcon(icons.icon("folder-open"))
+    icons.set_text_icon(window._btn_open_logs, "folder-open")
     window._btn_open_logs.setAutoDefault(False)
     window._btn_open_logs.clicked.connect(window._open_log_folder)
     row.addWidget(window._btn_open_logs)
