@@ -322,7 +322,7 @@ def test_the_linux_job_pins_2204_not_latest():
 
 def test_release_needs_every_build():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "needs: [build-windows, build-linux, build-macos]" in text
+    assert "needs: [plan, build-windows, build-linux, build-macos]" in text
     # the job whose dmgs were tried on real Macs, not a copy of its steps
     assert "uses: ./.github/workflows/macos.yml" in text
 
@@ -348,11 +348,17 @@ def test_each_platform_publishes_one_package_and_one_zip(workflow):
 def test_the_release_page_is_generated_and_korean(workflow):
     assert "packaging/release_notes.py body" in workflow
     assert "body_path:" in workflow
-    # checked before the 30-minute builds, not after them
+    # checked before the builds, not after them: by the first job, which
+    # every other job waits for -- also when the tag publishes a candidate
+    # and no build job runs at all (test_release_workflow.py)
+    assert "release_notes.py check" in _notes_check(workflow)["run"]
+    assert workflow.count("release_notes.py check") == 1
+
+
+def _notes_check(workflow):
     yaml = pytest.importorskip("yaml")
-    steps = yaml.safe_load(workflow)["jobs"]["build-linux"]["steps"]
-    version = next(s for s in steps if s.get("name") == "Version")["run"]
-    assert "release_notes.py check" in version
+    steps = yaml.safe_load(workflow)["jobs"]["plan"]["steps"]
+    return next(s for s in steps if s.get("name") == "Check the tag's Korean release notes")
 
 
 def _release_steps(workflow):
@@ -362,9 +368,7 @@ def _release_steps(workflow):
 
 def test_only_the_tag_message_reaches_the_release_notes(workflow):
     """%(contents) of a signed tag carries its PGP signature too."""
-    yaml = pytest.importorskip("yaml")
-    linux = yaml.safe_load(workflow)["jobs"]["build-linux"]["steps"]
-    runs = [next(s for s in linux if s.get("name") == "Version")["run"],
+    runs = [_notes_check(workflow)["run"],
             next(s for s in _release_steps(workflow) if s.get("name") == "Release page")["run"]]
     for run in runs:
         assert "%(contents)'" not in run
