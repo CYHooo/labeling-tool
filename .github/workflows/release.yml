@@ -66,6 +66,14 @@ on:
         description: "Compress like a release and enforce the asset size ceilings (slower). Always on for a release candidate."
         type: boolean
         default: false
+      fresh_installers:
+        # A re-shipped installer holds the PREVIOUS version's app, which
+        # updates itself after its first start. Not good enough for a test
+        # package, nor when a new PC cannot get past the old version's
+        # first screen (v0.2.28: the sign-in without a key).
+        description: "Build the Setup exe and the deb anew instead of re-shipping the previous release's when the runtime is unchanged."
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -278,6 +286,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "update zip failed" }
 
       - name: Reuse the previous full installer if the runtime is unchanged
+        if: ${{ !inputs.fresh_installers }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -566,6 +575,7 @@ jobs:
           echo "LT_RUNTIME=$rt" >> "$GITHUB_ENV"
 
       - name: Reuse the previous deb if the runtime is unchanged
+        if: ${{ !inputs.fresh_installers }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -599,3 +599,20 @@ def test_rehearsal_a_damaged_download_stops_at_the_first_gate(tmp_path):
         dmg.write_bytes(b"half")
     stopped, output, work = _rehearse_release(tmp_path, spoil=truncate)
     assert stopped == "Verify the packages against this tag" and "does not match its checksum" in output
+
+
+def test_fresh_installers_skip_both_reuse_steps_and_nothing_else():
+    """A re-shipped installer holds the previous version's app: a test
+    package built that way would show the old screens."""
+    yaml = pytest.importorskip("yaml")
+    text = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    triggers = data[True] if True in data else data["on"]
+    given = triggers["workflow_dispatch"]["inputs"]["fresh_installers"]
+    assert given["type"] == "boolean" and given["default"] is False      # a tag has no inputs: reuse
+    steps = [s for job in data["jobs"].values() for s in job.get("steps", [])
+             if "fresh_installers" in str(s.get("if", ""))]
+    assert sorted(s["name"] for s in steps) == [
+        "Reuse the previous deb if the runtime is unchanged",
+        "Reuse the previous full installer if the runtime is unchanged"]
+    assert {s["if"] for s in steps} == {"${{ !inputs.fresh_installers }}"}
