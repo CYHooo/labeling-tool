@@ -421,8 +421,8 @@ class LoginDialog(QDialog):
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         for row, job in enumerate(self._jobs):
             cells = (
-                # unnamed jobs ("—") sort after every named one
-                (job.inspection_name or "—", (not job.inspection_name,
+                # unnamed jobs (their number, "#18") sort after every named one
+                (job.inspection_name or f"#{job.session_id}", (not job.inspection_name,
                                               job.inspection_name or "")),
                 (f"{job.photo_count} / {job.synced_count}", job.photo_count),
                 (datetime.fromtimestamp(job.modified).strftime("%Y-%m-%d %H:%M"),

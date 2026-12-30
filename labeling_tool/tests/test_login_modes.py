@@ -106,7 +106,7 @@ def test_jobs_listed_newest_first(tmp_path):
     t = dlg.tbl_jobs
     assert t.rowCount() == 2
     assert _job_ids(t) == [18, 16]
-    assert t.item(0, 0).text() == "—" and t.item(1, 0).text() == "B1 주차장"
+    assert t.item(0, 0).text() == "#18" and t.item(1, 0).text() == "B1 주차장"
     assert t.item(1, 1).text() == "1 / 1"
 
 
@@ -234,7 +234,7 @@ def test_inspection_column_sorts_by_name_with_unnamed_jobs_last(tmp_path):
     _job(tmp_path, 4, mtime=4000)
     dlg = ld.LoginDialog()
     dlg.tbl_jobs.sortByColumn(0, ld.Qt.AscendingOrder)
-    assert _column_texts(dlg.tbl_jobs, 0) == ["가교", "나루", "다리", "—"]
+    assert _column_texts(dlg.tbl_jobs, 0) == ["가교", "나루", "다리", "#4"]
 
 
 def test_open_after_sorting_opens_the_selected_row(tmp_path):
