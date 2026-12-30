@@ -233,6 +233,13 @@ STRINGS = {
     "update_btn_update":               "지금 업데이트",
     "update_btn_later":                "나중에",
     "update_btn_skip":                 "이 버전 건너뛰기",
+    # the check at sign-in: the update is required (update/ui.py)
+    "update_btn_required": "업데이트",
+    "update_required_informative": "업데이트해야 계속할 수 있습니다. 업데이트가 끝나면 다시 로그인하세요.\n\n{notes}",
+    "update_gate_check_failed_msg": "새 버전이 있는지 확인하지 못했습니다. 지금 버전으로 계속합니다.\n\n{reason}",
+    "update_reason_network": "인터넷에 연결되지 않았거나 응답이 늦습니다.",
+    "update_reason_other": "업데이트 정보를 읽지 못했습니다. 자세한 내용은 로그에 있습니다.",
+    "update_gate_no_password_msg": "관리자 비밀번호를 입력하지 않아 업데이트하지 못했습니다. 지금 버전으로 계속합니다.",
     "update_ready_status":             "새 버전 v{version} 준비됨 — 작업 창을 닫으면 업데이트합니다",
     "update_btn_restart":              "지금 재시작하여 업데이트",
     "update_ready_informative":        "업데이트가 준비되었습니다. 재시작하면 바로 적용됩니다.\n\n{notes}",

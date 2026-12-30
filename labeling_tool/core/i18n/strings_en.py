@@ -228,6 +228,13 @@ STRINGS = {
     "update_btn_update":               "Update now",
     "update_btn_later":                "Later",
     "update_btn_skip":                 "Skip this version",
+    # the check at sign-in: the update is required (update/ui.py)
+    "update_btn_required": "Update",
+    "update_required_informative": "You need to update to continue. Log in again when the update is done.\n\n{notes}",
+    "update_gate_check_failed_msg": "Could not check for a newer version. Continuing with the current version.\n\n{reason}",
+    "update_reason_network": "No internet connection, or the answer took too long.",
+    "update_reason_other": "The update information could not be read. See the log for details.",
+    "update_gate_no_password_msg": "The update was not installed because the administrator password was not entered. Continuing with the current version.",
     "update_ready_status":             "Version {version} is ready — it installs when you close this window",
     "update_btn_restart":              "Restart and update",
     "update_ready_informative":        "The update is ready and applies on restart.\n\n{notes}",

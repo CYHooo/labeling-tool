@@ -228,6 +228,13 @@ STRINGS = {
     "update_btn_update":               "立即更新",
     "update_btn_later":                "稍后",
     "update_btn_skip":                 "跳过此版本",
+    # the check at sign-in: the update is required (update/ui.py)
+    "update_btn_required": "更新",
+    "update_required_informative": "需要先更新才能继续。更新完成后请重新登录。\n\n{notes}",
+    "update_gate_check_failed_msg": "无法确认是否有新版本，将以当前版本继续。\n\n{reason}",
+    "update_reason_network": "没有连接网络，或响应过慢。",
+    "update_reason_other": "无法读取更新信息。详情见日志。",
+    "update_gate_no_password_msg": "没有输入管理员密码，无法更新。将以当前版本继续。",
     "update_ready_status":             "新版本 v{version} 已就绪 — 关闭任务窗口后更新",
     "update_btn_restart":              "立即重启并更新",
     "update_ready_informative":        "更新已就绪，重启后立即生效。\n\n{notes}",
