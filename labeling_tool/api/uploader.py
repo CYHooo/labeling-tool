@@ -312,7 +312,7 @@ def upload_session(client, *, session_id: int, items: list[dict],
                 "UPLOAD BATCH FAILED timestamps=%s: %s%s",
                 timestamps, e, f" details={details}" if details else "")
             failed.append({
-                "timestamps": timestamps, "error": str(e),
+                "timestamps": timestamps, "error": str(e), "exception": e,
                 "surface_timestamps": sent_surface,
                 "delete_timestamps": []})
         finally:

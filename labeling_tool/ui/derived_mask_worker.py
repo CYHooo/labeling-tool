@@ -32,6 +32,7 @@ def wait_for_derived() -> None:
 
 class DerivedMaskSignals(QObject):
     done = pyqtSignal(str, object, object)   # token, highlight, repair15|None
+    failed = pyqtSignal(str)                 # token: this job wrote nothing usable
 
 
 class DerivedMaskRunnable(QRunnable):
@@ -53,3 +54,4 @@ class DerivedMaskRunnable(QRunnable):
             self._signals.done.emit(self._token, hi, r15)
         except Exception as e:  # noqa: BLE001 - never crash the pool thread
             vlog().exception("derived mask worker failed: %s", e)
+            self._signals.failed.emit(self._token)

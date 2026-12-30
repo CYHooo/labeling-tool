@@ -71,6 +71,16 @@ def _checked_photo_page(resp: requests.Response) -> dict:
                          http_status=resp.status_code)
 
 
+class _Session(requests.Session):
+    """requests drops Authorization when a redirect leads to another host,
+    but not a header of our own: the saved key must not travel either."""
+
+    def rebuild_auth(self, prepared_request, response):
+        super().rebuild_auth(prepared_request, response)
+        if self.should_strip_auth(response.request.url, prepared_request.url):
+            prepared_request.headers.pop("X-Viewer-Api-Key", None)
+
+
 class ViewerApiClient:
     def __init__(self, base_url: str, api_key: str = "",
                  timeout: int = DEFAULT_TIMEOUT, token: str | None = None):
@@ -80,7 +90,7 @@ class ViewerApiClient:
         # them and nothing else does (put_mask goes around the session).
         # Not kept as attributes: a client's repr or a debugger dump of it
         # must not show a credential.
-        self._s = requests.Session()
+        self._s = _Session()
         if api_key:
             self._s.headers["X-Viewer-Api-Key"] = api_key
         if token:

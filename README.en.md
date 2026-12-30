@@ -5,7 +5,7 @@
 A labeling tool for **correcting, on your own PC**, the stitched images and crack masks produced by the AI server.
 Edit crack masks, mark repair areas (OBB) and check the scale (px/cm), then upload the results back to the server (EC2).
 
-Workflow: **Log in → Fetch a new job → Label → Upload to EC2**
+Workflow: **Log in → Fetch a new job → Label → Save and upload**
 
 ---
 

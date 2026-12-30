@@ -415,3 +415,47 @@ def test_the_optional_checks_still_offer_later(monkeypatch, tmp_path, seen):
     ui.check_for_updates(None, home=tmp_path)
     _settle()
     assert asked == [SETUP] and seen["asked"] == []
+
+
+# ---------------------------------------------------- findings of the review
+
+def test_a_late_answer_puts_no_prompt_on_the_timeout_box(seen, monkeypatch, tmp_path):
+    """`_ask` (the optional prompt) fails the test in the fixture above."""
+    gate = ui._SignInGate(None, lambda result: seen.setdefault("done", []).append(result), tmp_path)
+    gate.start()
+
+    def box(*a, **k):                       # the answer comes while it is open
+        ui._offer(None, SETUP, tmp_path)
+        seen["boxes"].append(("warning", "timeout"))
+
+    monkeypatch.setattr(ui.QMessageBox, "warning", staticmethod(box))
+    gate._on_timeout()
+    assert seen["done"] == [ui.PROCEED] and len(seen["boxes"]) == 1
+
+
+def test_nothing_is_offered_before_the_sign_in(seen, tmp_path):
+    from labeling_tool.ui.login_dialog import LoginDialog
+    dlg = LoginDialog()
+    dlg.show()
+    try:
+        ui._offer(None, SETUP, tmp_path)    # would be required a moment later
+        assert not seen["asked"] and not seen["quit"]
+    finally:
+        dlg.close()
+
+
+def test_a_pc_whose_installer_never_finishes_is_not_locked_out(seen, tmp_path):
+    """The Setup exe reports nothing back. Still on the old version at the
+    next sign-in, "cancel" lets the user in instead of asking for ever."""
+    def answer(update):
+        seen["answer"] = update
+        gate = ui._SignInGate(None, lambda r: None, tmp_path)
+        return gate._decide(SETUP)
+
+    assert answer(False) == ui.STAY         # never tried: required
+    assert answer(True) == ui.QUIT          # handed over to Setup
+    assert answer(False) == ui.PROCEED      # it did not take
+    newer = checker.UpdateInfo(version="1.0.2", variant="full", kind="full", notes="",
+                               assets=SETUP.assets)
+    seen["answer"] = False
+    assert ui._SignInGate(None, lambda r: None, tmp_path)._decide(newer) == ui.STAY

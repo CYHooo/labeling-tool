@@ -92,6 +92,7 @@ class MainWindow(QMainWindow):
         from labeling_tool.ui.derived_mask_worker import DerivedMaskSignals
         self._derived_signals = DerivedMaskSignals()
         self._derived_signals.done.connect(self._on_derived_ready)
+        self._derived_signals.failed.connect(self._on_derived_failed)
         self._chk_show_repair15.setChecked(True)   # 15cm contour on by default
         # Repair areas are fitted to the 15 cm contour, which is computed in
         # the background after a save. Photos whose mask changed after their
@@ -785,6 +786,8 @@ class MainWindow(QMainWindow):
             return
         if self.canvas.bbox_interaction.boxes:
             return
+        if self._refit_needed(token):
+            return      # this contour is older than the mask: its fit follows
         new_boxes = bboxes_from_contours(contours)
         if not new_boxes:
             return
@@ -808,6 +811,11 @@ class MainWindow(QMainWindow):
                 self._apply_refit(token, r15)
         elif on_screen:
             self._maybe_auto_bbox(token)
+
+    def _on_derived_failed(self, token: str) -> None:
+        """A background job gave no result (logged there). Repair areas still
+        due are fitted by the next good save, an upload or closing."""
+        self._derived_running[token] -= 1
 
     def _on_screen(self, filename: str) -> bool:
         return (0 <= self.current_idx < len(self.image_files)

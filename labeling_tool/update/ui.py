@@ -605,8 +605,21 @@ def _show_ready_status(version: str) -> None:
             widget.statusBar().showMessage(tr("update_ready_status", version=version))
 
 
+def _sign_in_ahead() -> bool:
+    """The sign-in page is on screen (LoginDialog.awaits_sign_in)."""
+    app = QApplication.instance()
+    return app is not None and any(
+        w.isVisible() and getattr(w, "awaits_sign_in", False) is True
+        for w in app.topLevelWidgets())
+
+
 def _offer(parent, found, home) -> None:
     """Prompt now, or hold the update until the session ends."""
+    if _PROMPTING or _sign_in_ahead():
+        # Another box is open, or the user has yet to sign in, where this
+        # version is required anyway: "later" and "skip" would mean nothing.
+        vlog().info("update %s found; not offered now", found.version)
+        return
     if _session_in_progress():
         # A session with unsaved work is already open. Quitting via
         # QApplication.quit() would bypass ViewerMainWindow.closeEvent
@@ -811,9 +824,14 @@ class _SignInGate:
         self._on_done(PROCEED)
 
     def _tell_check_failed(self, exc) -> None:
-        QMessageBox.warning(_live(self._parent), tr("update_check_failed_title"),
-                            tr("update_gate_check_failed_msg",
-                               reason=_check_failure_reason(exc)))
+        # A late answer must not put the optional prompt on top of this box.
+        _PROMPTING.append(True)
+        try:
+            QMessageBox.warning(_live(self._parent), tr("update_check_failed_title"),
+                                tr("update_gate_check_failed_msg",
+                                   reason=_check_failure_reason(exc)))
+        finally:
+            _PROMPTING.pop()
 
     def deliver(self, found) -> None:
         """The check's answer: UpdateInfo, None, or the exception. Runs on
@@ -842,13 +860,18 @@ class _SignInGate:
         try:
             if not _ask_required(parent, found):
                 vlog().info("update %s required at sign-in: cancelled", found.version)
-                return STAY
+                # Handed over before and still not installed: this PC cannot
+                # (a blocked installer reports nothing back). Do not lock
+                # its user out.
+                return (PROCEED if state.load(self._home).handed_over == found.version
+                        else STAY)
             del _CANCELLED[:]
             under_way = (_install_zip(parent, found) if found.kind == "app"
                          else _install_full(parent, found))
         finally:
             _PROMPTING.pop()
         if under_way:
+            state.mark_handed_over(found.version, self._home)
             return QUIT
         if "download" in _CANCELLED:
             return STAY                 # the user's own "cancel", a step later

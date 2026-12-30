@@ -219,10 +219,15 @@ class ImageCanvas(QWidget):
         for other, layer in self.layers.items():
             if other == cid or other == CRACK_ID or layer is None:
                 continue
+            # An edit must not take labels away unseen: a hidden class that
+            # loses pixels to this one is shown.
+            before = np.count_nonzero(layer) if other in self.hidden_classes else 0
             if callable(where):
                 where(layer)
             else:
                 layer[where] = 0
+            if before and np.count_nonzero(layer) != before:
+                self._show_for_edit(other)
 
     def _touch_mask(self):
         """Invalidate the overlay cache after a mask edit."""
@@ -841,6 +846,10 @@ class ImageCanvas(QWidget):
         barrier = fill.labelled(self.layers.values())
         if barrier is None:
             return False
+        # The borders decide what is filled: none of them may be hidden.
+        for other in [c for c in self.hidden_classes
+                      if self.layers.get(c) is not None and self.layers[c].any()]:
+            self._show_for_edit(other)
         found = fill.closed_region(barrier, int(ix), int(iy))
         if found is None:
             return False                 # on a label, or beside the photo

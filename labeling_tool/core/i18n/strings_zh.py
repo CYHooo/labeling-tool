@@ -173,7 +173,7 @@ STRINGS = {
     "err_no_tool_permission": "该账号没有使用标注工具的权限，请联系管理员。",
     "err_no_delete_permission": "该账号没有删除照片的权限，请联系管理员。",
     "err_forbidden": "没有执行此操作的权限，请联系管理员。",
-    "err_session_expired": "登录已过期，请退出登录后重新登录。",
+    "err_session_expired": "登录已过期，请返回任务列表重新登录。",
     "err_network": "无法连接服务器，请检查网络。",
     "err_server": "服务器出错，操作失败。请稍后再试，详细信息见日志。",
     "err_request": "服务器未能处理该请求，详细信息见日志。",

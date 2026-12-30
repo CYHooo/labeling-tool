@@ -146,6 +146,11 @@ class LoginDialog(QDialog):
             self._on_language_changed_elsewhere)
         self.finished.connect(self._disconnect_language_manager)
 
+    @property
+    def awaits_sign_in(self) -> bool:
+        """Nobody is signed in yet (update/ui.py: the sign-in will ask)."""
+        return self.pages.currentIndex() == PAGE_SIGN_IN
+
     # ------------------------------------------------------------ i18n
     def _on_language_changed(self, idx: int) -> None:
         code = self.cmb_language.itemData(idx)

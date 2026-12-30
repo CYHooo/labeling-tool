@@ -377,6 +377,7 @@ jobs:
           # are the lasting copy. The default 90 days filled the account's
           # artifact quota (178 GB) and blocked v0.2.21's upload.
           retention-days: ${{ inputs.version != '' && 7 || 3 }}
+          overwrite: true     # a re-run after a failure that still uploaded
 
       # Diagnostics only. Kept out of the artifact above because the release
       # job publishes everything named LM_LabelingTool-*.
@@ -849,6 +850,7 @@ jobs:
           path: out/*
           compression-level: 0
           retention-days: ${{ inputs.version != '' && 7 || 3 }}    # see the Windows artifact
+          overwrite: true     # a re-run after a failure that still uploaded
 
       # Diagnostics only. Kept out of the artifact above because the release
       # job publishes everything named LM_LabelingTool-*.

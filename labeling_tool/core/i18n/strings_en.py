@@ -173,7 +173,7 @@ STRINGS = {
     "err_no_tool_permission": "This account may not use the labeling tool. Ask an administrator.",
     "err_no_delete_permission": "This account may not delete photos. Ask an administrator.",
     "err_forbidden": "This account may not do this. Ask an administrator.",
-    "err_session_expired": "Your sign-in has expired. Log out and log in again.",
+    "err_session_expired": "Your sign-in has expired. Go back to the job list and log in again.",
     "err_network": "Cannot reach the server. Check the network.",
     "err_server": "The server failed. Try again later; details are in the log.",
     "err_request": "The server could not process the request; details are in the log.",

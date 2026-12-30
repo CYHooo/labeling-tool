@@ -29,6 +29,10 @@ def load_config() -> dict:
 def _update_config(**values) -> None:
     """Merge `values` into config.json, keeping every other key."""
     data = load_config()
+    if not data and CONFIG_PATH.exists() and CONFIG_PATH.stat().st_size > 2:
+        # Not readable right now: it may hold a saved key nobody can type
+        # in again. Remembering an ID is not worth overwriting that.
+        raise ValueError(f"{CONFIG_PATH.name} cannot be read; left as it is")
     data.update(values)
     # On Linux, the default home is an XDG directory that may not exist yet
     # on a fresh install -- app_home() (beside the exe) never needed this

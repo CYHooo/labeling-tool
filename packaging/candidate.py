@@ -164,6 +164,11 @@ def _artifacts_problem(listing: object, run_id: int, sha: str, version: str,
             return f"artifact {name} is of another commit"
         if origin.get("repository_id") is None or origin.get("repository_id") != origin.get("head_repository_id"):
             return f"artifact {name} comes from another repository"
+    wanted = set(artifact_names(version).values())
+    extra = [a.get("name") for a in artifacts
+             if str(a.get("name")).startswith("LM_LabelingTool-") and a.get("name") not in wanted]
+    if extra:       # the release job downloads by this prefix, and verify refuses them
+        return f"it has packages of something else ({extra[0]})"
     return None
 
 

@@ -172,6 +172,16 @@ def test_an_artifact_that_is_expired_or_not_this_runs_means_a_full_build(changes
     assert any(reason in line for line in log), log
 
 
+def test_packages_of_something_else_are_a_doubt():
+    """They would be downloaded with the rest and stop the release job, on
+    every re-run again."""
+    listing = _artifacts()
+    listing["artifacts"].append(_artifact("LM_LabelingTool-macos-x86_64-v" + VERSION))
+    listing["total_count"] += 1
+    run_id, log = _find(Api([_run()], {RUN_ID: listing}))
+    assert run_id is None and any("something else" in line for line in log), log
+
+
 def test_two_artifacts_of_one_name_are_a_doubt():
     listing = _artifacts()
     listing["artifacts"].append(_artifact("LM_LabelingTool-v0.2.28"))

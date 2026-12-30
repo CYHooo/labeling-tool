@@ -907,7 +907,17 @@ class ViewerMainWindow(CoreMainWindow):
         log_path = self._ws.session_dir / "vapi.log"
         report_line = (self.tr_("vmw_report_line", report=report)
                         if report else "")
-        if result["failed"] or anomalies or verify_failures:
+        refused = next((f["exception"] for f in result["failed"]
+                        if getattr(f.get("exception"), "http_status", None) in (401, 403)), None)
+        if refused is not None:
+            # Signed out or not allowed: sending again cannot help, so say
+            # what does instead of the raw answer. Unsent photos stay marked.
+            self.status.showMessage(self.tr_("vmw_status_partial", count=len(synced_ts)))
+            QMessageBox.warning(
+                self, self.tr_("vmw_partial_title"),
+                self.tr_("vmw_partial_msg_header", count=len(synced_ts))
+                + user_message(refused, self.tr_))
+        elif result["failed"] or anomalies or verify_failures:
             parts = []
             if result["failed"]:
                 first_err = (str(result["failed"][0].get("error", ""))
