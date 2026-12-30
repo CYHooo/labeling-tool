@@ -74,30 +74,34 @@ After logging in, the jobs screen opens: **Local jobs** lists the jobs already o
 
 ### 2. Label
 
-The top of the right panel shows the job ID, inspection name and photo count; "?" opens the shortcut help. The image list shows "No." (`job ID-photo number`, e.g. 49-3) and "File name", with "Previous" / "Next" / "Save" (A / D / S) below it. Under "Edit tools", click "View", "Brush", "SAM" or "Repair area": the selected tool is the editing mode ("View" edits nothing), and how to use it and its options appear right below. The category is chosen from the category list on the Brush and SAM pages (number keys 1-9); "+" adds a new category on the server. "Display · Scale" holds the highlight / 15cm boundary toggles and the scale. "Upload to EC2" stays pinned at the bottom of the panel.
+The top of the left column shows the inspection name and the photo count; "?" opens the help, which holds every tool's usage and shortcuts. The image list shows "No." (the photo number), "Side" and "File name", with "Previous" / "Next" / "Save draft" (A / D / S) below it. The triangle at the middle of the list's right edge (or L) collapses and expands the list.
+
+The right panel holds, from the top, "Display · Scale", "Edit tools", and "Save and upload" pinned at the bottom. Under "Edit tools", click "View", "Brush", "AI select" or "Repair area": the selected tool is the editing mode ("View" edits nothing), and its options appear right below. The type is chosen from the type list on the Brush and AI select pages (number keys 1-9); "+" adds a new type on the server.
 
 | Feature | What it does |
 |---|---|
-| **Brush** | Paints a crack or another category at the brush's own width. For cracks, set the brush close to the real crack width: the width figures are measured from it. |
-| **Repair area** | Mark repair regions with rotatable rectangles (OBB). Overlaps are counted once. |
-| **Scale (px/cm)** | Uses the value the server computed. To correct it, use "Measure": click two points of a reference line and enter its real length. |
-| **SAM segment (cracks)** | Choose the "Crack" category and click a crack once: the connected crack is selected at its width. Right-click to exclude. If only part is selected, keep clicking along the crack, and fill in what is still missing with the brush. Fine cracks can come out 1-2 px too wide, so check them when the width matters. |
-| **SAM segment (spalling · your own categories)** | Left-click to include and right-click to exclude; the region is found automatically. "Confirm" records it as the chosen (area) category; Enter also confirms. Ctrl+Z undoes the last point and Esc clears all unconfirmed points. Pressing S or moving to another photo confirms an unconfirmed selection automatically. |
-| **SAM speed** | A usable GPU is used automatically, otherwise the CPU. There is nothing to set. The "?" help window shows at the bottom which one is in use. |
-| **Highlight / 15cm zone** | Preview the highlight around cracks and the 15 cm boundary around repair areas. |
+| **Display** | "Display · Scale" has one switch per type (crack, spalling, the types you added), plus the highlight around cracks and the 15 cm boundary around repair areas. They change the view only, never what is saved or uploaded. A hidden type shows again when you start editing it. |
+| **Scale (px/cm)** | Shows the value the server computed; it cannot be changed. "Measure" appears only for a photo the server gave no scale: click two points of a reference line and enter its real length. A value measured by hand earlier stays in effect and is shown in amber. |
+| **Brush** (B) | Paints a crack or another type at the brush's own width. For cracks, set the brush close to the real crack width: the width figures are measured from it. |
+| **Fill** (G) | A switch on the Brush page. Click inside a closed region to fill it with the current type (not cracks). Every labelled pixel is a border; a region that reaches the photo's edge is not closed and is not filled. Ctrl+Z undoes it. |
+| **Back to AI result** | Puts this photo's labels back to what the AI first detected. It counts as one edit, so Ctrl+Z undoes it. Not available for a photo without an AI result. |
+| **AI select (cracks)** | Choose the "Crack" type and click a crack once: the connected crack is selected at its width. Right-click to exclude. If only part is selected, keep clicking along the crack, and fill in what is still missing with the brush. Fine cracks can come out 1-2 px too wide, so check them when the width matters. |
+| **AI select (spalling · your own types)** | Left-click to include and right-click to exclude; the region is found automatically. "Confirm" records it as the chosen (area) type; Enter also confirms. Ctrl+Z undoes the last point and Esc clears all unconfirmed points. Until confirmed, the selection is drawn in its type's colour (red for a crack) with a white outline. Pressing S or moving to another photo confirms an unconfirmed selection automatically. |
+| **AI select speed** | A usable GPU is used automatically, otherwise the CPU. There is nothing to set. The "?" help window shows at the bottom which one is in use. |
+| **Repair area** (X) | Mark repair regions with rotatable rectangles (OBB). Overlaps are counted once. |
 | **Surface** | "Display · Scale" shows the photo's surface (Floor / Wall / Ceiling) and the shooting angle; if the surface is wrong, fix it with the buttons. The server decides the surface; with no value it shows "Unknown". The image list shows it in the "Side" column, with corrected values in amber. An upload sends only the surface, not the images again. |
-| **Delete photo** | Signed in with a server account allowed to delete photos, each row of the image list ends in a trash button. After you confirm, the original photo and its labels are deleted on the server at once, for good. Only a delete the server confirms removes the photo from this PC; the photo numbers are then fetched again. Photos cannot be deleted while an upload runs. |
-| **Photo numbers** | Opening a job takes the server's current photo numbers. A photo deleted on the server shows "Not on server" and no number (`<job id>-—`). It can be viewed but not edited. |
+| **Delete photo** | Signed in with a server account allowed to delete photos, each row of the image list ends in a trash button. After you confirm, the original photo and its labels are deleted on the server at once, for good. The deleted photo stays in the list, red and struck through, to be looked at only, and its files stay on this PC; the numbers of the photos after it are then fetched again. Photos cannot be deleted while an upload runs. |
+| **Photo numbers** | Opening a job takes the server's current photo numbers. A photo deleted on the server is a red, struck-through row with `—` for its number. It can be viewed but not edited, and it is neither uploaded nor counted. |
 
 No GPU is needed. The first click in a new place takes about a second to analyse; further clicks there are immediate.
 
-Your work is saved automatically when you move to another image; "Save" (S) saves it on demand.
+Your work is saved automatically when you move to another image; "Save draft" (S) saves it on demand. A draft is saved on this PC only.
 
 When you are done, "Job list" at the top left goes back to the job list, so you can choose another job without signing in again. The photo on screen is saved first, and you are asked about photos not uploaded yet.
 
-### 3. Upload to EC2
+### 3. Save and upload
 
-"Upload to EC2" uploads **only the photos you edited**, together with the mask, highlight and 15 cm boundary. After uploading, the app reads the server back to confirm every photo arrived and lists any that did not. Details are written to `vapi.log` in the job folder.
+"Save and upload" saves the photo on screen first, then uploads **only the photos you edited**, together with the mask, highlight and 15 cm boundary. After uploading, the app reads the server back to confirm every photo arrived and lists any that did not. Details are written to `vapi.log` in the job folder.
 
 ### Where data and logs are
 
