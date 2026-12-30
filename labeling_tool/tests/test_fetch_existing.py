@@ -33,7 +33,6 @@ def test_keep_from_carries_upload_records_and_photos_outside_the_new_range():
 @pytest.fixture
 def dlg(monkeypatch, tmp_path):
     monkeypatch.setattr(ws_mod, "DEFAULT_DATA_ROOT", tmp_path)
-    monkeypatch.setattr(fd, "save_config", lambda *a: None)
     monkeypatch.setattr(fd, "attach_session_log", lambda *a: None)
     d = fd.FetchDialog(base="https://a", key="k")
     d._selected_sid = lambda: 7                 # all photos: the default

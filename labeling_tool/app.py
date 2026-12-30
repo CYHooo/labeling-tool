@@ -3,8 +3,8 @@
 The login screen leads to one of:
   * online:  login + data-fetch dialogs (fetch + download) -> main labeling
              window wired to the per-session workspace -> manual batch upload
-  * session: an already-fetched job opened from the Labeling tab -> main
-             window (uploads when URL + key were given)
+  * session: an already-fetched job opened from the job list -> main
+             window (uploads when the user is signed in on the job's server)
 Run on a LOCAL PC (not the AI server).
 """
 
@@ -27,6 +27,7 @@ from labeling_tool.logging_setup import alog, vlog
 from labeling_tool.ui.login_dialog import LoginDialog
 from labeling_tool.ui.fetch_dialog import FetchDialog
 from labeling_tool.ui.main_window import ViewerMainWindow
+from labeling_tool.api import server
 from labeling_tool.api.client import ViewerApiClient
 
 
@@ -81,12 +82,23 @@ def _start_app_logging() -> None:
     logging_setup.log_startup(read_build_info(), i18n.current_language())
 
 
-def _choose_job(user):
+# The sign-in page's opening message once the server answered 401.
+_EXPIRED_NOTICE = "signin_expired"
+
+
+def _sign_in_expired(client) -> bool:
+    """The server refused this client's token (ViewerApiClient.auth_expired)."""
+    return bool(getattr(client, "auth_expired", False))
+
+
+def _choose_job(user, notice=None):
     """The login / job list screen and, for a new job, the fetch screen.
     Returns ((workspace, manifest, focus, base, key), user), or (None, user)
-    when the user closed one of them."""
+    when the user closed one of them. `notice` opens the sign-in page with
+    that message (an expired sign-in)."""
     while True:
-        login = LoginDialog(user=user)
+        login = LoginDialog(user=user, notice=notice)
+        notice = None
         accepted = login.exec_()
         user = login.user
         if not accepted:
@@ -95,8 +107,12 @@ def _choose_job(user):
             # a job already on this PC, with its remembered range, if any
             return (login.workspace, login.manifest, getattr(login, "focus", None),
                     login.base, login.key), user
-        fetch = FetchDialog(base=login.base, key=login.key)
+        fetch = FetchDialog(base=login.base, key=login.key, user=user)
         if not fetch.exec_():
+            if _sign_in_expired(getattr(fetch, "client", None)):
+                # The token ran out: only a new sign-in gets a new one.
+                user, notice = None, _EXPIRED_NOTICE
+                continue
             if fetch.go_back:
                 continue
             return None, user
@@ -229,17 +245,22 @@ def _run_jobs(app, wait_for_checks, prompt_pending_update) -> int:
     """Sign in, label, back to the job list ... until the user is done."""
     # Signed in once per run: a reopened dialog (back from the fetch screen or
     # from a job) starts on its jobs page until the user logs out.
-    user = None
+    user, notice = None, None
     while True:
-        job, user = _choose_job(user)
+        job, user = _choose_job(user, notice)
+        notice = None
         if job is None:
             wait_for_checks()
-            return 0  # user cancelled
+            return 0  # user cancelled, or an update is being installed
         workspace, manifest, focus, base, key = job
 
+        # Online only with something to send to the job's server: the
+        # account token when that server issued it, or a key an older
+        # version saved for it (`key`). The token never goes anywhere else.
         client = None
-        if base and key:
-            client = ViewerApiClient(base_url=base, api_key=key)
+        token = server.token_for(user, base)
+        if base and (key or token):
+            client = ViewerApiClient(base_url=base, api_key=key, token=token)
 
         alog().info("labeling window: job %s (%d photos, %s)", workspace.session_id,
                     len(manifest.photos), "online" if client is not None else "offline")
@@ -251,6 +272,10 @@ def _run_jobs(app, wait_for_checks, prompt_pending_update) -> int:
         if prompt_pending_update() or not getattr(win, "return_to_jobs", False):
             return code
         win.deleteLater()       # the next job gets a window of its own
+        if _sign_in_expired(client):
+            # The window said so when the request failed; the work is saved
+            # on this PC. Back at the job list only a new sign-in helps.
+            user, notice = None, _EXPIRED_NOTICE
 
 
 if __name__ == "__main__":
