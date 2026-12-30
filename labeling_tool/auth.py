@@ -73,6 +73,19 @@ class SignInForbidden(AuthError):
     message_key = "err_forbidden"
 
 
+class FirstLoginRequired(AuthError):
+    """The account has not finished its first web sign-in (password change,
+    terms) -- the server refuses tool sign-ins until then."""
+
+    message_key = "signin_first_login"
+
+
+class TooManyAttempts(AuthError):
+    """Too many failed sign-ins: the server locks the ID for a while."""
+
+    message_key = "signin_locked"
+
+
 class ServerUnreachable(AuthError):
     """No answer from the server, and the local account did not match."""
 
@@ -137,10 +150,15 @@ class ServerAuthenticator:
                 return self._fallback.login(uid, password)
             if e.http_status == 401:
                 raise ServerSignInRefused("refused by the server") from e
+            reason = (e.details or {}).get("reason") if isinstance(e.details, dict) else None
+            reason = reason or e.code          # the server sends both; either will do
+            if e.http_status == 429 or reason == "TOO_MANY_ATTEMPTS":
+                raise TooManyAttempts("sign-in locked") from e
             if e.http_status == 403:
-                reason = (e.details or {}).get("reason") if isinstance(e.details, dict) else None
                 if reason == "NO_LABELING_TOOL_PERMISSION":
                     raise NoToolPermission("no labeling tool permission") from e
+                if reason == "FIRST_LOGIN_REQUIRED":
+                    raise FirstLoginRequired("first web sign-in required") from e
                 raise SignInForbidden("sign-in forbidden") from e
             if e.http_status >= 500:
                 raise ServerSignInFailed(f"sign-in failed: HTTP {e.http_status}") from e

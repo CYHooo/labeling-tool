@@ -170,6 +170,8 @@ STRINGS = {
     "signin_button": "로그인",
     "signin_error": "ID 또는 비밀번호가 올바르지 않습니다.",
     "signin_error_server": "ID, 비밀번호 또는 API 키가 올바르지 않습니다.",
+    "signin_first_login": "먼저 웹에서 최초 로그인(비밀번호 변경·약관 동의)을 완료하세요.",
+    "signin_locked": "로그인 실패가 많아 잠시 막혔습니다. 15분 뒤에 다시 시도하세요.",
     # plain-language text for failed server requests (api/error_text.py)
     "err_no_tool_permission": "이 계정에는 라벨링 툴 사용 권한이 없습니다. 관리자에게 문의하세요.",
     "err_no_delete_permission": "이 계정에는 사진 삭제 권한이 없습니다. 관리자에게 문의하세요.",
