@@ -54,7 +54,11 @@ _GROUP_SPACING = 6
 # toggles it (in the tooltips). The minimum fits the navigation row with
 # its "save draft" button and the collapse bar in every language (English
 # is the widest; tests check it).
-LIST_COLUMN_MIN_WIDTH = 240
+# 256, not 240: with DejaVu Sans, which a plain Ubuntu desktop may use, the
+# English row is 10 px wider than with Noto Sans.
+LIST_COLUMN_MIN_WIDTH = 256
+# The right panel's narrowest width; the same fonts need 342 px in English.
+PANEL_MIN_WIDTH = 352
 LIST_COLUMN_MAX_WIDTH = 640
 LIST_COLUMN_STRIP_WIDTH = 24
 # The bar at the expanded column's right edge that holds the collapse button.
@@ -941,7 +945,7 @@ def build_side_panel(window: "MainWindow") -> QWidget:
     # Resizable instead of a hard-locked width: a min keeps controls legible,
     # a max stops the panel from eating the canvas, and the splitter handle
     # lets the user drag it.
-    container.setMinimumWidth(340)
+    container.setMinimumWidth(PANEL_MIN_WIDTH)
     container.setMaximumWidth(480)
     return container
 

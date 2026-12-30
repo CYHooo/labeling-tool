@@ -55,7 +55,7 @@ class SurfaceRow(QWidget):
             button.setObjectName("surfaceButton")
             button.setCheckable(True)
             button.setProperty("edited", False)
-            # As narrow as their text: the row must fit the 340 px panel.
+            # As narrow as their text: the row must fit the narrowest panel.
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
             # Bind the key now; `clicked` passes `checked` as the first arg.
             button.clicked.connect(lambda _checked=False, k=key: self._on_clicked(k))

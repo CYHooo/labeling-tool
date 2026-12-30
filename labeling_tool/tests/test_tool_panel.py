@@ -18,6 +18,7 @@ from labeling_tool.session.manifest import Manifest, PhotoEntry
 from labeling_tool.session.workspace import Workspace
 from labeling_tool.ui.derived_mask_worker import wait_for_derived
 from labeling_tool.ui.main_window import ViewerMainWindow
+from labeling_tool.core.window import ui_builder
 
 _app = QApplication.instance() or QApplication([])
 _FILES = [naming.stitched_filename(n) for n in (1, 2, 3)]
@@ -119,12 +120,12 @@ def _many_classes():
 
 
 @pytest.mark.parametrize("many", [False, True])
-def test_the_panel_is_340_wide_and_never_scrolls_at_900px(make_win, many):
+def test_the_panel_never_scrolls_at_its_minimum_and_900px(make_win, many):
     win = make_win()
     if many:
         win._apply_class_registry(_many_classes(), "ok")
     side = win._splitter.widget(2)
-    assert side.minimumWidth() >= 340
+    assert side.minimumWidth() == ui_builder.PANEL_MIN_WIDTH
     win._splitter.setSizes([280, 10_000, 0])             # the panel at its narrowest
     scroll = win._panel_scroll
     for code in ("ko", "zh", "en"):
@@ -135,7 +136,7 @@ def test_the_panel_is_340_wide_and_never_scrolls_at_900px(make_win, many):
                 win._tool_picker.setCurrentIndex(tool)
                 _settle()
                 where = (code, photo, tool)
-                assert side.width() == side.minimumWidth() == 340, where
+                assert side.width() == side.minimumWidth(), where
                 assert not scroll.verticalScrollBar().isVisible(), where
                 assert scroll.widget().minimumSizeHint().width() <= scroll.viewport().width(), where
 

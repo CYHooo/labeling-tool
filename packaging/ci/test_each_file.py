@@ -16,6 +16,11 @@ main. Why one process per file:
   * Several files run side by side, so the whole suite takes about two minutes on
     a hosted runner.
 
+  * On Windows the tests use real windows, and only one window of the whole
+    desktop has the keyboard: files that press keys run after the others, one
+    at a time. Side by side they took the focus from each other, and a
+    key now and then went nowhere.
+
 Only failing files print their output; each also becomes an annotation on
 the run's page, so the failure can be read without opening the log.
 Exit code: 0 when every file passed, 1 otherwise.
@@ -117,6 +122,11 @@ def run_file(path: Path, file_timeout: int, test_timeout: int) -> Result:
     return Result(path, code, text, time.monotonic() - started, timed_out)
 
 
+def needs_keyboard(path: Path) -> bool:
+    """It presses keys in a window (QTest.keyClick and the like)."""
+    return "QTest.key" in path.read_text(encoding="utf-8")
+
+
 def last_test(output: str) -> str:
     """The last test pytest -v named: the one running when the process ended."""
     names = re.findall(r"^(\S+::\S+)", output, re.M)
@@ -143,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS)
     parser.add_argument("--file-timeout", type=int, default=DEFAULT_FILE_TIMEOUT)
     parser.add_argument("--test-timeout", type=int, default=DEFAULT_TEST_TIMEOUT)
+    parser.add_argument("--keyboard-alone", action="store_true", default=os.name == "nt",
+                        help="run files that press keys one at a time, after the others (the default on Windows)")
     args = parser.parse_args(argv)
 
     files = sorted(p for folder in args.folders for p in Path(folder).glob("test_*.py"))
@@ -152,25 +164,33 @@ def main(argv: list[str] | None = None) -> int:
     on_github = os.environ.get("GITHUB_ACTIONS") == "true"
     passed = failed = 0
     bad: list[str] = []
-    with ThreadPoolExecutor(max(1, args.jobs)) as pool:
-        for result in pool.map(lambda p: run_file(p, args.file_timeout, args.test_timeout), files):
-            passed += _count(result.output, "passed")
-            failed += _count(result.output, "failed")
-            # 5: the file holds no tests for this platform.
-            if result.code in (0, 5):
-                print(f"ok    {result.path} ({result.seconds:.0f} s)", flush=True)
-                continue
-            bad.append(result.path.name)
-            if result.timed_out:
-                headline = f"{result.path.name}: still running after {args.file_timeout} s, stopped"
-            else:
-                headline = f"{result.path.name}: exit code {result.code}"
-            print(f"FAIL  {result.path} ({result.seconds:.0f} s)")
-            print(result.output)
-            print(headline)
-            print("last test started: " + last_test(result.output), flush=True)
-            if on_github:
-                _annotate(result, headline)
+    alone = [p for p in files if args.keyboard_alone and needs_keyboard(p)]
+    together = [p for p in files if p not in alone]
+
+    def results():
+        with ThreadPoolExecutor(max(1, args.jobs)) as pool:
+            yield from pool.map(lambda p: run_file(p, args.file_timeout, args.test_timeout), together)
+        for path in alone:
+            yield run_file(path, args.file_timeout, args.test_timeout)
+
+    for result in results():
+        passed += _count(result.output, "passed")
+        failed += _count(result.output, "failed")
+        # 5: the file holds no tests for this platform.
+        if result.code in (0, 5):
+            print(f"ok    {result.path} ({result.seconds:.0f} s)", flush=True)
+            continue
+        bad.append(result.path.name)
+        if result.timed_out:
+            headline = f"{result.path.name}: still running after {args.file_timeout} s, stopped"
+        else:
+            headline = f"{result.path.name}: exit code {result.code}"
+        print(f"FAIL  {result.path} ({result.seconds:.0f} s)")
+        print(result.output)
+        print(headline)
+        print("last test started: " + last_test(result.output), flush=True)
+        if on_github:
+            _annotate(result, headline)
     summary = (f"{passed} passed, {failed} failed in {len(files)} files; "
                f"files with failures: {', '.join(bad) if bad else 'none'}")
     print(summary)
