@@ -164,7 +164,7 @@ STRINGS = {
     "signin_server_section": "Server",
     "signin_button": "Log in",
     "signin_error": "Incorrect ID or password.",
-    "signin_error_server": "Incorrect ID, password or API key.",
+    "signin_error_server": "Incorrect ID or password.",
     "signin_first_login": "Finish the first sign-in on the web first (change the password, accept the terms).",
     "signin_locked": "Too many failed sign-ins; try again in 15 minutes.",
     # plain-language text for failed server requests (api/error_text.py)
@@ -172,7 +172,6 @@ STRINGS = {
     "err_no_delete_permission": "This account may not delete photos. Ask an administrator.",
     "err_forbidden": "This account may not do this. Ask an administrator.",
     "err_session_expired": "Your sign-in has expired. Log out and log in again.",
-    "err_api_key": "Check the server address or the API key.",
     "err_network": "Cannot reach the server. Check the network.",
     "err_server": "The server failed. Try again later; details are in the log.",
     "err_request": "The server could not process the request; details are in the log.",
@@ -293,7 +292,7 @@ STRINGS = {
     "class_unknown_on_upload": "Categories unknown to the server ({ids}) stay in the mask; their areas were not sent.",
     "class_unknown": "#{id}",
     "vmw_offline_title":               "Offline",
-    "vmw_offline_msg":                 "Cannot upload: no API client.",
+    "vmw_offline_msg":                 "Not signed in to the server, so nothing can be uploaded. Go back to the job list, log out and log in again.",
     "vmw_status_no_edits":
         "No edited masks to upload (nothing saved)",
     "vmw_none_title":                  "None",

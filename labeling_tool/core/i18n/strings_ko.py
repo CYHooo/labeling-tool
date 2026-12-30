@@ -169,7 +169,7 @@ STRINGS = {
     "signin_server_section": "서버",
     "signin_button": "로그인",
     "signin_error": "ID 또는 비밀번호가 올바르지 않습니다.",
-    "signin_error_server": "ID, 비밀번호 또는 API 키가 올바르지 않습니다.",
+    "signin_error_server": "ID 또는 비밀번호가 올바르지 않습니다.",
     "signin_first_login": "먼저 웹에서 최초 로그인(비밀번호 변경·약관 동의)을 완료하세요.",
     "signin_locked": "로그인 실패가 많아 잠시 막혔습니다. 15분 뒤에 다시 시도하세요.",
     # plain-language text for failed server requests (api/error_text.py)
@@ -177,7 +177,6 @@ STRINGS = {
     "err_no_delete_permission": "이 계정에는 사진 삭제 권한이 없습니다. 관리자에게 문의하세요.",
     "err_forbidden": "이 작업을 할 권한이 없습니다. 관리자에게 문의하세요.",
     "err_session_expired": "로그인이 만료되었습니다. 로그아웃한 뒤 다시 로그인하세요.",
-    "err_api_key": "서버 주소 또는 API 키를 확인하세요.",
     "err_network": "서버에 연결할 수 없습니다. 네트워크를 확인하세요.",
     "err_server": "서버 오류로 실패했습니다. 잠시 후 다시 시도하세요. 자세한 내용은 로그에 있습니다.",
     "err_request": "서버가 요청을 처리하지 못했습니다. 자세한 내용은 로그에 있습니다.",
@@ -297,7 +296,7 @@ STRINGS = {
     "class_unknown_on_upload": "서버에 없는 카테고리({ids})는 마스크에만 남기고 면적은 보내지 않았습니다.",
     "class_unknown": "#{id}",
     "vmw_offline_title":               "오프라인",
-    "vmw_offline_msg":                 "API 클라이언트가 없어 업로드할 수 없습니다.",
+    "vmw_offline_msg":                 "서버에 로그인되어 있지 않아 업로드할 수 없습니다. 작업 목록에서 로그아웃한 뒤 다시 로그인하세요.",
     "vmw_status_no_edits":
         "업로드할 편집본이 없습니다 (저장된 마스크 없음)",
     "vmw_none_title":                  "없음",
