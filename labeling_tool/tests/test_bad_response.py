@@ -40,7 +40,6 @@ BAD = {
 @pytest.fixture
 def dlg(monkeypatch, tmp_path):
     monkeypatch.setattr(ws_mod, "DEFAULT_DATA_ROOT", tmp_path)
-    monkeypatch.setattr(fd, "save_config", lambda *a: None)
     monkeypatch.setattr(fd, "attach_session_log", lambda *a: None)
     monkeypatch.setattr(fd, "download_photos", lambda *a, **k: [])
     d = fd.FetchDialog(base=BASE, key="k")

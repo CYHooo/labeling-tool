@@ -9,9 +9,8 @@ STYLESHEET_TEMPLATE = """
         }
         QLabel { color: #e0e0e0; }
         QLabel#hintText {
-            color: #9ea3aa;
-            font-size: 10px;
-            font-family: monospace;
+            color: #c8ccd4;
+            font-size: 14px;
             background-color: #181b20;
             border: 1px solid #2c313a;
             border-radius: 4px;
@@ -168,9 +167,16 @@ STYLESHEET_TEMPLATE = """
             color: #ffffff;
         }
         QPushButton#toolButton:checked:hover { background-color: #3b7be8; }
-        QLabel#toolTitle { color: #e0e0e0; font-weight: 600; }
-        QLabel#toolHint { color: #9ea3aa; }
-        QFrame#toolRule { color: #3a4048; }
+        QLabel#helpFootnote { color: #9ea3aa; }
+        /* the fill switch of the brush page: on = blue, like a chosen tool
+           (not bold: bold text overflows Qt's size hint) */
+        QPushButton#fillToggle:checked {
+            background-color: #2d6cdf;
+            border-color: #2d6cdf;
+            color: #ffffff;
+        }
+        QPushButton#fillToggle:checked:hover { background-color: #3b7be8; }
+        QScrollArea#classToggles, QWidget#classTogglesInner { background: transparent; }
         QToolButton#addClassButton {
             background-color: #2d333d;
             border: 1px solid #3a4048;
@@ -180,7 +186,7 @@ STYLESHEET_TEMPLATE = """
         QToolButton#addClassButton:hover { background-color: #3a4048; }
         QToolButton#addClassButton:disabled { background-color: #232830; }
         QPushButton#compactButton { padding: 2px 10px; min-height: 18px; }
-        /* narrow enough for the list column's 200 px minimum in English,
+        /* narrow enough for the list column's minimum width in English,
            with fonts wider than usual */
         QPushButton#navIconButton { padding: 6px 4px; }
         QWidget#navRow QPushButton#primaryAction { padding: 6px 8px; }
@@ -189,7 +195,16 @@ STYLESHEET_TEMPLATE = """
         }
         QFrame#listStrip { background-color: #1f2329; border: none; }
         QFrame#listStrip:hover { background-color: #2c313a; }
-        QLabel#jobNameLine { color: #9ea3aa; }
+        QLabel#jobNameLine { font-weight: 600; }
+        QLabel#jobCountLine { color: #9ea3aa; }
+        /* the collapse / expand carets at the middle of the list's edge */
+        QToolButton#listCollapse, QToolButton#listExpand {
+            border: none; border-radius: 3px; padding: 0;
+            background-color: #2c313a;
+        }
+        QToolButton#listCollapse:hover, QToolButton#listExpand:hover {
+            background-color: #3a4048;
+        }
         /* 촬영면 row: narrow buttons so the row fits the 340 px panel; a value
            changed here is amber, like the hand-measured scale */
         QPushButton#surfaceButton { padding: 2px 4px; min-height: 20px; }
@@ -271,7 +286,8 @@ STYLESHEET_TEMPLATE = """
 def platform_fonts(sheet: str, macos: bool) -> str:
     """The sheet with font families this platform has. macOS knows no
     "monospace" family and would fall back to a proportional font, which
-    breaks the columns of the shortcut list; Menlo ships with every Mac."""
+    makes the scale value change width with its digits; Menlo ships with
+    every Mac."""
     if not macos:
         return sheet
     return sheet.replace("font-family: monospace;", "font-family: Menlo, monospace;")

@@ -11,7 +11,7 @@ from labeling_tool.ui.main_window import ViewerMainWindow
 
 _app = QApplication.instance() or QApplication([])
 
-WINDOW_BUTTONS = ("_btn_brush_toggle", "_btn_brush_reset",
+WINDOW_BUTTONS = ("_btn_brush_toggle", "_btn_fill", "_btn_ai_reset",
                   "_btn_sam_toggle", "_btn_sam_commit", "_btn_sam_cancel", "_btn_sam_undo",
                   "_btn_measure", "_btn_bbox_toggle",
                   "btn_prev", "btn_next", "btn_save", "btn_upload")

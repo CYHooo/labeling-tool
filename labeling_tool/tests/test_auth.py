@@ -85,7 +85,7 @@ def test_the_token_never_shows_in_repr():
     assert "t0k" not in repr(user)
 
 
-def test_a_refused_account_or_key_is_a_server_refusal():
+def test_a_refused_account_is_a_server_refusal():
     with pytest.raises(auth.ServerSignInRefused) as ei:
         _login(_api_error(401))
     assert ei.value.message_key == "signin_error_server"
@@ -117,7 +117,40 @@ def test_an_unreachable_server_falls_back_to_the_local_account():
     assert ei.value.message_key == "err_network"
 
 
-def test_no_server_typed_uses_the_local_account_without_asking():
+def test_signing_in_needs_no_key():
+    """The server takes the ID and password alone; nothing asks for a key."""
+    user, client = _login(_ok(), key="")
+    assert client.calls == [("https://srv", "")]
+    assert user.token == "t0k" and user.server == "https://srv"
+
+
+def test_a_server_that_still_wants_a_key_refuses_and_nothing_local_applies():
+    """Before the server is updated it answers 401 to a sign-in without a
+    key. That is an answer, not an outage: the local account does not
+    stand in for it."""
+    with pytest.raises(auth.ServerSignInRefused):
+        _login(_api_error(401), uid="admin", pw="admin", key="")
+
+
+def test_logout_needs_no_key():
+    import threading
+    done = threading.Event()
+    seen = []
+
+    class Out:
+        def __init__(self, base, key):
+            seen.append((base, key))
+
+        def viewer_logout(self, token):
+            seen.append(token)
+            done.set()
+    user, _ = _login(_ok(), key="")
+    auth.logout(user, client_factory=Out)
+    assert done.wait(5)
+    assert seen == [("https://srv", ""), "t0k"]
+
+
+def test_no_server_uses_the_local_account_without_asking():
     client = _Client(_ok())
     user = auth.ServerAuthenticator(client_factory=client).login("admin", "admin")
     assert user.user_id == "admin" and client.calls == []
@@ -166,7 +199,7 @@ def test_a_403_for_another_reason_is_not_the_tool_permission():
 
 def test_a_4xx_is_a_rejection_not_a_server_failure():
     with pytest.raises(auth.ServerSignInRejected) as ei:
-        _login(_api_error(429))
+        _login(_api_error(400))
     assert ei.value.message_key == "err_request"
 
 
@@ -193,3 +226,17 @@ def test_the_token_stays_out_of_the_log(caplog):
     with pytest.raises(auth.ServerSignInRefused):
         _login(_api_error(401))
     assert "t0k" not in caplog.text and "pw" not in caplog.text.split()
+
+
+def test_an_account_before_its_first_web_sign_in_is_told_so():
+    err = ViewerApiError("FIRST_LOGIN_REQUIRED", "m", 403, {"reason": "FIRST_LOGIN_REQUIRED"})
+    with pytest.raises(auth.FirstLoginRequired) as ei:
+        _login(err)
+    assert ei.value.message_key == "signin_first_login"
+
+
+def test_a_locked_id_is_told_to_wait():
+    err = ViewerApiError("TOO_MANY_ATTEMPTS", "m", 429, {"reason": "TOO_MANY_ATTEMPTS"})
+    with pytest.raises(auth.TooManyAttempts) as ei:
+        _login(err)
+    assert ei.value.message_key == "signin_locked"

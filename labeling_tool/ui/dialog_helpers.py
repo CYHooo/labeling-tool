@@ -1,5 +1,9 @@
-"""Shared helpers for the login + fetch dialogs: config persistence
-(lifted from the old ConnectDialog)."""
+"""config.json: what the login dialog remembers between runs.
+
+Today that is the last signed-in ID. Versions up to 0.2.27 also saved the
+server and its key here (`base`, `apiKey`); those are still read -- the key
+keeps going to the server it was saved with, see labeling_tool.api.server --
+but nothing writes them any more."""
 
 from __future__ import annotations
 
@@ -25,16 +29,16 @@ def load_config() -> dict:
 def _update_config(**values) -> None:
     """Merge `values` into config.json, keeping every other key."""
     data = load_config()
+    if not data and CONFIG_PATH.exists() and CONFIG_PATH.stat().st_size > 2:
+        # Not readable right now: it may hold a saved key nobody can type
+        # in again. Remembering an ID is not worth overwriting that.
+        raise ValueError(f"{CONFIG_PATH.name} cannot be read; left as it is")
     data.update(values)
     # On Linux, the default home is an XDG directory that may not exist yet
     # on a fresh install -- app_home() (beside the exe) never needed this
     # because the exe's own directory always exists.
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-
-def save_config(base: str, api_key: str) -> None:
-    _update_config(base=base, apiKey=api_key)
 
 
 def save_user_id(user_id: str) -> None:

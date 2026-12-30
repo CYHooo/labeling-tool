@@ -141,6 +141,61 @@ def paint_single_color_overlay(
     painter.drawImage(QPointF(px, py), qimg)
 
 
+# The line around an unconfirmed selection: near white, so it stands out
+# from every class colour, and wide enough to see on a thin crack.
+SELECTION_OUTLINE_RGBA = (255, 255, 255, 235)
+SELECTION_OUTLINE_PX = 2
+
+
+def paint_selection_overlay(
+    painter: QPainter,
+    viewport: Viewport,
+    widget_w: int,
+    widget_h: int,
+    mask: np.ndarray | None,
+    rgb: tuple[int, int, int],
+    alpha: int = 120,
+) -> None:
+    """Render an unconfirmed selection: mask>0 in `rgb` -- the colour it
+    will have once confirmed -- with a light outline right outside it, which
+    a saved label never has. A thin selection (a crack) gets the same
+    minimum on-screen width as saved lines."""
+    if mask is None or viewport.scale <= 0:
+        return
+    ih, iw = viewport.img_h, viewport.img_w
+    scale = viewport.scale
+    ox, oy = viewport.offset.x(), viewport.offset.y()
+
+    x0 = max(0, int((0 - ox) / scale))
+    y0 = max(0, int((0 - oy) / scale))
+    x1 = min(iw, int(np.ceil((widget_w - ox) / scale)) + 1)
+    y1 = min(ih, int(np.ceil((widget_h - oy) / scale)) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return
+
+    cw, ch = (x1 - x0), (y1 - y0)
+    wsw = max(1, int(cw * scale))
+    wsh = max(1, int(ch * scale))
+    px = int(ox + x0 * scale)
+    py = int(oy + y0 * scale)
+
+    crop = mask[y0:y1, x0:x1]
+    if crop.max() == 0:
+        return
+    shrinking = (wsw < cw) or (wsh < ch)
+    interp = cv2.INTER_AREA if shrinking else cv2.INTER_NEAREST
+    resized = cv2.resize(crop, (wsw, wsh), interpolation=interp)
+    inside = _screen_thicken(np.where(resized > 0, np.uint8(255), np.uint8(0))) > 0
+    side = 2 * SELECTION_OUTLINE_PX + 1
+    grown = cv2.dilate(inside.astype(np.uint8),
+                       cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side))) > 0
+    rgba = np.zeros((wsh, wsw, 4), dtype=np.uint8)
+    rgba[inside] = (*rgb, alpha)
+    rgba[grown & ~inside] = SELECTION_OUTLINE_RGBA
+    qimg = QImage(rgba.data, wsw, wsh, wsw * 4, QImage.Format_RGBA8888)
+    painter.drawImage(QPointF(px, py), qimg)
+
+
 def compute_highlight_halo(highlight: np.ndarray | None,
                            *layers: np.ndarray | None) -> np.ndarray | None:
     """Halo = the (dilated) highlight region MINUS every class layer.

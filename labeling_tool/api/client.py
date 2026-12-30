@@ -1,7 +1,10 @@
 """HTTP client for the 로컬 포토뷰어 API.
 
-Auth: X-Viewer-Api-Key header. All non-2xx responses are parsed for the
-common error body {error, code, details} and re-raised as ViewerApiError.
+Auth: the account token from the sign-in (`Authorization: Bearer`), plus
+the X-Viewer-Api-Key an older version saved, when there is one. Which of the
+two a server may get is decided in labeling_tool.api.server. All non-2xx
+responses are parsed for the common error body {error, code, details} and
+re-raised as ViewerApiError.
 """
 
 from __future__ import annotations
@@ -68,19 +71,70 @@ def _checked_photo_page(resp: requests.Response) -> dict:
                          http_status=resp.status_code)
 
 
+class _Session(requests.Session):
+    """requests drops Authorization when a redirect leads to another host,
+    but not a header of our own: the saved key must not travel either."""
+
+    def rebuild_auth(self, prepared_request, response):
+        super().rebuild_auth(prepared_request, response)
+        if self.should_strip_auth(response.request.url, prepared_request.url):
+            prepared_request.headers.pop("X-Viewer-Api-Key", None)
+
+
 class ViewerApiClient:
-    def __init__(self, base_url: str, api_key: str,
-                 timeout: int = DEFAULT_TIMEOUT):
+    def __init__(self, base_url: str, api_key: str = "",
+                 timeout: int = DEFAULT_TIMEOUT, token: str | None = None):
         self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
         self.timeout = timeout
-        self._s = requests.Session()
-        self._s.headers.update({"X-Viewer-Api-Key": api_key})
+        # Both live on the session only, so every request to base_url has
+        # them and nothing else does (put_mask goes around the session).
+        # Not kept as attributes: a client's repr or a debugger dump of it
+        # must not show a credential.
+        self._s = _Session()
+        if api_key:
+            self._s.headers["X-Viewer-Api-Key"] = api_key
+        if token:
+            self._s.headers["Authorization"] = f"Bearer {token}"
+        # True once the server answered 401: the token ran out (or the key
+        # is no longer valid). app.py then asks for a new sign-in.
+        self.auth_expired = False
 
     # ---- internal -------------------------------------------------
+    def _get(self, url: str, **kwargs) -> requests.Response:
+        return self._retried_without_key(self._s.get, url, kwargs)
+
+    def _post(self, url: str, **kwargs) -> requests.Response:
+        return self._retried_without_key(self._s.post, url, kwargs)
+
+    def _retried_without_key(self, send, url: str, kwargs: dict) -> requests.Response:
+        """send(url, **kwargs); a 401 to a request that carried both the
+        saved key and the token is asked once more with the token alone.
+
+        How the server treats a wrong key beside a valid token is its own
+        business, and the saved key cannot be corrected by the user any
+        more. Without this, retiring the key on the server would lock out
+        every PC that still has it saved. A 401 is refused before anything
+        is processed, so asking again repeats nothing."""
+        resp = send(url, **kwargs)
+        headers = self._s.headers
+        if (getattr(resp, "status_code", None) == 401 and "X-Viewer-Api-Key" in headers
+                and ("Authorization" in headers
+                     or "Authorization" in (kwargs.get("headers") or {}))):
+            # None drops a session header for this one request
+            alone = {**(kwargs.get("headers") or {}), "X-Viewer-Api-Key": None}
+            again = send(url, **{**kwargs, "headers": alone})
+            if getattr(again, "status_code", None) != 401:
+                vlog().warning("the saved key is no longer accepted: "
+                               "continuing with the account token only")
+                del headers["X-Viewer-Api-Key"]
+            return again
+        return resp
+
     def _raise_for_error(self, resp: requests.Response) -> None:
         if resp.ok:
             return
+        if resp.status_code == 401:
+            self.auth_expired = True
         try:
             body = resp.json()
         except ValueError:
@@ -109,7 +163,7 @@ class ViewerApiClient:
             params["limit"] = limit
         url = f"{self.base_url}/api/viewer/sessions/{session_id}/photos/"
         t = time.perf_counter()
-        resp = self._s.get(url, params=params, timeout=self.timeout)
+        resp = self._get(url, params=params, timeout=self.timeout)
         self._raise_for_error(resp)
         data = _checked_photo_page(resp)
         vlog().info("list_photos session=%s %s -> total=%s photos=%d (%.0f ms)",
@@ -121,7 +175,7 @@ class ViewerApiClient:
     def request_presigned(self, session_id: int, files: list[dict]) -> dict:
         url = f"{self.base_url}/api/viewer/presigned-urls/"
         t = time.perf_counter()
-        resp = self._s.post(
+        resp = self._post(
             url, json={"sessionId": session_id, "files": files},
             timeout=self.timeout)
         self._raise_for_error(resp)
@@ -133,8 +187,10 @@ class ViewerApiClient:
     def put_mask(self, presigned_url: str, png_bytes: bytes, *,
                  content_type: str = "image/png",
                  cache_control: str = "max-age=0, must-revalidate") -> None:
-        # Direct S3 PUT: no X-Viewer-Api-Key, header values must match what
-        # the presigned step echoed back or S3 signature validation fails.
+        # Direct S3 PUT, around the session on purpose: another host must
+        # see neither the key nor the account token. The header values must
+        # match what the presigned step echoed back or S3 signature
+        # validation fails.
         t = time.perf_counter()
         resp = requests.put(
             presigned_url, data=png_bytes,
@@ -168,20 +224,20 @@ class ViewerApiClient:
             payload[SURFACE_UPDATES_KEY] = surface_updates
         if deletes:
             payload[DELETES_KEY] = deletes
-        # The account token goes only on requests that need it (deletes,
-        # v1.0.17); every other upload stays exactly as before.
+        # A caller's own token (deletes) wins over the session's; they are
+        # the same account's in practice.
         extra = ({"headers": {"Authorization": f"Bearer {bearer_token}"}}
                  if bearer_token else {})
         t = time.perf_counter()
         try:
-            resp = self._s.post(url, json=payload, timeout=REGISTER_TIMEOUT, **extra)
+            resp = self._post(url, json=payload, timeout=REGISTER_TIMEOUT, **extra)
         except requests.exceptions.ReadTimeout:
             # register is idempotent (same editBatchId -> 200, no reprocessing),
             # so a slow/lost first response is safe to retry once instead of
             # reporting a false failure for a batch the server may have committed.
             vlog().warning("register read timeout; retrying once "
                            "(idempotent editBatchId=%s)", edit_batch_id)
-            resp = self._s.post(url, json=payload, timeout=REGISTER_TIMEOUT, **extra)
+            resp = self._post(url, json=payload, timeout=REGISTER_TIMEOUT, **extra)
         self._raise_for_error(resp)
         data = resp.json()
         # Log updatedPhotoCount (what the server actually persisted), not just
@@ -205,20 +261,22 @@ class ViewerApiClient:
 
     # ---- viewer accounts (v1.0.17 proposal) -----------------------
     def viewer_login(self, username: str, password: str, device: str = "") -> dict:
-        """V-L1: an account sign-in -> {token, expiresAt, user{...}}. A
-        server without accounts answers 404 (ViewerApiError)."""
+        """V-L1: an account sign-in -> {token, expiresAt, user{...}}. Needs
+        no key on a current server; a saved one still goes along for a
+        server that has not been updated. A server without accounts answers
+        404 (ViewerApiError)."""
         url = f"{self.base_url}/api/viewer/login/"
         body = {"username": username, "password": password}
         if device:
             body["device"] = device[:100]
-        resp = self._s.post(url, json=body, timeout=self.timeout)
+        resp = self._post(url, json=body, timeout=self.timeout)
         self._raise_for_error(resp)
         return resp.json()
 
     def viewer_logout(self, token: str) -> None:
         """V-L2: drop the token on the server (best effort for the caller)."""
         url = f"{self.base_url}/api/viewer/logout/"
-        resp = self._s.post(url, headers={"Authorization": f"Bearer {token}"},
+        resp = self._post(url, headers={"Authorization": f"Bearer {token}"},
                             timeout=self.timeout)
         self._raise_for_error(resp)
 
@@ -235,7 +293,7 @@ class ViewerApiClient:
         """
         url = f"{self.base_url}/api/viewer/sessions/"
         t = time.perf_counter()
-        resp = self._s.get(url, timeout=self.timeout)
+        resp = self._get(url, timeout=self.timeout)
         self._raise_for_error(resp)
         data = resp.json()
         raw = data.get("sessions", []) if isinstance(data, dict) else data
@@ -257,13 +315,13 @@ class ViewerApiClient:
 
     def list_classes(self) -> dict:
         url = f"{self.base_url}/api/viewer/classes/"
-        resp = self._s.get(url, timeout=self.CLASSES_TIMEOUT)
+        resp = self._get(url, timeout=self.CLASSES_TIMEOUT)
         self._raise_for_error(resp)
         return resp.json()
 
     def add_class(self, name: str, color: str) -> dict:
         url = f"{self.base_url}/api/viewer/classes/"
-        resp = self._s.post(url, json={"name": name, "color": color},
+        resp = self._post(url, json={"name": name, "color": color},
                             timeout=self.CLASSES_TIMEOUT)
         self._raise_for_error(resp)
         return resp.json()

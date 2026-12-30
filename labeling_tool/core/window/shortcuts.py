@@ -25,6 +25,7 @@ def register_shortcuts(window: "MainWindow") -> None:
     QShortcut(QKeySequence("Ctrl+Shift+Z"), window, window._on_redo)
     QShortcut(QKeySequence("B"), window,
               lambda: window._toggle_mode_shortcut(window._btn_brush_toggle))
+    QShortcut(QKeySequence("G"), window, window._toggle_fill_shortcut)
     QShortcut(QKeySequence("["), window, lambda: window._nudge_brush_size(-2))
     QShortcut(QKeySequence("]"), window, lambda: window._nudge_brush_size(+2))
     for n in range(1, 10):
@@ -44,7 +45,7 @@ def register_shortcuts(window: "MainWindow") -> None:
 
 class _LetterShortcutsPassThrough(QObject):
     """Lets a number box hand letter keys to the window's single-key
-    shortcuts (A / D / S / B / X / L ..., [ / ] for the brush size, and Ctrl+Z /
+    shortcuts (A / D / S / B / G / X / L ..., [ / ] for the brush size, and Ctrl+Z /
     Ctrl+Y for undoing strokes). A focused QSpinBox otherwise claims
     every printable key -- and with an input method (pinyin, hangul) turns
     it into composition -- so after adjusting the brush size the shortcuts

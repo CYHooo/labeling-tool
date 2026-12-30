@@ -158,8 +158,9 @@ def test_start_app_logging_sets_up_the_log_and_hooks(tmp_path, monkeypatch, app_
 
 def test_sign_in_logs_the_id_but_never_the_password(tmp_path, monkeypatch):
     from labeling_tool.ui import login_dialog as ld
-    monkeypatch.setattr(ld, "load_config", lambda: {})
-    monkeypatch.setattr(ld, "save_config", lambda *a, **k: None)
+    # a key an older version saved: read, sent, never logged
+    monkeypatch.setattr(ld, "load_config", lambda: {
+        "base": "https://defect.milespace.co.kr", "apiKey": "secret-api-key-xyz"})
     monkeypatch.setattr(ld, "save_user_id", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(ld, "DEFAULT_DATA_ROOT", tmp_path / "data")
     path = logging_setup.setup_app_log(tmp_path / "logs")
@@ -168,7 +169,6 @@ def test_sign_in_logs_the_id_but_never_the_password(tmp_path, monkeypatch):
         for password in ("wrong-pass-123", "admin"):
             dlg.ed_user.setText("admin")
             dlg.ed_password.setText(password)
-            dlg.ed_key.setText("secret-api-key-xyz")
             dlg._on_sign_in()
     finally:
         dlg.close()

@@ -8,7 +8,7 @@ manual check button instead."""
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +21,8 @@ STATE_NAME = "update-state.json"
 class UpdateState:
     last_check: str | None = None
     skipped_version: str | None = None
+    # the version a sign-in last handed over to its installer
+    handed_over: str | None = None
 
 
 def _path(home: Path | None) -> Path:
@@ -30,7 +32,8 @@ def _path(home: Path | None) -> Path:
 def load(home: Path | None = None) -> UpdateState:
     try:
         data = json.loads(_path(home).read_text(encoding="utf-8"))
-        return UpdateState(data.get("last_check"), data.get("skipped_version"))
+        return UpdateState(data.get("last_check"), data.get("skipped_version"),
+                           data.get("handed_over"))
     except (OSError, ValueError, AttributeError):
         return UpdateState()
 
@@ -43,7 +46,8 @@ def save(st: UpdateState, home: Path | None = None) -> None:
         # this because the exe's own directory always exists.
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(
-            {"last_check": st.last_check, "skipped_version": st.skipped_version},
+            {"last_check": st.last_check, "skipped_version": st.skipped_version,
+             "handed_over": st.handed_over},
             indent=2), encoding="utf-8")
     except OSError:
         pass  # a read-only install must not break the app over bookkeeping
@@ -51,10 +55,12 @@ def save(st: UpdateState, home: Path | None = None) -> None:
 
 def mark_checked(home: Path | None = None, now: datetime | None = None) -> None:
     st = load(home)
-    save(UpdateState((now or datetime.now(timezone.utc)).isoformat(),
-                     st.skipped_version), home)
+    save(replace(st, last_check=(now or datetime.now(timezone.utc)).isoformat()), home)
 
 
 def skip_version(version: str, home: Path | None = None) -> None:
-    st = load(home)
-    save(UpdateState(st.last_check, version), home)
+    save(replace(load(home), skipped_version=version), home)
+
+
+def mark_handed_over(version: str, home: Path | None = None) -> None:
+    save(replace(load(home), handed_over=version), home)

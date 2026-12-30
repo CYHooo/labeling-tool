@@ -14,7 +14,8 @@ def _api(status, reason=None):
 @pytest.mark.parametrize("exc,action,key", [
     (_api(401), et.ACTION_SIGN_IN, "signin_error_server"),
     (_api(401), et.ACTION_DELETE, "err_session_expired"),
-    (_api(401), et.ACTION_OTHER, "err_api_key"),
+    # no key is typed any more: a 401 always means "sign in again"
+    (_api(401), et.ACTION_OTHER, "err_session_expired"),
     (_api(403, "NO_LABELING_TOOL_PERMISSION"), et.ACTION_SIGN_IN, "err_no_tool_permission"),
     (_api(403, "NO_DELETE_PERMISSION"), et.ACTION_OTHER, "err_no_delete_permission"),
     (_api(403), et.ACTION_DELETE, "err_no_delete_permission"),
@@ -41,8 +42,19 @@ def test_the_message_is_the_translation_not_the_raw_error():
 
 def test_every_key_exists_in_every_language():
     from labeling_tool.core.i18n import TRANSLATIONS
-    keys = {"signin_error_server", "err_session_expired", "err_api_key",
+    keys = {"signin_error_server", "err_session_expired",
             "err_no_tool_permission", "err_no_delete_permission", "err_forbidden",
             "err_server", "err_request", "err_network", "err_unknown", "err_disk"}
     for table in TRANSLATIONS.values():
         assert keys <= set(table)
+
+
+def test_no_message_asks_for_an_address_or_a_key():
+    """Neither is on any screen: asking the user to check them leads nowhere."""
+    from labeling_tool.core.i18n import TRANSLATIONS
+    for table in TRANSLATIONS.values():
+        assert "err_api_key" not in table
+        for key in ("signin_error_server", "err_session_expired", "vmw_offline_msg"):
+            text = table[key].lower()
+            assert "api" not in text and "key" not in text and "url" not in text, (key, text)
+            assert "키" not in table[key] and "密钥" not in table[key]

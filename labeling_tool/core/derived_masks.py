@@ -78,6 +78,13 @@ def build_repair15_layers(layers: dict, px_per_cm: float) -> np.ndarray:
     return np.where(dist <= pad_px, np.uint8(255), np.uint8(0)).astype(np.uint8)
 
 
+def outer_contours(mask: np.ndarray) -> list:
+    """The outlines of a 0/255 mask's regions, holes ignored."""
+    contours, _ = cv2.findContours((mask > 0).astype(np.uint8), cv2.RETR_EXTERNAL,
+                                   cv2.CHAIN_APPROX_SIMPLE)
+    return list(contours)
+
+
 def _write_png(path, image: np.ndarray) -> None:
     """Write `image` so that a reader sees the old file or the new one, never
     half of one: the save, the background job of the same photo and the

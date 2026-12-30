@@ -1,7 +1,7 @@
 """UI preferences stored next to the exe (ui-settings.json).
 
-Kept apart from config.json: that file holds credentials and is rewritten
-wholesale by save_config(base, key), which would drop anything else in it.
+Kept apart from config.json, which holds the sign-in's own data (the
+remembered ID and, from older versions, a server key).
 Every failure here is swallowed — a read-only install must not break the app
 over a preference.
 """

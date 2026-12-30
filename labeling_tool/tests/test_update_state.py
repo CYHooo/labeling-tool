@@ -62,3 +62,12 @@ def test_default_home_on_linux_frozen_writes_under_xdg(monkeypatch, tmp_path):
     state_path = tmp_path / "xdg" / "lm-labeling-tool" / state.STATE_NAME
     assert state_path.exists()
     assert json.loads(state_path.read_text())["skipped_version"] == "1.0.1"
+
+
+def test_every_field_survives_the_others_being_written(tmp_path):
+    from labeling_tool.update import state
+    state.mark_handed_over("1.0.1", tmp_path)
+    state.skip_version("1.0.0", tmp_path)
+    state.mark_checked(tmp_path)
+    st = state.load(tmp_path)
+    assert (st.handed_over, st.skipped_version) == ("1.0.1", "1.0.0") and st.last_check

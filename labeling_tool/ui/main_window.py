@@ -1,14 +1,12 @@
 """MainWindow subclass wired to a Viewer API Workspace + Manifest.
 
 Reuses all core labeling behavior; adds session directory injection and a
-single "Upload to EC2" action that uploads edited photos.
+single "save and upload" action that uploads edited photos.
 """
 
 from __future__ import annotations
 
 import uuid
-from dataclasses import replace
-
 from PyQt5 import sip
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
@@ -59,8 +57,6 @@ class ViewerMainWindow(CoreMainWindow):
         # the photo delete running now (one at a time), and its target
         self._delete_worker = None
         self._delete_target = None
-        # photos deleted on the server in this window (late writes are dropped)
-        self._deleted_files: set[str] = set()
         # After a range fetch: list just those photos until "show all".
         self._focus = focus
         self._show_all = focus is None
@@ -162,7 +158,7 @@ class ViewerMainWindow(CoreMainWindow):
                  if self._manifest is not None else None)
         if entry is None:
             return
-        # the number: "<job>-—" once the photo is gone from the server
+        # the number: "—" once the photo is gone from the server
         number = self._list_item_parts(filename)[0]
         if item.text() != number:
             item.setText(number)
@@ -170,7 +166,7 @@ class ViewerMainWindow(CoreMainWindow):
         item.setData(DELETE_PENDING_ROLE, filename == target)
         item.setData(SURFACE_ROLE, self._surface_text(entry))
         item.setData(SURFACE_EDITED_ROLE, entry.surface_edit is not None)
-        # a photo gone from the server sends nothing: "서버에 없음"
+        # a photo gone from the server sends nothing: red, struck through
         missing = bool(entry.server_missing)
         item.setData(SERVER_MISSING_ROLE, missing)
         item.setToolTip(f"{filename}\n{self.tr_('server_missing_tip')}"
@@ -334,7 +330,7 @@ class ViewerMainWindow(CoreMainWindow):
         btn = getattr(self, "_btn_sam_toggle", None)
         if btn is not None and not available:
             btn.setEnabled(False)
-            self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
+        self._refresh_tool_tips()            # says why the tool is off
         self._refresh_tools()
 
     # ------------------------------------------------------------ range view
@@ -407,16 +403,20 @@ class ViewerMainWindow(CoreMainWindow):
         if notice:
             self.status.showMessage(notice)
 
+    def _on_server(self, filenames) -> int:
+        """How many of these photos the server still has: a deleted one
+        stays listed, but is not counted."""
+        return sum(1 for fn in filenames if not self._is_read_only(fn))
+
     def _photo_count_text(self) -> str:
         if self._focus is None or self._show_all:
-            return super()._photo_count_text()
-        return self.tr_("photo_count_part", shown=len(self.image_files),
-                        total=len(self._all_local_files()))
+            return self.tr_("photo_count", n=self._on_server(self.image_files))
+        return self.tr_("photo_count_part", shown=self._on_server(self.image_files),
+                        total=self._on_server(self._all_local_files()))
 
     # ------------------------------------------------------------ job info
-    def _job_info(self) -> tuple[str, str]:
-        return (str(self._ws.session_id),
-                (self._manifest.inspection_name if self._manifest else None) or "—")
+    def _job_name(self) -> str:
+        return (self._manifest.inspection_name if self._manifest else None) or "—"
 
     def _list_item_mark(self, filename: str) -> str | None:
         """✓ uploaded and unchanged since; ● changed and not (re)uploaded."""
@@ -450,17 +450,17 @@ class ViewerMainWindow(CoreMainWindow):
                 self.status.showMessage(str(exc))
 
     def _list_item_parts(self, filename: str) -> tuple[str, str]:
-        """"<job id>-<photo number>" then the file name; a photo gone from
-        the server shows no number ("<job id>-—"); a file the manifest does
-        not know (should not happen) is listed by name alone."""
+        """The photo number, then the file name; a photo gone from the
+        server shows no number ("—"); a file the manifest does not know
+        (should not happen) is listed by name alone."""
         entry = (self._manifest.photos.get(filename)
                  if self._manifest is not None else None)
         if entry is None:
             return filename, ""
         if entry.server_missing:
             # its number is stale and may belong to another photo by now
-            return f"{self._ws.session_id}-—", filename
-        return f"{self._ws.session_id}-{entry.report_photo_num}", filename
+            return "—", filename
+        return str(entry.report_photo_num), filename
 
     # ------------------------------------------------------------ i18n
     def retranslate(self) -> None:
@@ -487,7 +487,7 @@ class ViewerMainWindow(CoreMainWindow):
     def _add_upload_button(self):
         self.btn_upload = QPushButton(self.tr_("vmw_btn_upload"))
         self.btn_upload.setObjectName("primaryAction")
-        self.btn_upload.setIcon(icons.icon("cloud-upload", primary=True))
+        icons.set_text_icon(self.btn_upload, "cloud-upload", primary=True)
         self.btn_upload.clicked.connect(self._on_upload)
         # Inline progress bar, shown right under the button during upload so the
         # progress is always visible in a fixed place (no easy-to-miss popup).
@@ -511,6 +511,14 @@ class ViewerMainWindow(CoreMainWindow):
         if px > 0:
             return px, "server", None        # server PPM; no ArUco overlay/detection
         return super()._resolve_scale(filename, origin)
+
+    def _can_measure_scale(self, filename: str) -> bool:
+        """Only a photo the server gave no scale: without one it could not
+        be uploaded. Where the server has a scale it is not to be changed
+        (a value measured before this rule stays in effect)."""
+        entry = (self._manifest.photos.get(filename)
+                 if self._manifest is not None else None)
+        return entry is None or not (entry.px_per_cm and float(entry.px_per_cm) > 0)
 
     def _edited_filenames(self) -> list[str]:
         """Photos with a saved edited mask in Labeling/ -- of those listed
@@ -566,7 +574,9 @@ class ViewerMainWindow(CoreMainWindow):
 
     def _on_delete_clicked(self, row: int) -> None:
         """The trash button of a row: ask, then delete that photo on the
-        server at once. One delete at a time, never during an upload."""
+        server at once. One delete at a time, never during an upload. Only
+        a delete the server confirms changes anything here: the photo then
+        stays listed as gone from the server (see _on_delete_done)."""
         if not self._can_delete_photos() or not 0 <= row < len(self.image_files):
             return
         filename = self.image_files[row]
@@ -635,38 +645,15 @@ class ViewerMainWindow(CoreMainWindow):
             return
         entry = self._manifest.photos.get(filename)
         if entry is not None and int(entry.timestamp) == int(timestamp):
-            self._deleted_files.add(filename)
-            removed = self._ws.remove_photo_files(filename, entry.timestamp)
-            vlog().info("DELETE: %s gone on the server; removed %d local files",
-                        filename, len(removed))
-            self._edited.pop(filename, None)
-            self._bbox_edited.pop(filename, None)
-            if (self._ws.origin_dir / filename).exists():
-                # the photo file could not be removed (locked?): keep it
-                # listed as gone from the server rather than nameless
-                entry.server_missing = True
-                self._save_manifest()
-                self._refresh_list_colors()
-            else:
-                self._manifest.remove(filename)
-                self._save_manifest()
-                self._drop_photos_from_view([filename])
+            # Like a photo someone else deleted: it stays in the list (red,
+            # struck through) to be looked at, with its files on this PC,
+            # and is never sent or counted again. Work open on it is kept
+            # here (_apply_read_only).
+            vlog().info("DELETE: %s gone on the server; kept on this PC, view only",
+                        filename)
+            self._mark_server_missing([timestamp])
         self.status.showMessage(self.tr_("photo_deleted_status", photo=label))
         self._start_photo_refresh()          # the server renumbered the rest
-
-    def _on_derived_ready(self, token: str, hi, r15):
-        """A highlight / 15 cm mask finished for a photo deleted meanwhile
-        (saved just before the delete): its files are leftovers."""
-        if token in self._deleted_files:
-            for folder in (self.highlight_dir, self.repair15_dir):
-                if folder is None:
-                    continue
-                try:
-                    (folder / mask_store.mask_name(token)).unlink(missing_ok=True)
-                except OSError as exc:
-                    vlog().warning("could not remove %s leftover: %s", token, exc)
-            return
-        super()._on_derived_ready(token, hi, r15)
 
     def _on_delete_error(self, _timestamp: int, err) -> None:
         self._end_delete()
@@ -680,86 +667,6 @@ class ViewerMainWindow(CoreMainWindow):
         elif getattr(err, "http_status", None) != 401:
             # a timeout or a lost answer: the server may have deleted it
             self._start_photo_refresh()
-
-    def _drop_photos_from_view(self, gone: list[str]) -> None:
-        """Take removed photos out of the list (and the range). The current
-        photo stays on screen untouched; if it was removed, the photo that
-        took its place is shown (else the one before, else nothing)."""
-        gone_set = set(gone)
-        old = list(self.image_files)
-        current = (old[self.current_idx]
-                   if 0 <= self.current_idx < len(old) else None)
-        if self._focus is not None:
-            self._focus = replace(self._focus, filenames=tuple(
-                fn for fn in self._focus.filenames if fn not in gone_set))
-            if not self._range_files():
-                # Nothing of the range is left: show every photo of the job.
-                self._focus = None
-                self._show_all = True
-                self._range_bar.setVisible(False)
-        files = self._build_image_list()
-        if current in gone_set or current is None:
-            target = self._neighbour_of(current, old, files)
-        else:
-            target = current
-        if files == [fn for fn in old if fn not in gone_set]:
-            self._remove_list_rows(gone_set)
-            if target is not None and target == current:
-                self.current_idx = self.image_files.index(current)
-                self.file_list.blockSignals(True)
-                self.file_list.setCurrentRow(self.current_idx)
-                self.file_list.blockSignals(False)
-            else:
-                self.current_idx = -1            # never save a removed photo
-                if target is not None:
-                    self._show_image(self.image_files.index(target))
-            self._refresh_list_colors()
-            self._fit_list_columns()
-            self._refresh_job_info()
-        else:
-            if current is not None and current not in gone_set:
-                self._save_all_artifacts(silent=True, only_if_edited=True)
-            self.current_idx = -1
-            self.file_list.blockSignals(True)
-            try:
-                self._reload_data()
-            finally:
-                self.file_list.blockSignals(False)
-            if target is not None and target in self.image_files:
-                self.current_idx = -1
-                self._show_image(self.image_files.index(target))
-        if not self.image_files:
-            self.current_idx = -1
-            self.canvas.clear()
-            self.btn_upload.setEnabled(False)    # nothing left to upload
-        self._refresh_surface_row()
-        self._refresh_range_bar()
-        self.file_list.viewport().update()
-
-    @staticmethod
-    def _neighbour_of(current, old: list[str], files: list[str]):
-        """The photo shown instead of a removed one: the next listed photo,
-        else the previous one, else the first left (or None)."""
-        listed = set(files)
-        if current in old:
-            pos = old.index(current)
-            for fn in old[pos + 1:]:
-                if fn in listed:
-                    return fn
-            for fn in reversed(old[:pos]):
-                if fn in listed:
-                    return fn
-        return files[0] if files else None
-
-    def _remove_list_rows(self, gone_set: set[str]) -> None:
-        self.file_list.blockSignals(True)
-        try:
-            for row in reversed(range(len(self.image_files))):
-                if self.image_files[row] in gone_set:
-                    self.file_list.takeItem(row)
-                    del self.image_files[row]
-        finally:
-            self.file_list.blockSignals(False)
 
     # ------------------------------------------------------------ closing
     def _on_back_to_jobs(self):
@@ -870,6 +777,7 @@ class ViewerMainWindow(CoreMainWindow):
             if notice:
                 self.status.showMessage(notice)
         self._save_all_artifacts(silent=True, only_if_edited=True)
+        self._finish_refits()
         # Surface changes of the listed photos ride along (a range view
         # sends only its photos'); a photo the server no longer has sends
         # nothing. Deletes are never sent: deleting photos was taken out of
@@ -999,7 +907,17 @@ class ViewerMainWindow(CoreMainWindow):
         log_path = self._ws.session_dir / "vapi.log"
         report_line = (self.tr_("vmw_report_line", report=report)
                         if report else "")
-        if result["failed"] or anomalies or verify_failures:
+        refused = next((f["exception"] for f in result["failed"]
+                        if getattr(f.get("exception"), "http_status", None) in (401, 403)), None)
+        if refused is not None:
+            # Signed out or not allowed: sending again cannot help, so say
+            # what does instead of the raw answer. Unsent photos stay marked.
+            self.status.showMessage(self.tr_("vmw_status_partial", count=len(synced_ts)))
+            QMessageBox.warning(
+                self, self.tr_("vmw_partial_title"),
+                self.tr_("vmw_partial_msg_header", count=len(synced_ts))
+                + user_message(refused, self.tr_))
+        elif result["failed"] or anomalies or verify_failures:
             parts = []
             if result["failed"]:
                 first_err = (str(result["failed"][0].get("error", ""))
@@ -1068,14 +986,16 @@ class ViewerMainWindow(CoreMainWindow):
         return n_surface
 
     def _mark_server_missing(self, timestamps) -> int:
-        """Photos the server skipped are gone there (deleted by someone
-        else): flag them so later uploads leave them out. Their local files
-        stay. Returns how many photos were skipped."""
+        """Photos the server skipped, or deleted from here, are gone there:
+        flag them so later uploads leave them out. Their local files stay.
+        Returns how many photos were given."""
         timestamps = [int(t) for t in timestamps]
         if timestamps and self._manifest.mark_server_missing(timestamps):
             self._apply_read_only()          # one of them may be on screen
             self._save_manifest()
             self._refresh_list_colors()
+            self._fit_list_columns()         # their number became "—"
+            self._refresh_job_info()         # and they are no longer counted
             self._refresh_surface_row()
             self.file_list.viewport().update()
         return len(timestamps)
@@ -1149,6 +1069,7 @@ class ViewerMainWindow(CoreMainWindow):
                 item.setText(self._list_item_parts(fn)[0])
         self._fit_list_columns()
         self._refresh_list_colors()
+        self._refresh_job_info()         # photos gone or back change the count
         self._refresh_surface_row()
         self.file_list.viewport().update()
 

@@ -9,21 +9,19 @@ STRINGS = {
     "cat_spalling":       "剥落",
     "btn_brush_on":       "进入画笔模式",
     "btn_brush_off":      "退出画笔模式",
-    "btn_brush_reset":    "恢复",
+    "btn_ai_reset": "恢复 AI 结果",
+    "ai_reset_tip": "把这张照片的标注换回 AI 的检测结果",
+    "ai_reset_done": "已恢复为 AI 的检测结果。",
+    "ai_reset_same": "已经与 AI 的检测结果相同。",
+    "btn_fill": "填充",
+    "fill_tip": "在封闭区域内点一下，用当前种类填满（{shortcut}）",
+    "fill_area_only": "裂缝不能使用填充。",
+    "fill_not_closed": "区域没有封闭，未填充。",
     "lbl_brush_size":     "大小 (px)",
     "btn_back_to_jobs": "任务列表",
-    "brush_hint":
-        "左键拖拽    绘制(写入当前类别通道)\n"
-        "右键拖拽    擦除(仅当前类别)\n"
-        "中键拖动 / Ctrl+拖拽   平移视图\n"
-        "滚轮        缩放\n"
-        "切换图片时自动保存到 Labeling/<mask 名>\n"
-        "  R 通道=裂缝, G 通道=剥落",
     "brush_saved":        "Mask 已保存 → {p}",
     "brush_no_image":     "未加载图片",
-    "brush_reset":        "Mask 已恢复为加载状态",
     "photo_count":        "{n} 张",
-    "job_info_head":      "任务 {job} · {count}",
     "list_col_number":    "编号",
     "list_col_file":      "文件名",
     "list_col_surface":   "面",
@@ -33,17 +31,17 @@ STRINGS = {
     "group_display":      "显示 · 比例尺",
     "tool_view":          "查看",
     "tool_brush":         "画笔",
-    "tool_sam":           "SAM",
+    "tool_sam": "AI 自动选择",
     "tool_bbox":          "修补区域",
-    "tool_view_hint":     "只查看不编辑：左键拖动移动，滚轮缩放",
-    "tool_brush_hint":    "左键拖动绘制，右键拖动擦除",
-    "tool_sam_hint":      "左键=加入、右键=排除；Enter 确认并写入所选类别；Ctrl+Z 撤回上一点，Esc 全部取消",
-    "tool_bbox_hint":     "单击加点，Enter 确认；Ctrl+Z 撤回上一点，Esc 取消，Del 删除",
+    "tool_view_tip": "只查看，不编辑",
+    "tool_brush_tip": "手动绘制或擦除（{shortcut}）",
+    "tool_sam_tip": "点一下，由 AI 自动选出该处的损伤",
+    "tool_bbox_tip": "指定修补区域（{shortcut}）",
     "btn_open_logs":      "打开日志文件夹",
     "log_folder_path":    "日志文件夹：{path}",
     "btn_undo":           "撤销",
     "btn_redo":           "重做",
-    "list_marks_tip":     "✓ 已上传 · ● 已修改（需上传）",
+    "list_marks_tip": "✓ 已上传 · ● 已修改（需上传）· 红色删除线：已从服务器删除",
     "list_range_label":   "照片 {a} ~ {b}（{n} 张）",
     "btn_show_all":       "显示全部",
     "btn_show_range":     "只看范围",
@@ -54,17 +52,28 @@ STRINGS = {
     "group_hint":         "帮助 / 用法",
     "btn_prev":           "上一张",
     "btn_next":           "下一张",
-    "btn_save":           "保存",
+    "btn_save": "暂存",
+    # One row per line, "topic<TAB>text"; an empty topic continues the row
+    # above (core/window/ui_builder.py build_help_dialog lays them out).
     "hint_text":
-        "画笔   左键拖拽=绘制 · 右键拖拽=擦除 · 1~9=类别\n"
-        "       B=切换 · [ / ]=笔大小\n"
-        "SAM    左键=加入 · 右键=排除 · Enter=确认 · Esc=全部取消\n"
-        "修补区域 点击=加点 · Enter=确认 · Esc=取消 · Del=删除\n"
-        "通用   Ctrl+Z=撤销（先撤未确认的点）· Ctrl+Y=重做\n"
-        "测量   点已知长度参照物的两端(默认 marker 边 7cm)\n"
-        "视图   中键拖动 / Ctrl+拖拽=平移（查看：左键拖动）· 滚轮=缩放\n"
-        "导航   A / D=上/下一张 · S / Ctrl+S=保存 · 切换时自动保存\n"
-        "       L=收起/展开图片列表",
+        "查看\t左键拖动=移动 · 滚轮=缩放\n"
+        "画笔 (B)\t左键拖拽=绘制 · 右键拖拽=擦除\n"
+        "\t1~9=选择种类 · [ / ]=笔大小\n"
+        "填充 (G)\t在封闭区域内点击=用当前种类填满（裂缝除外）\n"
+        "\t已标注的像素都是边界 · 碰到照片边缘的区域不填充\n"
+        "AI 自动选择\t左键=加入 · 右键=排除 · Enter=确认 · Esc=全部取消\n"
+        "\t确认前以白色轮廓显示 · 确认后写入所选种类\n"
+        "修补区域 (X)\t点击=加点 · Enter=确认 · Esc=取消 · Del=删除\n"
+        "恢复 AI 结果\t把这张照片的标注换回 AI 的检测结果（Ctrl+Z 可撤销）\n"
+        "通用\tCtrl+Z=撤销（先撤未确认的点）· Ctrl+Y=重做\n"
+        "显示\t各种类的显示开关只影响画面（不影响保存和上传）\n"
+        "\t开始编辑被隐藏的种类时会自动显示\n"
+        "手动测量\t仅限服务器没有比例尺的照片：点已知长度的两端（marker 边 7cm）\n"
+        "视图\t中键拖动 / Ctrl+拖拽=平移 · 滚轮=缩放\n"
+        "导航\tA / D=上/下一张 · S / Ctrl+S=暂存 · 切换时自动保存\n"
+        "\tL=收起/展开图片列表\n"
+        "列表\t✓ 已上传 · ● 已修改（需上传）\n"
+        "\t红色删除线=已从服务器删除的照片（只能查看）",
     "ready":              "就绪",
     "loaded_n_images":    "共加载 {n} 张图片",
     "warn_select_first":  "请先选择 Origin 和 Detected 文件夹",
@@ -75,7 +84,7 @@ STRINGS = {
     "status_template":    "{i}/{n}: {f}  |  已编辑: {edited}",
     "status_edited_yes":  "是",
     "status_edited_no":   "否",
-    "status_category_changed": "类别 -> {cat}",
+    "status_category_changed": "种类：{cat}",
     "status_error":       "[错误] {error}",
     "btn_bbox_on":           "进入修补区域模式",
     "btn_bbox_off":          "退出修补区域模式",
@@ -97,7 +106,7 @@ STRINGS = {
     # real-time photo delete (v1.0.17)
     "photo_delete_title": "删除照片",
     "photo_delete_msg": "要从服务器删除照片 {photo} 吗？\n\n原图和标注结果会一起从服务器删除，无法恢复。公开页面和报告会立即更新，后面照片的编号会依次前移。",
-    "photo_delete_edits_lost": "这张照片未保存的修改也会一起丢失。",
+    "photo_delete_edits_lost": "这张照片尚未上传的修改不会再传到服务器。",
     "photo_delete_btn": "删除",
     "photo_delete_btn_cancel": "取消",
     "photo_deleting_status": "正在删除照片 {photo}…",
@@ -109,50 +118,44 @@ STRINGS = {
     "close_delete_running_msg": "请在照片删除完成后再关闭。",
     "upload_surface_summary": "拍摄面已修改 {n} 张",
     "upload_skipped_summary": "服务器上已无的照片 {n} 张（不再上传）",
-    "server_missing_label":  "服务器上已无",
     "server_missing_tip":    "该照片已从服务器删除，只能查看，不能修改",
     "photo_refresh_failed":  "未能刷新照片编号，重新获取任务即可更新。",
     "measure_dialog_title":  "手动比例尺",
     "measure_dialog_label":  "测量线段的实际长度 (cm):",
-    "measure_hint":          "在图上点已知长度参照物的两端(默认 ArUco marker 边长 7cm)",
     "measure_done":          "已设置手动比例: {scale} mm/px",
     "bbox_need_more_clicks": "至少需要 2 个点",
     "bbox_no_scale":         "未检测到比例尺，无法计算 15cm 余量",
     "btn_show_highlight":    "高亮",
     "btn_show_repair15":     "15cm 边界",
-    "btn_sam":         "SAM 分割",
+    "class_toggle_tip": "显示「{cat}」（只影响画面）",
+    "btn_sam": "AI 自动选择",
     "btn_sam_commit":  "确认",
     "btn_sam_cancel":  "取消",
     "btn_sam_undo":    "撤回点",
-    "sam_device_gpu":  "SAM：GPU（{name}）",
-    "sam_device_cpu":  "SAM：CPU",
-    "sam_device_checking": "SAM：CPU（正在检查显卡…）",
-    "sam_undone":      "已撤回上一个 SAM 点。",
-    "sam_redone":      "已恢复 SAM 点。",
-    "sam_hint":        "左键=加入、右键=排除;Enter 确认(写入所选类别);Ctrl+Z 撤回上一点;Esc 全部取消。",
-    "sam_committed_to": "已将未确认的 SAM 区域写入「{cat}」。",
-    "sam_auto_committed": "已将未确认的 SAM 区域写入所选类别。",
+    "sam_device_gpu": "AI 自动选择：GPU（{name}）",
+    "sam_device_cpu": "AI 自动选择：CPU",
+    "sam_device_checking": "AI 自动选择：CPU（正在检查显卡…）",
+    "sam_undone": "已撤回上一个点。",
+    "sam_redone": "已恢复该点。",
+    "sam_committed_to": "已将未确认的选择区域写入「{cat}」。",
+    "sam_auto_committed": "已将未确认的选择区域写入所选种类。",
     "bbox_auto_committed": "已自动确认修补区域。",
     "bbox_auto_dropped": "没有比例尺，已丢弃未确认的修补区域点。",
-    "sam_committed":   "已将 SAM 区域写入所选类别。",
-    "sam_failed":
-        "SAM 运行失败，请用画笔标注。详情见日志。",
-    "sam_unavailable": "SAM 不可用(缺 onnxruntime 或 models/sam/*.onnx)。",
+    "sam_committed": "已将选择区域写入所选种类。",
+    "sam_failed": "AI 自动选择失败，请改用画笔。详情请查看日志。",
+    "sam_unavailable": "AI 自动选择不可用（缺 onnxruntime 或 models/sam/*.onnx）。",
 
     # --- fetch/progress (shared, used across future screens too) ---
     "fetch_progress": "已下载 {done}/{total}",
 
     # --- login ---
     "login_title":                    "登录",
-    "login_field_base":               "BASE URL",
-    "login_field_key":                "X-Viewer-Api-Key",
-    "login_col_job":                  "任务",
     "login_col_inspection":           "检测名称",
     "login_col_photos":               "照片 / 已上传",
     "login_col_modified":             "最近修改",
-    "login_jobs_empty": "还没有本地任务。请点击「{button}」获取数据。",
+    "login_jobs_empty": "还没有本地任务。",
     "login_new_job": "获取新任务",
-    "login_jobs_title": "本地任务（本机已获取的任务）",
+    "login_jobs_title": "本地任务",
     "fetch_existing_title": "已获取的任务",
     "fetch_existing_msg": "任务 {sid} 已在本机。\n要继续打开，还是从服务器重新获取？\n（重新获取也会保留标注结果和上传记录。）",
     "fetch_existing_refetch": "重新获取",
@@ -161,34 +164,33 @@ STRINGS = {
     "work_title": "任务",
     "signin_field_id": "ID",
     "signin_field_password": "密码",
-    "signin_server_section": "服务器",
     "signin_button": "登录",
     "signin_error": "ID 或密码不正确。",
-    "signin_error_server": "ID、密码或 API 密钥不正确。",
+    "signin_error_server": "ID 或密码不正确。",
+    "signin_first_login": "请先在网页上完成首次登录（修改密码、同意条款）。",
+    "signin_locked": "登录失败次数过多，已暂时锁定，请 15 分钟后再试。",
     # plain-language text for failed server requests (api/error_text.py)
     "err_no_tool_permission": "该账号没有使用标注工具的权限，请联系管理员。",
     "err_no_delete_permission": "该账号没有删除照片的权限，请联系管理员。",
     "err_forbidden": "没有执行此操作的权限，请联系管理员。",
-    "err_session_expired": "登录已过期，请退出登录后重新登录。",
-    "err_api_key": "请检查服务器地址或 API 密钥。",
+    "err_session_expired": "登录已过期，请返回任务列表重新登录。",
     "err_network": "无法连接服务器，请检查网络。",
     "err_server": "服务器出错，操作失败。请稍后再试，详细信息见日志。",
     "err_request": "服务器未能处理该请求，详细信息见日志。",
     "err_disk": "无法读写本机文件，请检查磁盘空间和权限，详细信息见日志。",
     "err_unknown": "发生未知错误，操作失败，详细信息见日志。",
     "login_logout": "退出登录",
-    "login_signed_in_as": "已登录: {user}",
-    "signin_server_required": "要获取新任务，请填写服务器（BASE URL / Key）后重新登录。",
+    "signin_checking_update": "正在检查更新…",
+    "signin_expired": "登录已过期，请重新登录。",
+    "signin_offline_no_fetch": "尚未登录服务器，无法获取新任务。请检查网络后重新登录。",
+    "login_job_tip": "任务编号 {job}",
     "login_open":                     "打开",
-    "login_upload_possible": "上传: 可以 → {host}",
-    "login_upload_impossible": "上传: 不可 — 仅本地保存 (退出登录后填写服务器即可上传)",
     "login_warn_no_manifest_title":    "未找到",
     "login_warn_no_manifest_msg":      "未找到本地清单: {path}",
     "login_warn_manifest_error_title": "清单错误",
     "login_warn_manifest_error_msg":
         "无法读取本地清单: {path}\n{exc}",
     "login_version":                  "版本 {version}",
-    "login_check_update":             "检查更新",
 
     # --- fetch dialog ---
     "fetch_job_label":                 "任务 ID",
@@ -226,6 +228,13 @@ STRINGS = {
     "update_btn_update":               "立即更新",
     "update_btn_later":                "稍后",
     "update_btn_skip":                 "跳过此版本",
+    # the check at sign-in: the update is required (update/ui.py)
+    "update_btn_required": "更新",
+    "update_required_informative": "需要先更新才能继续。更新完成后请重新登录。\n\n{notes}",
+    "update_gate_check_failed_msg": "无法确认是否有新版本，将以当前版本继续。\n\n{reason}",
+    "update_reason_network": "没有连接网络，或响应过慢。",
+    "update_reason_other": "无法读取更新信息。详情见日志。",
+    "update_gate_no_password_msg": "没有输入管理员密码，无法更新。将以当前版本继续。",
     "update_ready_status":             "新版本 v{version} 已就绪 — 关闭任务窗口后更新",
     "update_btn_restart":              "立即重启并更新",
     "update_ready_informative":        "更新已就绪，重启后立即生效。\n\n{notes}",
@@ -272,11 +281,11 @@ STRINGS = {
     "update_mac_restart_msg":          "更新已安装，请重新打开程序。",
 
     # --- viewer main window (labeling_tool/ui/main_window.py) ---
-    "vmw_btn_upload":                  "上传到 EC2",
-    "class_unknown_on_upload": "服务器上没有的类别（{ids}）只保留在掩码里，未上传面积。",
+    "vmw_btn_upload": "保存并上传",
+    "class_unknown_on_upload": "服务器上没有的种类（{ids}）只保留在掩码里，未上传面积。",
     "class_unknown": "#{id}",
     "vmw_offline_title":               "离线",
-    "vmw_offline_msg":                 "无法上传：没有 API 客户端。",
+    "vmw_offline_msg":                 "尚未登录服务器，无法上传。请回到任务列表，退出登录后重新登录。",
     "vmw_status_no_edits":             "没有可上传的编辑内容（未保存任何 mask）",
     "vmw_none_title":                  "无",
     "vmw_msg_no_edits":                "没有可上传的编辑内容。",
@@ -287,8 +296,8 @@ STRINGS = {
     "vmw_phase_prepare":               "准备",
     "vmw_phase_upload":                "上传",
     "vmw_progress_format":             "{phase} %v/%m",
-    "vmw_status_upload_starting":      "正在准备 EC2 上传…（0/{total}）",
-    "vmw_status_progress":             "EC2 {phase}中…（{done}/{total}）",
+    "vmw_status_upload_starting": "正在准备上传…（0/{total}）",
+    "vmw_status_progress": "{phase}中…（{done}/{total}）",
     "vmw_upload_failed":               "上传失败",
     "vmw_status_no_items":             "没有可上传的项目",
     "vmw_status_done":                 "上传完成：{count} 张（服务器确认 OK）",
@@ -316,16 +325,16 @@ STRINGS = {
     "vmw_partial_msg_footer":          "\n详细日志：{log_path}\n\n请重新上传。",
 
     # damage class picker (brush / SAM pages)
-    "lbl_class": "类别",
-    "class_add_unavailable": "追加类别需要连接服务器。",
-    "class_add_tip": "追加类别",
-    "class_add_unsupported": "服务器不支持追加类别（需要升级服务器）。",
-    "class_add_title": "追加类别",
+    "lbl_class": "种类",
+    "class_add_unavailable": "追加种类需要连接服务器。",
+    "class_add_tip": "追加种类",
+    "class_add_unsupported": "服务器不支持追加种类（需要升级服务器）。",
+    "class_add_title": "追加种类",
     "class_add_name": "名称",
     "class_add_name_hint": "例如：白华、渗水",
     "class_add_color": "颜色",
     "class_add_ok": "添加",
     "class_add_cancel": "取消",
-    "class_add_failed": "未能追加类别。\n{error}",
-    "class_add_full": "无法再追加类别（最多 252 个）。",
+    "class_add_failed": "未能追加种类。\n{error}",
+    "class_add_full": "无法再追加种类（最多 252 个）。",
 }

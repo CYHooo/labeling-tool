@@ -1,12 +1,17 @@
 """Who is using the tool: the sign-in step in front of the labeling screens.
 
 The login dialog only talks to an `Authenticator`. `ServerAuthenticator`
-asks the server's account sign-in (API v1.0.17, V-L1) with the server typed
-on the same page; the account says whether it may delete photos. A server
-without accounts (404), no server typed, or a server that cannot be reached
-falls back to `DevAuthenticator`: the single development account
-admin / admin -- a placeholder written into the client, NOT security, and
-never allowed to delete photos.
+asks the account sign-in (V-L1) of the built-in server
+(labeling_tool.api.server) with the ID and password alone -- no key. The
+answer's token is what every later request carries, and the account says
+whether it may delete photos.
+
+A server that cannot be reached, or one without accounts (404), falls back
+to `DevAuthenticator`: the single account admin / admin -- a placeholder
+written into the client, NOT security. It carries no token, so it can only
+work on jobs already on this PC (or upload with a key saved earlier), and
+never delete photos. That keeps offline work possible. A server that
+answers 401 has answered: nothing local stands in for it.
 """
 
 from __future__ import annotations
@@ -32,7 +37,8 @@ class User:
     token: str | None = field(default=None, repr=False, compare=False)
     # The base URL the token belongs to ("" for the local sign-in).
     server: str = ""
-    # The API key the token was issued with (for the sign-out request).
+    # A key saved by an older version that went along with the sign-in:
+    # sent again with the sign-out, for a server that still wants it.
     api_key: str = field(default="", repr=False, compare=False)
 
 
@@ -44,7 +50,8 @@ class AuthError(Exception):
 
 
 class ServerSignInRefused(AuthError):
-    """The server refused the ID / password, or the API key."""
+    """The server refused the ID / password (or, on a server not updated
+    yet, the missing key: it answers both the same way)."""
 
     message_key = "signin_error_server"
 
@@ -71,6 +78,19 @@ class SignInForbidden(AuthError):
     """A 403 that is not about the labeling-tool permission."""
 
     message_key = "err_forbidden"
+
+
+class FirstLoginRequired(AuthError):
+    """The account has not finished its first web sign-in (password change,
+    terms) -- the server refuses tool sign-ins until then."""
+
+    message_key = "signin_first_login"
+
+
+class TooManyAttempts(AuthError):
+    """Too many failed sign-ins: the server locks the ID for a while."""
+
+    message_key = "signin_locked"
 
 
 class ServerUnreachable(AuthError):
@@ -125,7 +145,7 @@ class ServerAuthenticator:
         base, key = (base or "").strip().rstrip("/"), (key or "").strip()
         if not uid or not password:
             raise AuthError("ID and password are required")
-        if not (base and key):
+        if not base:
             return self._fallback.login(uid, password)
         try:
             data = self._client_factory(base, key).viewer_login(
@@ -137,10 +157,15 @@ class ServerAuthenticator:
                 return self._fallback.login(uid, password)
             if e.http_status == 401:
                 raise ServerSignInRefused("refused by the server") from e
+            reason = (e.details or {}).get("reason") if isinstance(e.details, dict) else None
+            reason = reason or e.code          # the server sends both; either will do
+            if e.http_status == 429 or reason == "TOO_MANY_ATTEMPTS":
+                raise TooManyAttempts("sign-in locked") from e
             if e.http_status == 403:
-                reason = (e.details or {}).get("reason") if isinstance(e.details, dict) else None
                 if reason == "NO_LABELING_TOOL_PERMISSION":
                     raise NoToolPermission("no labeling tool permission") from e
+                if reason == "FIRST_LOGIN_REQUIRED":
+                    raise FirstLoginRequired("first web sign-in required") from e
                 raise SignInForbidden("sign-in forbidden") from e
             if e.http_status >= 500:
                 raise ServerSignInFailed(f"sign-in failed: HTTP {e.http_status}") from e
@@ -170,11 +195,12 @@ def _user_from(data, uid: str, base: str, key: str = "") -> User:
 def logout(user: User | None, key: str = "",
            client_factory: Callable[[str, str], object] | None = None) -> None:
     """Drop the user's server token, best effort and off the UI thread: a
-    slow or unreachable server must not hold up the sign-out. Uses the key
-    the token was issued with (`key` only when the user has none). Closing
-    the app without logging out leaves the token to expire on its own."""
+    slow or unreachable server must not hold up the sign-out. The token is
+    all the server needs; a saved key that went with the sign-in goes along
+    again (`key` only when the user has none). Closing the app without
+    logging out leaves the token to expire on its own."""
     key = (user.api_key if user is not None and user.api_key else key)
-    if user is None or not user.token or not user.server or not key:
+    if user is None or not user.token or not user.server:
         return
     import threading
     factory = client_factory or _default_client

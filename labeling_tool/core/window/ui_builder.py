@@ -5,15 +5,22 @@ attaches them as attributes on the window, wires signal connections, and
 returns the widget so build_list_column / build_side_panel can lay them out.
 
 Left column (build_list_column), collapsible to a thin strip:
-    job line (collapse button, job id, inspection name, photo count; "?")
+    job line (inspection name, photo count; "?")
     image list with a column header, then previous / next photo / save
+    the collapse button, at the middle of the column's right edge
 Right panel (build_side_panel):
-    edit tools: 2x2 tool picker (the selected tool = the mode), its how-to
-    and options; then display toggles and the scale
+    display and scale: a visibility switch per class, highlight, 15 cm
+    line; the scale (read only; measuring by hand only where the server
+    gave none)
+    edit tools: 2x2 tool picker (the selected tool = the mode) and the
+    selected tool's options
     pinned bottom: the Viewer window's upload button
+Nothing here explains how to use a tool: each tool button has one tooltip,
+and the "?" dialog (build_help_dialog) holds the help.
 """
 
 from __future__ import annotations
+import html
 from typing import TYPE_CHECKING
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
@@ -29,6 +36,7 @@ from labeling_tool.core import i18n
 from labeling_tool.ui import icons
 from labeling_tool.core.window.shortcuts import keep_shortcuts_through
 from labeling_tool.core.window.class_picker import ClassPicker
+from labeling_tool.core.window.class_toggles import ClassToggles
 from labeling_tool.core.window.surface_row import SurfaceRow
 from labeling_tool.core.constants import BRUSH_DEFAULT_SIZE, BRUSH_MAX_SIZE
 
@@ -43,10 +51,14 @@ _GROUP_SPACING = 6
 
 # The image-list column: its width range while expanded, its width when
 # collapsed to the strip holding the expand button, and the shortcut that
-# toggles it (in the tooltips).
-LIST_COLUMN_MIN_WIDTH = 200
+# toggles it (in the tooltips). The minimum fits the navigation row with
+# its "save draft" button and the collapse bar in every language (English
+# is the widest; tests check it).
+LIST_COLUMN_MIN_WIDTH = 240
 LIST_COLUMN_MAX_WIDTH = 640
 LIST_COLUMN_STRIP_WIDTH = 24
+# The bar at the expanded column's right edge that holds the collapse button.
+LIST_COLUMN_EDGE_WIDTH = 12
 LIST_COLUMN_SHORTCUT = "L"
 
 # Item data role holding the dim second part of an image-list row (the file
@@ -67,9 +79,8 @@ _MARKS = {"uploaded": ("✓", QColor(92, 200, 122)),
 SURFACE_ROLE = Qt.UserRole + 3
 SURFACE_EDITED_ROLE = Qt.UserRole + 4
 DELETE_PENDING_ROLE = Qt.UserRole + 5
-# The photo is no longer on the server (removed there by other means): the
-# row shows "서버에 없음" in grey after its file name (with or without a
-# delete column), and is never drawn as a pending delete.
+# The photo is no longer on the server (deleted here or by someone else):
+# the whole row is red and struck through, with or without a delete column.
 SERVER_MISSING_ROLE = Qt.UserRole + 6
 _SURFACE_EDITED_COLOR = QColor("#e0a040")
 _DELETE_COLOR = QColor("#e05a5a")
@@ -87,12 +98,23 @@ def elide_file_name(metrics: QFontMetrics, name: str, width: int) -> str:
     return metrics.elidedText(name, Qt.ElideLeft, max(width, 0))
 
 
+def row_look(missing: bool, pending: bool, selected: bool) -> tuple[QColor | None, bool]:
+    """(text colour, struck through) of a list row. A photo deleted on the
+    server, or being deleted right now, is red and struck through in every
+    column; the selected row keeps the highlight's white text. None = the
+    item's own colour."""
+    gone = missing or pending
+    if selected:
+        return _SELECTED_TEXT_COLOR, gone
+    return (_DELETE_COLOR if gone else None), gone
+
+
 def layout_pending_row(name_metrics: QFontMetrics, label_metrics: QFontMetrics,
                        name: str, label: str, width: int) -> tuple[str, int]:
-    """(name to draw, x of the label text) for a row with a label after its
-    name: photo_deleting_label (being deleted) or server_missing_label. The label always wins: when the name has no room for more
-    than "…" it is left out, so the label never slides under the trash
-    button."""
+    """(name to draw, x of the label text) for a row being deleted, which
+    has photo_deleting_label after its name. The label always wins: when the
+    name has no room for more than "…" it is left out, so the label never
+    slides under the trash button."""
     room = width - label_metrics.horizontalAdvance(label) - _PART_GAP
     shown = elide_file_name(name_metrics, name, max(room, 0))
     if not shown or shown == "…":
@@ -129,9 +151,10 @@ class TwoPartItemDelegate(QStyledItemDelegate):
                      release are swallowed as well: otherwise a shaky click
                      starts a drag-selection that switches the photo.
                      DELETE_PENDING_ROLE rows (being deleted) are drawn red
-                     with the file name struck through; SERVER_MISSING_ROLE rows show a
-                     grey server_missing_label in that label's place
-                     (and are never drawn as pending)."""
+                     and struck through, with photo_deleting_label after the
+                     name.
+    SERVER_MISSING_ROLE rows are red and struck through as well (row_look),
+    whatever the columns."""
 
     delete_clicked = pyqtSignal(int)
 
@@ -231,11 +254,15 @@ class TwoPartItemDelegate(QStyledItemDelegate):
         painter.save()
         painter.setFont(option.font)
         selected = bool(option.state & QStyle.State_Selected)
-        # "서버에 없음" shows with or without the trash column (the Viewer
-        # list has none since deleting photos was taken out, 2026-10-15)
         missing = bool(index.data(SERVER_MISSING_ROLE))
         pending = (self.delete_width > 0 and not missing
                    and bool(index.data(DELETE_PENDING_ROLE)))
+        look_colour, struck = row_look(missing, pending, selected)
+        if struck:
+            # every column of the row, the number included
+            row_font = QFont(option.font)
+            row_font.setStrikeOut(True)
+            painter.setFont(row_font)
         if self.mark_width:
             kind = index.data(MARK_ROLE)
             mark = _MARKS.get(kind)
@@ -257,12 +284,8 @@ class TwoPartItemDelegate(QStyledItemDelegate):
             rect.setRight(min(rect.right(), self._delete_rect(option.rect).left() - 2))
         # initStyleOption copied the item's status colour into palette Text;
         # a selected row is white on the highlight, as the stylesheet had it.
-        if selected:
-            text_colour = _SELECTED_TEXT_COLOR
-        elif pending:
-            text_colour = _DELETE_COLOR
-        else:
-            text_colour = option.palette.color(QPalette.Text)
+        text_colour = (look_colour if look_colour is not None
+                       else option.palette.color(QPalette.Text))
         painter.setPen(text_colour)
         primary_width = max(option.fontMetrics.horizontalAdvance(primary),
                             self._primary_width)
@@ -271,7 +294,7 @@ class TwoPartItemDelegate(QStyledItemDelegate):
 
         if self.surface_width:
             surface = index.data(SURFACE_ROLE) or ""
-            if selected or pending:
+            if selected or struck:
                 painter.setPen(text_colour)
             elif index.data(SURFACE_EDITED_ROLE):
                 painter.setPen(_SURFACE_EDITED_COLOR)
@@ -294,28 +317,27 @@ class TwoPartItemDelegate(QStyledItemDelegate):
             small.setPointSizeF(max(option.font.pointSizeF() - 1.5, 6.0))
         else:                                   # pixel-sized font
             small.setPixelSize(max(option.font.pixelSize() - 2, 8))
-        if pending or missing:
-            label = i18n.tr("photo_deleting_label" if pending else "server_missing_label")
-            name_font = QFont(small)
-            name_font.setStrikeOut(pending)
-            painter.setFont(name_font)
-            if pending:
-                painter.setPen(text_colour)
-            else:
-                painter.setPen(_SECONDARY_SELECTED_COLOR if selected
-                               else _SECONDARY_COLOR)
+        small.setStrikeOut(struck)
+        painter.setFont(small)
+        if struck:
+            painter.setPen(text_colour)
+        else:
+            painter.setPen(_SECONDARY_SELECTED_COLOR if selected
+                           else _SECONDARY_COLOR)
+        if pending:
+            label_font = QFont(small)
+            label_font.setStrikeOut(False)      # "삭제 중…" itself reads plain
+            label = i18n.tr("photo_deleting_label")
             elided, label_offset = layout_pending_row(
-                painter.fontMetrics(), QFontMetrics(small), secondary, label, rest.width())
+                painter.fontMetrics(), QFontMetrics(label_font), secondary, label,
+                rest.width())
             painter.drawText(rest, Qt.AlignLeft | Qt.AlignVCenter, elided)
-            painter.setFont(small)
+            painter.setFont(label_font)
             label_x = rest.left() + label_offset
             painter.drawText(QRect(label_x, rest.top(), max(rest.right() - label_x + 1, 0),
                                    rest.height()),
                              Qt.AlignLeft | Qt.AlignVCenter, label)
         else:
-            painter.setFont(small)
-            painter.setPen(_SECONDARY_SELECTED_COLOR if selected
-                           else _SECONDARY_COLOR)
             elided = elide_file_name(painter.fontMetrics(), secondary, rest.width())
             painter.drawText(rest, Qt.AlignLeft | Qt.AlignVCenter, elided)
 
@@ -452,38 +474,25 @@ def _checkable(button: QPushButton, height: int = 32) -> QPushButton:
 
 
 def build_job_info_row(window: "MainWindow") -> QWidget:
-    """Two lines: the list column's collapse button, the job id and photo
-    count, and the shortcut-help button; under them the inspection name
-    (elided at the right, full text in the tooltip).
-    The text comes from window._refresh_job_info()."""
+    """One line: the inspection name (elided at the right, full text in the
+    tooltip), the photo count, and the help button. The job id is not shown:
+    users know a job by its name. The text comes from
+    window._refresh_job_info()."""
     block = QWidget()
-    outer = QVBoxLayout(block)
-    outer.setContentsMargins(0, 0, 0, 0)
-    outer.setSpacing(0)
-    row = QHBoxLayout()
+    row = QHBoxLayout(block)
     row.setContentsMargins(0, 0, 0, 0)
-    window._btn_list_collapse = QToolButton()
-    window._btn_list_collapse.setObjectName("listCollapse")
-    window._btn_list_collapse.setIcon(icons.icon("chevron-left"))
-    window._btn_list_collapse.setAutoRaise(True)
-    window._btn_list_collapse.clicked.connect(window._collapse_list_column)
-    window._lbl_job_info = ElidedLabel()
-    window._lbl_job_info.setObjectName("jobInfoLine")
+    window._lbl_job_name = ElidedLabel()
+    window._lbl_job_name.setObjectName("jobNameLine")
+    window._lbl_job_count = QLabel()
+    window._lbl_job_count.setObjectName("jobCountLine")
     window._btn_help = QToolButton()
     window._btn_help.setIcon(icons.icon("circle-help"))
     window._btn_help.setAutoRaise(True)
     window._btn_help.setToolTip(window.tr_("group_hint"))
     window._btn_help.clicked.connect(window._show_help)
-    row.addWidget(window._btn_list_collapse)
-    row.addWidget(window._lbl_job_info, 1)
+    row.addWidget(window._lbl_job_name, 1)
+    row.addWidget(window._lbl_job_count)
     row.addWidget(window._btn_help)
-    outer.addLayout(row)
-    window._lbl_job_name = ElidedLabel()
-    window._lbl_job_name.setObjectName("jobNameLine")
-    # under the job id: indented past the collapse button
-    window._lbl_job_name.setContentsMargins(
-        window._btn_list_collapse.sizeHint().width() + row.spacing(), 0, 0, 0)
-    outer.addWidget(window._lbl_job_name)
     window._refresh_job_info()
     return block
 
@@ -522,7 +531,7 @@ def build_list_group(window: "MainWindow") -> QGroupBox:
     for btn in (window.btn_prev, window.btn_next):
         btn.setObjectName("navIconButton")
     window.btn_save = QPushButton(window.tr_("btn_save"))
-    window.btn_save.setIcon(icons.icon("save", primary=True))
+    icons.set_text_icon(window.btn_save, "save", primary=True)
     window.btn_save.setObjectName("primaryAction")
     window.btn_prev.clicked.connect(window.go_prev)
     window.btn_next.clicked.connect(window.go_next)
@@ -540,15 +549,15 @@ def _build_mode_toggles(window: "MainWindow", parent: QWidget) -> None:
     picker drives them, and they stay the single record of the active mode
     (their handlers keep the modes exclusive; B and X toggle them)."""
     window._btn_brush_toggle = QPushButton(window.tr_("btn_brush_on"), parent)
-    window._btn_brush_toggle.setIcon(icons.icon("brush"))
+    icons.set_text_icon(window._btn_brush_toggle, "brush")
     window._btn_brush_toggle.setCheckable(True)
     window._btn_brush_toggle.toggled.connect(window._on_brush_toggle)
     window._btn_sam_toggle = QPushButton(window.tr_("btn_sam"), parent)
-    window._btn_sam_toggle.setIcon(icons.icon("wand-sparkles"))
+    icons.set_text_icon(window._btn_sam_toggle, "wand-sparkles")
     window._btn_sam_toggle.setCheckable(True)
     window._btn_sam_toggle.toggled.connect(window._on_sam_toggle)
     window._btn_bbox_toggle = QPushButton(window.tr_("btn_bbox_on"), parent)
-    window._btn_bbox_toggle.setIcon(icons.icon("scan"))
+    icons.set_text_icon(window._btn_bbox_toggle, "scan")
     window._btn_bbox_toggle.setCheckable(True)
     window._btn_bbox_toggle.toggled.connect(window._on_bbox_toggle)
     for btn in (window._btn_brush_toggle, window._btn_sam_toggle, window._btn_bbox_toggle):
@@ -562,9 +571,9 @@ _TOOL_ICONS = ("eye", "brush", "wand-sparkles", "scan")
 
 class ToolPicker(QWidget):
     """Four large tool buttons in a 2x2 grid (one checked at a time) and,
-    under them, the selected tool's page: its name, how to use it, and its
-    options. Only the current page takes space, so the picker's height
-    follows the selected tool.
+    under them, the selected tool's page: its options (none for the view
+    and repair-area tools). Only the current page takes space, so the
+    picker's height follows the selected tool.
 
     currentChanged(int) fires when the user picks a tool; a disabled tool
     cannot be picked."""
@@ -594,7 +603,6 @@ class ToolPicker(QWidget):
         btn = QPushButton(text)
         btn.setObjectName("toolButton")
         btn.setCheckable(True)
-        btn.setIconSize(QSize(18, 18))
         btn.setFixedHeight(38)
         self._group.addButton(btn, idx)
         self._grid.addWidget(btn, idx // 2, idx % 2)
@@ -659,55 +667,19 @@ class ToolPicker(QWidget):
         self._current = idx
         self._buttons[idx].setChecked(True)
         for i, (btn, page) in enumerate(zip(self._buttons, self._pages)):
-            btn.setIcon(icons.icon(_TOOL_ICONS[i], primary=(i == idx)))
+            icons.set_text_icon(btn, _TOOL_ICONS[i], primary=(i == idx))
             # hidden pages take no space: the picker is as tall as this page
             page.setVisible(i == idx)
 
 
-class WrappedLabel(QLabel):
-    """Word-wrapped label that asks its layout for the height its text
-    really needs at the current width. A plain wrapped QLabel inside a box
-    whose height follows its size hint got the one-width estimate, so a
-    three-line hint was squeezed into two and overlapped."""
-
-    def __init__(self, text: str = "", parent=None):
-        super().__init__(text, parent)
-        self.setWordWrap(True)
-
-    def _fit_height(self) -> None:
-        need = self.heightForWidth(self.width()) if self.width() > 0 else -1
-        if need > 0 and need != self.minimumHeight():
-            self.setMinimumHeight(need)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit_height()
-
-    def setText(self, text: str) -> None:
-        super().setText(text)
-        self._fit_height()
-
-
-def _tool_page(window: "MainWindow", title_key: str, hint_key: str) -> tuple[QWidget, QVBoxLayout]:
-    """A tool page: "── name ───" heading and a how-to line; the caller
-    adds the options to the returned layout."""
+def _tool_page() -> tuple[QWidget, QVBoxLayout]:
+    """A tool page; the caller adds the tool's options to the returned
+    layout. No heading and no how-to line: the checked tool button names
+    the tool, and the help is behind "?"."""
     page = QWidget()
     lay = QVBoxLayout(page)
-    lay.setContentsMargins(0, 4, 0, 0)
+    lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(_GROUP_SPACING)
-    head = QHBoxLayout()
-    title = QLabel(window.tr_(title_key))
-    title.setObjectName("toolTitle")
-    rule = QFrame()
-    rule.setFrameShape(QFrame.HLine)
-    rule.setObjectName("toolRule")
-    head.addWidget(title)
-    head.addWidget(rule, 1)
-    lay.addLayout(head)
-    hint = WrappedLabel(window.tr_(hint_key))
-    hint.setObjectName("toolHint")
-    lay.addWidget(hint)
-    window._tool_texts.append((title, title_key, hint, hint_key))
     return page, lay
 
 
@@ -735,20 +707,27 @@ def _build_brush_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     size_row.addWidget(window._spn_brush_size)
     lay.addLayout(size_row)
 
+    # Fill: a switch within the brush (a left click floods a closed region
+    # instead of drawing). Back to the AI result: one undoable edit.
     action_row = QHBoxLayout()
-    window._btn_brush_reset = QPushButton(window.tr_("btn_brush_reset"))
-    window._btn_brush_reset.setIcon(icons.icon("rotate-ccw"))
-    window._btn_brush_reset.clicked.connect(window._on_brush_reset)
-    action_row.addStretch(1)
-    action_row.addWidget(window._btn_brush_reset)
+    window._btn_fill = QPushButton(window.tr_("btn_fill"))
+    window._btn_fill.setObjectName("fillToggle")
+    icons.set_text_icon(window._btn_fill, "paint-bucket")
+    window._btn_fill.setCheckable(True)
+    window._btn_fill.toggled.connect(window._on_fill_toggle)
+    window._btn_ai_reset = QPushButton(window.tr_("btn_ai_reset"))
+    icons.set_text_icon(window._btn_ai_reset, "rotate-ccw")
+    window._btn_ai_reset.clicked.connect(window._on_ai_reset)
+    action_row.addWidget(window._btn_fill)
+    action_row.addWidget(window._btn_ai_reset, 1)
     lay.addLayout(action_row)
 
     undo_row = QHBoxLayout()
     window._btn_undo = QPushButton(window.tr_("btn_undo"))
-    window._btn_undo.setIcon(icons.icon("undo-2"))
+    icons.set_text_icon(window._btn_undo, "undo-2")
     window._btn_undo.clicked.connect(window._on_undo)
     window._btn_redo = QPushButton(window.tr_("btn_redo"))
-    window._btn_redo.setIcon(icons.icon("redo-2"))
+    icons.set_text_icon(window._btn_redo, "redo-2")
     window._btn_redo.clicked.connect(window._on_redo)
     for btn in (window._btn_undo, window._btn_redo):
         btn.setEnabled(False)
@@ -762,13 +741,13 @@ def _build_sam_options(window: "MainWindow", lay: QVBoxLayout) -> None:
     window._class_picker_sam.addRequested.connect(window._on_add_class)
     lay.addWidget(window._class_picker_sam)
     window._btn_sam_commit = QPushButton(window.tr_("btn_sam_commit"))
-    window._btn_sam_commit.setIcon(icons.icon("check"))
+    icons.set_text_icon(window._btn_sam_commit, "check")
     window._btn_sam_commit.clicked.connect(window._on_sam_commit)
     window._btn_sam_cancel = QPushButton(window.tr_("btn_sam_cancel"))
-    window._btn_sam_cancel.setIcon(icons.icon("x"))
+    icons.set_text_icon(window._btn_sam_cancel, "x")
     window._btn_sam_cancel.clicked.connect(window._on_sam_cancel)
     window._btn_sam_undo = QPushButton(window.tr_("btn_sam_undo"))
-    window._btn_sam_undo.setIcon(icons.icon("undo-2"))
+    icons.set_text_icon(window._btn_sam_undo, "undo-2")
     window._btn_sam_undo.clicked.connect(window._on_sam_undo)
     for btn in (window._btn_sam_commit, window._btn_sam_cancel, window._btn_sam_undo):
         btn.setEnabled(False)
@@ -782,17 +761,16 @@ def _build_sam_options(window: "MainWindow", lay: QVBoxLayout) -> None:
 
 def build_tools_group(window: "MainWindow") -> QGroupBox:
     """Edit tools: the tool picker. The selected tool is the editing mode
-    (the view tool = none); its page shows how to use it and its options."""
+    (the view tool = none); its page shows its options."""
     window._grp_tools = QGroupBox(window.tr_("group_tools"))
     gt = QVBoxLayout(window._grp_tools)
     _tidy_group_layout(gt)
     _build_mode_toggles(window, window._grp_tools)
 
-    window._tool_texts = []
     window._tool_picker = ToolPicker()
     for key, build_options in (("tool_view", None), ("tool_brush", _build_brush_options),
                                ("tool_sam", _build_sam_options), ("tool_bbox", None)):
-        page, lay = _tool_page(window, key, key + "_hint")
+        page, lay = _tool_page()
         if build_options is not None:
             build_options(window, lay)
         window._tool_picker.add_tool(window.tr_(key), page)
@@ -804,26 +782,38 @@ def build_tools_group(window: "MainWindow") -> QGroupBox:
 
 
 def build_display_group(window: "MainWindow") -> QGroupBox:
-    """Display and scale: what is drawn over the photo, and its scale."""
+    """Display and scale: what is drawn over the photo -- each class, the
+    highlight, the 15 cm line -- and the photo's scale. The scale is shown,
+    not edited; the measure button is there only for a photo the server
+    gave no scale (MainWindow._show_image decides)."""
     window._grp_display = QGroupBox(window.tr_("group_display"))
     gd = QVBoxLayout(window._grp_display)
     _tidy_group_layout(gd)
 
-    show_row = QHBoxLayout()
+    # filled from the class registry by window._refresh_class_pickers()
+    window._class_toggles = ClassToggles()
+    window._class_toggles.toggled.connect(window._on_class_toggled)
+    gd.addWidget(window._class_toggles)
+
+    # the same two columns as the class switches above
+    show_row = QGridLayout()
+    show_row.setContentsMargins(0, 0, 0, 0)
+    show_row.setHorizontalSpacing(6)
     window._chk_show_highlight = QCheckBox(window.tr_("btn_show_highlight"))
     window._chk_show_highlight.toggled.connect(window._on_toggle_highlight)
     window._chk_show_repair15 = QCheckBox(window.tr_("btn_show_repair15"))
     window._chk_show_repair15.toggled.connect(window._on_toggle_repair15)
-    show_row.addWidget(window._chk_show_highlight)
-    show_row.addWidget(window._chk_show_repair15)
-    show_row.addStretch()
+    for column, box in enumerate((window._chk_show_highlight, window._chk_show_repair15)):
+        box.setFocusPolicy(Qt.NoFocus)
+        show_row.addWidget(box, 0, column)
+        show_row.setColumnStretch(column, 1)
     gd.addLayout(show_row)
 
     scale_row = QHBoxLayout()
     window._lbl_scale = QLabel(window.tr_("lbl_scale", scale="--"))
     window._lbl_scale.setObjectName("scaleLabel")
     window._btn_measure = QPushButton(window.tr_("btn_measure"))
-    window._btn_measure.setIcon(icons.icon("ruler"))
+    icons.set_text_icon(window._btn_measure, "ruler")
     window._btn_measure.setObjectName("measureToggle")
     window._btn_measure.setCheckable(True)
     window._btn_measure.toggled.connect(window._on_measure_toggle)
@@ -840,11 +830,27 @@ def build_display_group(window: "MainWindow") -> QGroupBox:
     return window._grp_display
 
 
+def _caret_button(name: str, icon_name: str, on_click) -> QToolButton:
+    """A collapse / expand button: a small filled triangle."""
+    button = QToolButton()
+    button.setObjectName(name)
+    button.setIcon(icons.icon(icon_name))
+    button.setIconSize(QSize(10, 10))
+    button.setFixedSize(LIST_COLUMN_EDGE_WIDTH, 44)
+    button.setAutoRaise(True)
+    button.setCursor(Qt.PointingHandCursor)
+    button.setFocusPolicy(Qt.NoFocus)           # keys stay with the canvas
+    button.clicked.connect(on_click)
+    return button
+
+
 def build_list_column(window: "MainWindow") -> QWidget:
-    """The left column: job line and image list + navigation, or, while
-    collapsed, a strip with only the expand button. MainWindow switches
-    between the two (_collapse_list_column / _expand_list_column) and
-    keeps the column's width."""
+    """The left column: job line and image list + navigation, with the
+    collapse button in a bar at the middle of its right edge; or, while
+    collapsed, a strip with only the expand button, at the middle too.
+    MainWindow switches between the two (_collapse_list_column /
+    _expand_list_column) and keeps the column's width. The bar belongs to
+    the column, so the splitter handle right of it still drags."""
     column = QWidget()
     column.setObjectName("listColumn")
     outer = QHBoxLayout(column)
@@ -854,9 +860,9 @@ def build_list_column(window: "MainWindow") -> QWidget:
     body = QWidget()
     body_layout = QVBoxLayout(body)
     body_layout.setSpacing(8)
-    body_layout.setContentsMargins(6, 8, 4, 6)
+    body_layout.setContentsMargins(6, 8, 0, 6)
     window._btn_back_to_jobs = QPushButton(window.tr_("btn_back_to_jobs"))
-    window._btn_back_to_jobs.setIcon(icons.icon("arrow-left"))
+    icons.set_text_icon(window._btn_back_to_jobs, "arrow-left")
     window._btn_back_to_jobs.setFocusPolicy(Qt.NoFocus)     # keys stay with the canvas
     window._btn_back_to_jobs.clicked.connect(window._on_back_to_jobs)
     body_layout.addWidget(window._btn_back_to_jobs)
@@ -864,30 +870,34 @@ def build_list_column(window: "MainWindow") -> QWidget:
     body_layout.addWidget(build_list_group(window), stretch=1)
     outer.addWidget(body)
 
+    edge = QWidget()
+    edge.setObjectName("listEdge")
+    edge.setFixedWidth(LIST_COLUMN_EDGE_WIDTH)
+    edge_layout = QVBoxLayout(edge)
+    edge_layout.setContentsMargins(0, 0, 0, 0)
+    window._btn_list_collapse = _caret_button(
+        "listCollapse", "caret-left-fill", window._collapse_list_column)
+    edge_layout.addStretch(1)
+    edge_layout.addWidget(window._btn_list_collapse)
+    edge_layout.addStretch(1)
+    outer.addWidget(edge)
+
     strip = ClickableStrip()
     strip.setObjectName("listStrip")
     strip.clicked.connect(window._expand_list_column)
     strip_layout = QVBoxLayout(strip)
-    strip_layout.setContentsMargins(0, 8, 0, 0)
-    strip_layout.setSpacing(6)
-    window._btn_list_expand = QToolButton()
-    window._btn_list_expand.setObjectName("listExpand")
-    window._btn_list_expand.setIcon(icons.icon("chevron-right", primary=True))
-    window._btn_list_expand.setIconSize(QSize(16, 16))
-    window._btn_list_expand.setAutoRaise(True)
-    window._btn_list_expand.setCursor(Qt.PointingHandCursor)
-    window._btn_list_expand.clicked.connect(window._expand_list_column)
-    window._lbl_list_strip_icon = QLabel()
-    window._lbl_list_strip_icon.setPixmap(icons.icon("list", primary=True).pixmap(16, 16))
-    window._lbl_list_strip_icon.setAlignment(Qt.AlignHCenter)
+    strip_layout.setContentsMargins(0, 0, 0, 0)
+    window._btn_list_expand = _caret_button(
+        "listExpand", "caret-right-fill", window._expand_list_column)
+    strip_layout.addStretch(1)
     strip_layout.addWidget(window._btn_list_expand, 0, Qt.AlignHCenter)
-    strip_layout.addWidget(window._lbl_list_strip_icon, 0, Qt.AlignHCenter)
     strip_layout.addStretch(1)
     strip.setVisible(False)
     outer.addWidget(strip)
 
     window._list_column = column
     window._list_column_body = body
+    window._list_column_edge = edge
     window._list_column_strip = strip
     column.setMinimumWidth(LIST_COLUMN_MIN_WIDTH)
     column.setMaximumWidth(LIST_COLUMN_MAX_WIDTH)
@@ -895,8 +905,8 @@ def build_list_column(window: "MainWindow") -> QWidget:
 
 
 def build_side_panel(window: "MainWindow") -> QWidget:
-    """The right-side panel: the tool and display groups packed at the top
-    of a scroll area (the spare height stays below them);
+    """The right-side panel: the display group, then the tool group, packed
+    at the top of a scroll area (the spare height stays below them);
     window._panel_bottom_layout (for the upload button) stays pinned
     underneath."""
     panel = QWidget()
@@ -904,8 +914,8 @@ def build_side_panel(window: "MainWindow") -> QWidget:
     panel_layout = QVBoxLayout(panel)
     panel_layout.setSpacing(8)
     panel_layout.setContentsMargins(10, 8, 10, 6)
-    panel_layout.addWidget(build_tools_group(window))
     panel_layout.addWidget(build_display_group(window))
+    panel_layout.addWidget(build_tools_group(window))
     panel_layout.addStretch(1)
     window._panel_layout = panel_layout
 
@@ -915,6 +925,7 @@ def build_side_panel(window: "MainWindow") -> QWidget:
     panel_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     panel_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     panel_scroll.setFrameShape(QScrollArea.NoFrame)
+    window._panel_scroll = panel_scroll
 
     container = QWidget()
     container.setObjectName("sidePanel")
@@ -935,23 +946,45 @@ def build_side_panel(window: "MainWindow") -> QWidget:
     return container
 
 
+def help_table_html(text: str) -> str:
+    """The help text as a two-column table: what (bold), then how. `text`
+    has one row per line, "topic<TAB>text"; a line with an empty topic
+    continues the row above. A table, not padded monospace text: Korean
+    and Chinese glyphs do not line up in columns by counting spaces."""
+    rows: list[tuple[str, list[str]]] = []
+    for line in text.split("\n"):
+        topic, _, body = line.partition("\t")
+        if topic or not rows:
+            rows.append((topic, [body]))
+        else:
+            rows[-1][1].append(body)
+    cells = "".join(
+        '<tr><td style="font-weight:600; color:#e0e0e0; padding-right:18px;'
+        ' white-space:nowrap">%s</td><td style="white-space:nowrap">%s</td></tr>'
+        % (html.escape(topic), "<br>".join(html.escape(part) for part in parts))
+        for topic, parts in rows)
+    return f'<table cellspacing="0" cellpadding="4">{cells}</table>'
+
+
 def build_help_dialog(window: "MainWindow") -> QDialog:
-    """Shortcut and mouse help, opened from the "?" button (non-modal)."""
+    """All the help there is, opened from the "?" button (non-modal): what
+    each tool does with the mouse and the keys. The panel itself explains
+    nothing, so whatever a tool needs explained belongs here."""
     dlg = QDialog(window)
     dlg.setWindowTitle(window.tr_("group_hint"))
     lay = QVBoxLayout(dlg)
-    window._lbl_hint = QLabel(window.tr_("hint_text"))
+    window._lbl_hint = QLabel(help_table_html(window.tr_("hint_text")))
     window._lbl_hint.setObjectName("hintText")
-    window._lbl_hint.setWordWrap(True)
+    window._lbl_hint.setTextFormat(Qt.RichText)
     lay.addWidget(window._lbl_hint)
     row = QHBoxLayout()
-    # what SAM computes on, for support; _show_help fills it in
+    # what the AI selection computes on, for support; _show_help fills it in
     window._lbl_sam_device = QLabel()
-    window._lbl_sam_device.setObjectName("toolHint")
+    window._lbl_sam_device.setObjectName("helpFootnote")
     row.addWidget(window._lbl_sam_device)
     row.addStretch()
     window._btn_open_logs = QPushButton(window.tr_("btn_open_logs"))
-    window._btn_open_logs.setIcon(icons.icon("folder-open"))
+    icons.set_text_icon(window._btn_open_logs, "folder-open")
     window._btn_open_logs.setAutoDefault(False)
     window._btn_open_logs.clicked.connect(window._open_log_folder)
     row.addWidget(window._btn_open_logs)

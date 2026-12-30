@@ -167,7 +167,7 @@ def test_off_macos_the_spec_hands_pyinstaller_what_it_always_did(
         + [(str(resources / f"icon-{px}.png"), str(Path("labeling_tool") / "resources"))
            for px in (16, 32, 48, 256)]
         + [(str(resources / "icons" / "*.svg"), str(Path("labeling_tool") / "resources" / "icons")),
-           (str(resources / "icons" / "LICENSE-lucide.txt"),
+           (str(resources / "icons" / "LICENSE-*.txt"),
             str(Path("labeling_tool") / "resources" / "icons")),
            (str(resources / "qt" / "*.qm"), str(Path("labeling_tool") / "resources" / "qt"))])
 
@@ -395,9 +395,9 @@ def test_every_wait_in_the_build_script_is_bounded():
     for command in commands:
         if re.search(r"(^|[;&|]\s*)wait\b", command) and "wait_bounded" not in command:
             assert command.startswith('wait "$pid"'), command
-    body = _main_body()
+    # (the suite is started and collected by two functions above main)
     for pid in ("$TESTS_PID", "$dmg_pid", "$audit_pid"):
-        assert re.search(r"wait_bounded \d+ \"[^\"]+\" \"" + re.escape(pid) + '"', body), pid
+        assert re.search(r"wait_bounded \d+ \"[^\"]+\" \"" + re.escape(pid) + '"', _script()), pid
 
 
 def test_the_build_script_uses_nothing_macos_does_not_ship():
@@ -410,14 +410,39 @@ def test_the_build_script_uses_nothing_macos_does_not_ship():
 
 
 def test_tests_and_pyinstaller_run_side_by_side_and_failures_are_reported_late():
+    script = _script()
+    # one place starts the suite and one collects it, whichever half runs
+    assert script.count("-m pytest tests labeling_tool/tests ") == 1
+    assert script.count("TESTS_PID=$!") == 1 and script.count('wait_bounded 1800 "the test suite"') == 1
+    assert "faulthandler_timeout=120" in script and "faulthandler_exit_on_timeout=true" in script
+    # the default run (no argument): from the package half of main on
     body = _main_body()
-    assert body.index("TESTS_PID=$!") < body.index("-m PyInstaller") < body.index('wait_bounded 1800 "the test suite"')
+    body = body[body.index("local dmg_name"):]
+    start, collect = 'start_tests "$py"', 'collect_tests "$diag/pytest-$platform_id.log" tail'
+    assert body.count(start) == 1 and body.count(collect) == 1
+    assert body.index(start) < body.index("-m PyInstaller") < body.index(collect)
     assert body.index("dmg_pid=$!") < body.index("audit_pid=$!") < body.index('run_selftest "$app"')
     # the suite's result is read only after the dmg and its checksum exist
-    assert body.index("SHA256SUMS.txt") < body.index('wait_bounded 1800 "the test suite"')
+    assert body.index("SHA256SUMS.txt") < body.index(collect)
     tail = body[body.index('step "Summary"'):]
     assert 'if [ -n "$PROBLEMS" ]; then' in tail and "exit 1" in tail
-    assert "-m pytest tests labeling_tool/tests " in body
+
+
+def test_the_script_runs_either_half_on_request_and_both_by_default():
+    """macos.yml runs the halves as two jobs; `bash macos-build.sh` alone
+    is still the whole thing on a developer's Mac."""
+    body = _main_body()
+    assert 'MODE="all"' in _script().split("main() {")[0]
+    assert '"") MODE="all" ;;' in body
+    assert '--tests-only) MODE="tests" ;;' in body and '--skip-tests) MODE="package" ;;' in body
+    # the tests-only half ends before anything is built
+    tests_half = body[body.index('if [ "$MODE" = "tests" ]; then\n        step "Test suite"'):body.index("local dmg_name")]
+    assert "return 0" in tests_half and "exit 1" in tests_half
+    assert "PyInstaller" not in tests_half and "codesign" not in tests_half
+    # and it installs exactly what the package half installs: same lines, before the split
+    shared = body[:body.index('if [ "$MODE" = "tests" ]; then\n        step "Test suite"')]
+    for line in ("-m pip download --no-deps", "check_wheelhouse", "-m pip install --no-index", "-m pip check"):
+        assert line in shared, line
 
 
 @needs_bash
@@ -563,7 +588,8 @@ def test_the_workflow_builds_with_the_script_and_a_tag_or_dev_version():
     assert 'echo "LT_VERSION=$version" >> "$GITHUB_ENV"' in version
     assert 'short="${GITHUB_SHA:0:7}"' in version
     build = [s for s in steps if "macos-build.sh" in s.get("run", "")]
-    assert len(build) == 1 and build[0]["run"] == "bash packaging/ci/macos-build.sh"
+    # packaging only: the suite is the other job (test_the_suite_is_a_job_of_its_own)
+    assert len(build) == 1 and build[0]["run"] == "bash packaging/ci/macos-build.sh --skip-tests"
     # a ceiling on the job and on the build step
     assert 0 < build[0]["timeout-minutes"] < job["timeout-minutes"] <= 120
     # QT_QPA_PLATFORM must not be set job-wide: the launch check needs a real window
@@ -571,15 +597,23 @@ def test_the_workflow_builds_with_the_script_and_a_tag_or_dev_version():
 
 
 @needs_bash
-@pytest.mark.parametrize("ref_type, ref_name, expected", [
-    ("tag", "v0.2.24", "v0.2.24"), ("branch", "main", "dev-abc1234"),
-    ("tag", "v0.2.24-rc1", None)])
-def test_the_version_is_the_tags_or_a_dev_one(tmp_path, ref_type, ref_name, expected):
-    steps = _workflow()["jobs"]["build-macos"]["steps"]
-    script = next(s for s in steps if s.get("name") == "Version")["run"]
+@pytest.mark.parametrize("ref_type, ref_name, given, expected", [
+    ("tag", "v0.2.24", "", "v0.2.24"), ("branch", "main", "", "dev-abc1234"),
+    ("tag", "v0.2.24-rc1", "", None),
+    # a release candidate: the version typed into release.yml's manual run,
+    # named as the tag's build will be
+    ("branch", "main", "0.2.28", "v0.2.28"), ("tag", "v0.2.28", "0.2.28", "v0.2.28"),
+    ("branch", "main", "v0.2.28", None), ("branch", "main", "0.2.28-rc1", None),
+    ("branch", "main", "0.2.28;id", None), ("branch", "main", "0.2.28\n", None)])
+def test_the_version_is_the_tags_or_a_dev_one(tmp_path, ref_type, ref_name, given, expected):
+    step = next(s for s in _workflow()["jobs"]["build-macos"]["steps"] if s.get("name") == "Version")
+    script = step["run"]
+    # the input arrives through the environment, never pasted into the script
+    assert step["env"] == {"LT_INPUT_VERSION": "${{ inputs.version }}"} and "${{" not in script
     out = tmp_path / "env"
     result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env={
         **os.environ, "GITHUB_REF_TYPE": ref_type, "GITHUB_REF_NAME": ref_name,
+        "LT_INPUT_VERSION": given,
         "GITHUB_SHA": "abc1234def", "GITHUB_ENV": str(out)})
     if expected is None:
         assert result.returncode != 0 and not out.exists()
@@ -604,6 +638,41 @@ def test_the_workflow_uploads_the_dmg_its_checksum_and_the_diagnostics():
     script = _script()
     assert 'out="$REPO_ROOT/out" diag="$REPO_ROOT/diag"' in script
     assert '"$diag/sign-in-$platform_id.png"' in script
+
+
+def test_the_suite_is_a_job_of_its_own():
+    """A test that fails now and then must not cost a rebuild of the
+    package: `gh run rerun --failed` re-runs the failed job only, so the
+    suite and the package are two jobs, started together."""
+    jobs = _workflow()["jobs"]
+    assert set(jobs) == {"build-macos", "test-macos"}
+    for job in jobs.values():
+        assert "needs" not in job and "if" not in job     # side by side, both always
+    tests = jobs["test-macos"]
+    assert tests["strategy"] == jobs["build-macos"]["strategy"]
+    assert tests["runs-on"] == "${{ matrix.runner }}"
+    runs = [s["run"] for s in tests["steps"] if "run" in s]
+    assert runs == ["bash packaging/ci/macos-build.sh --tests-only"]
+    step = next(s for s in tests["steps"] if "run" in s)
+    assert 0 < step["timeout-minutes"] < tests["timeout-minutes"] <= 60
+    # the same interpreter and the same pip cache as the package job
+    python = [next(s for s in job["steps"] if s.get("uses", "").startswith("actions/setup-python@"))["with"]
+              for job in jobs.values()]
+    assert python[0] == python[1]
+    # its log is kept, under a name the release job does not publish
+    upload = next(s for s in tests["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert upload["with"]["path"] == "diag/*" and "!cancelled()" in upload["if"]
+    assert not upload["with"]["name"].startswith("LM_LabelingTool-")
+    assert upload["with"]["overwrite"] is True
+    # and the package job no longer runs the suite
+    package_runs = " ".join(s.get("run", "") for s in jobs["build-macos"]["steps"])
+    assert "--tests-only" not in package_runs and "pytest" not in package_runs
+
+
+def test_a_release_can_hand_the_workflow_its_version():
+    call = _workflow()["on"]["workflow_call"]["inputs"]["version"]
+    assert call["type"] == "string" and call["default"] == "" and call["required"] is False
+    assert _workflow()["on"]["workflow_dispatch"] is None     # by hand: always a dev build
 
 
 def test_the_workflow_uses_the_action_versions_the_release_does():

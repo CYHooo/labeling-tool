@@ -1,5 +1,6 @@
 """MainWindow class — application orchestration and state management."""
 
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -19,11 +20,12 @@ from labeling_tool.core import i18n
 from labeling_tool.core import settings as ui_settings
 from labeling_tool.core.i18n import key_names, tr, language_manager
 from labeling_tool.core.mask_io import load_origin_and_layers
+from labeling_tool.core.derived_masks import outer_contours
 from labeling_tool.core.mask_codec import encode_layers
 from labeling_tool.core.classes import ClassRegistry, CRACK_ID, SPALLING_ID
 from labeling_tool.core.canvas import ImageCanvas
 from labeling_tool.core.bbox import (
-    ScaleTracker, save_bboxes, load_bboxes, load_scale_info,
+    ScaleTracker, bboxes_from_contours, save_bboxes, load_bboxes, load_scale_info,
     scale_from_two_points, MARKER_PHYSICAL_CM,
 )
 from labeling_tool.session import mask_store
@@ -32,7 +34,7 @@ from labeling_tool.core.window.styles import STYLESHEET
 from labeling_tool.core.window.ui_builder import (
     LIST_COLUMN_MAX_WIDTH, LIST_COLUMN_MIN_WIDTH, LIST_COLUMN_SHORTCUT,
     LIST_COLUMN_STRIP_WIDTH, MARK_ROLE, SECONDARY_TEXT_ROLE, TwoPartItemDelegate,
-    build_help_dialog, build_list_column, build_side_panel,
+    build_help_dialog, build_list_column, build_side_panel, help_table_html,
 )
 from labeling_tool.core.window.shortcuts import register_shortcuts
 
@@ -90,8 +92,16 @@ class MainWindow(QMainWindow):
         from labeling_tool.ui.derived_mask_worker import DerivedMaskSignals
         self._derived_signals = DerivedMaskSignals()
         self._derived_signals.done.connect(self._on_derived_ready)
+        self._derived_signals.failed.connect(self._on_derived_failed)
         self._chk_show_repair15.setChecked(True)   # 15cm contour on by default
-        self._offer_refit_for: str | None = None   # filename awaiting silent bbox refit
+        # Repair areas are fitted to the 15 cm contour, which is computed in
+        # the background after a save. Photos whose mask changed after their
+        # areas were last fitted or set by hand (_refit_wanted), those whose
+        # changed mask is saved but not fitted yet (_refit_due), and how many
+        # background jobs each photo still has.
+        self._refit_wanted: set[str] = set()
+        self._refit_due: set[str] = set()
+        self._derived_running: Counter[str] = Counter()
 
         if self.origin_dir is not None:
             self._load_data()
@@ -138,8 +148,7 @@ class MainWindow(QMainWindow):
         self._btn_help.setToolTip(self.tr_("group_hint"))
         self._btn_back_to_jobs.setText(self.tr_("btn_back_to_jobs"))
         self._refresh_list_column_tips()
-        if not self._btn_sam_toggle.isEnabled():
-            self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
+        self._refresh_tool_tips()
 
         self._grp_list.setTitle(self.tr_("group_list"))
         self._refresh_list_header()
@@ -149,9 +158,6 @@ class MainWindow(QMainWindow):
         self._grp_tools.setTitle(self.tr_("group_tools"))
         for idx, key in enumerate(("tool_view", "tool_brush", "tool_sam", "tool_bbox")):
             self._tool_picker.setToolText(idx, self.tr_(key))
-        for title, title_key, hint, hint_key in self._tool_texts:
-            title.setText(self.tr_(title_key))
-            hint.setText(self.tr_(hint_key))
         self._refresh_class_pickers()
 
         self._grp_display.setTitle(self.tr_("group_display"))
@@ -171,7 +177,8 @@ class MainWindow(QMainWindow):
             else self.tr_("btn_bbox_on"))
         self._btn_sam_toggle.setText(self.tr_("btn_sam"))
         self._lbl_brush_size.setText(self.tr_("lbl_brush_size"))
-        self._btn_brush_reset.setText(self.tr_("btn_brush_reset"))
+        self._btn_fill.setText(self.tr_("btn_fill"))
+        self._btn_ai_reset.setText(self.tr_("btn_ai_reset"))
         self._btn_undo.setText(self.tr_("btn_undo"))
         self._btn_redo.setText(self.tr_("btn_redo"))
         self._btn_sam_commit.setText(self.tr_("btn_sam_commit"))
@@ -181,7 +188,7 @@ class MainWindow(QMainWindow):
         help_dialog = getattr(self, "_help_dialog", None)
         if help_dialog is not None:
             help_dialog.setWindowTitle(self.tr_("group_hint"))
-            self._lbl_hint.setText(self.tr_("hint_text"))
+            self._lbl_hint.setText(help_table_html(self.tr_("hint_text")))
             self._btn_open_logs.setText(self.tr_("btn_open_logs"))
 
         if self.current_idx >= 0:
@@ -207,15 +214,13 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Job info + list rows (overridden by the Viewer window, which knows the job)
     # ------------------------------------------------------------------
-    def _job_info(self) -> tuple[str, str]:
-        """(job id, inspection name) shown above the image list."""
-        return "—", "—"
+    def _job_name(self) -> str:
+        """The inspection name shown above the image list."""
+        return "—"
 
     def _refresh_job_info(self):
-        job_id, inspection = self._job_info()
-        self._lbl_job_info.set_full_text(self.tr_(
-            "job_info_head", job=job_id, count=self._photo_count_text()))
-        self._lbl_job_name.set_full_text(inspection)
+        self._lbl_job_name.set_full_text(self._job_name())
+        self._lbl_job_count.setText(self._photo_count_text())
 
     def _photo_count_text(self) -> str:
         """Photo count in the job line. Overridable."""
@@ -239,6 +244,20 @@ class MainWindow(QMainWindow):
                                     self.file_list.font())
         self._list_header.update()
         self.file_list.viewport().update()
+
+    def _refresh_tool_tips(self):
+        """One short line per tool button; how to use a tool is in the "?"
+        dialog. A tool that cannot be used says why instead."""
+        tips = [self.tr_("tool_view_tip"),
+                self.tr_("tool_brush_tip", shortcut="B"),
+                self.tr_("tool_sam_tip"),
+                self.tr_("tool_bbox_tip", shortcut="X")]
+        if not self._btn_sam_toggle.isEnabled():
+            tips[2] = self.tr_("sam_unavailable")
+        for idx, tip in enumerate(tips):
+            self._tool_picker.setToolToolTip(idx, tip)
+        self._btn_fill.setToolTip(self.tr_("fill_tip", shortcut="G"))
+        self._btn_ai_reset.setToolTip(self.tr_("ai_reset_tip"))
 
     def _refresh_nav_tooltips(self):
         # previous / next are icon-only: the tooltip names them too
@@ -344,6 +363,7 @@ class MainWindow(QMainWindow):
         self.canvas.set_read_only(locked)
         for widget in (self._tool_picker, self.btn_save, self._btn_measure):
             widget.setEnabled(not locked)
+        self._refresh_ai_reset()
 
     def _on_photo_saved(self, filename: str) -> None:
         """A changed photo was written to disk. Overridable."""
@@ -371,6 +391,7 @@ class MainWindow(QMainWindow):
             # The release may never reach the brush: close the open stroke
             # so it is undoable and class switching is not locked.
             self.canvas.finish_brush_stroke()
+            self._btn_fill.setChecked(False)     # the fill switch is the brush's
         self.canvas.brush_mode = bool(checked)
         self._btn_brush_toggle.setText(
             self.tr_("btn_brush_off") if checked else self.tr_("btn_brush_on"))
@@ -392,8 +413,11 @@ class MainWindow(QMainWindow):
             self.tr_("btn_measure_cancel") if checked
             else self.tr_("btn_measure"))
         self.canvas.set_measure_mode(bool(checked))
-        if checked:
-            self.status.showMessage(self.tr_("measure_hint"))
+
+    def _can_measure_scale(self, filename: str) -> bool:
+        """Whether this photo's scale may be measured by hand. Overridable
+        (the Viewer window: only where the server gave no scale)."""
+        return True
 
     def _on_measure_completed(self, pixel_dist: float):
         """Two points clicked: ask the real length and set px/cm manually."""
@@ -437,23 +461,73 @@ class MainWindow(QMainWindow):
         """Bump brush size from the [/ ] shortcuts; spinbox clamps the range."""
         self._spn_brush_size.setValue(self._spn_brush_size.value() + delta)
 
-    def _on_brush_reset(self):
-        """Reload the detected mask for the current image, discarding edits."""
-        if self.canvas.read_only:
+    # ------------------------------------------------------------------
+    # Fill (a switch within the brush tool; key G)
+    # ------------------------------------------------------------------
+    def _on_fill_toggle(self, checked: bool):
+        self.canvas.set_fill_mode(bool(checked))
+
+    def _refresh_fill(self):
+        """The fill switch works for area classes only: a crack is a line.
+        Changing to the crack ends it."""
+        usable = self.class_registry.is_area(self.canvas.current_class_id)
+        if not usable:
+            self._btn_fill.setChecked(False)
+        self._btn_fill.setEnabled(usable)
+
+    def _toggle_fill_shortcut(self):
+        """G: the fill switch, entering the brush tool first if needed."""
+        if self.canvas.read_only or not self._btn_brush_toggle.isEnabled():
             return
-        if self.current_idx < 0:
-            self.status.showMessage(self.tr_("brush_no_image"))
+        if not self.class_registry.is_area(self.canvas.current_class_id):
+            self.status.showMessage(self.tr_("fill_area_only"))
             return
-        filename = self.image_files[self.current_idx]
-        before = self.canvas.snapshot()
-        # Reloading starts a fresh history (earlier strokes cannot be undone
-        # past a reset); the reset itself is recorded, so Ctrl+Z brings the
-        # discarded edits back.
-        self._show_image(self.current_idx, force_reload=True)
-        self.canvas.record_external_change(before)
-        self._edited.pop(filename, None)
-        self._refresh_list_colors()
-        self.status.showMessage(self.tr_("brush_reset"))
+        if not self.canvas.brush_mode:
+            self._btn_brush_toggle.setChecked(True)
+        self._btn_fill.toggle()
+
+    def _on_fill_refused(self, key: str):
+        self.status.showMessage(self.tr_(key))
+
+    # ------------------------------------------------------------------
+    # Back to the AI result
+    # ------------------------------------------------------------------
+    def _ai_mask_path(self, filename: str) -> Path | None:
+        """The detected (AI) mask of a photo, whatever was saved over it
+        in Labeling/; None when the photo has no AI result."""
+        if self.detected_dir is None:
+            return None
+        return mask_store.resolve_display_mask(
+            labeling_dir=None, detected_dir=self.detected_dir,
+            origin_filename=filename)[0]
+
+    def _refresh_ai_reset(self):
+        """The button works only where there is an AI result to go back to,
+        and never on a photo that may only be looked at."""
+        usable = (0 <= self.current_idx < len(self.image_files)
+                  and not self.canvas.read_only
+                  and self._ai_mask_path(self.image_files[self.current_idx]) is not None)
+        self._btn_ai_reset.setEnabled(usable)
+
+    def _on_ai_reset(self):
+        """Put the AI's detected mask back in place of this photo's labels.
+        One edit like any other: Ctrl+Z undoes it, the photo needs saving
+        (and uploading) again, and its repair areas are fitted anew."""
+        if self.canvas.read_only or not 0 <= self.current_idx < len(self.image_files):
+            return
+        path = self._ai_mask_path(self.image_files[self.current_idx])
+        if path is None:
+            return
+        import cv2 as _cv2
+        from labeling_tool.core.mask_codec import decode_layers
+        raw = _cv2.imread(str(path), _cv2.IMREAD_UNCHANGED)
+        if raw is None:                  # unreadable: keep what is on screen
+            self.status.showMessage(self.tr_("status_error", error=str(path)))
+            return
+        # mask_edited (from the canvas) marks the photo edited and its
+        # repair areas to refit, as for a stroke
+        changed = self.canvas.replace_layers(decode_layers(raw, mask_path=str(path)))
+        self.status.showMessage(self.tr_("ai_reset_done" if changed else "ai_reset_same"))
 
     # ------------------------------------------------------------------
     # Undo / redo (mask edits on the current image)
@@ -526,10 +600,9 @@ class MainWindow(QMainWindow):
             snap = {c: m.copy() for c, m in layers.items()}
             scale = self.current_scale or 0.0
             if async_derived:
-                # Offer to re-fit bboxes from the new 15cm contour only when the
-                # mask actually changed and bboxes already exist.
-                if mask_dirty and self.canvas.bbox_interaction.boxes:
-                    self._offer_refit_for = filename
+                if filename in self._refit_wanted:
+                    self._refit_wanted.discard(filename)
+                    self._refit_due.add(filename)
                 self._dispatch_derived(filename, snap, scale)
             else:
                 from labeling_tool.core.derived_masks import generate_derived_layers
@@ -546,6 +619,11 @@ class MainWindow(QMainWindow):
                 hi, r15 = generate_derived_layers(snap, scale, hi_path, r15_path)
                 self.canvas.set_highlight(hi)
                 self.canvas.set_repair15(r15)
+                if r15 is not None and self._refit_needed(filename):
+                    self.canvas.bbox_interaction.boxes = bboxes_from_contours(
+                        self.canvas.repair15_contours)
+                self._refit_wanted.discard(filename)
+                self._refit_due.discard(filename)
 
         # ----- 2. BBox JSON -----
         bbox_path = self.output_dir / mask_store.bbox_name(filename)
@@ -610,6 +688,13 @@ class MainWindow(QMainWindow):
             self.canvas.current_class_id = cur
         entries = [(c.class_id, reg.display_name(c.class_id, self.tr_), c.rgb)
                    for c in reg.classes()]
+        # A class that left the list has no switch to show it again.
+        self.canvas.hidden_classes &= set(reg.ids())
+        self._class_toggles.set_classes(
+            entries, self.canvas.hidden_classes,
+            lambda name: self.tr_("class_toggle_tip", cat=name))
+        self.canvas.update()
+        self._refresh_fill()
         # Ids found in a photo but unknown to the registry are not listed:
         # they cannot be chosen and only show grey on the canvas.
         ok, tip = self._can_add_class()
@@ -635,6 +720,7 @@ class MainWindow(QMainWindow):
         committed = self.canvas.leave_sam_class(cid)
         self.canvas.current_class_id = cid
         self._show_current_class()
+        self._refresh_fill()
         self.canvas.update()
         message = self.tr_("status_category_changed",
                            cat=reg.display_name(cid, self.tr_))
@@ -679,15 +765,15 @@ class MainWindow(QMainWindow):
                    if self.highlight_dir is not None else None)
         r15_path = (str(self.repair15_dir / mask_store.mask_name(filename))
                     if self.repair15_dir is not None else None)
+        self._derived_running[filename] += 1
         start_derived(DerivedMaskRunnable(
             layers=layers, px_per_cm=scale,
             highlight_path=hi_path, repair15_path=r15_path,
             token=filename, signals=self._derived_signals))
 
     def _maybe_auto_bbox(self, token: str) -> None:
-        """Auto-fit bboxes from the current 15cm contour: silently when there are
-        none, and (on a mask-edit regeneration) silently re-fit all from the new
-        15cm. Plain loads/switches keep the saved bboxes untouched.
+        """Fit bboxes from the current 15cm contour when the photo has none.
+        A changed mask is _apply_refit's business.
 
         The fit counts as an edit only for a photo with a saved mask: its
         boxes must reach the JSON an upload reads. For an untouched photo it
@@ -698,30 +784,84 @@ class MainWindow(QMainWindow):
         contours = self.canvas.repair15_contours
         if not contours:
             return
-        from labeling_tool.core.bbox import bboxes_from_contours
+        if self.canvas.bbox_interaction.boxes:
+            return
+        if self._refit_needed(token):
+            return      # this contour is older than the mask: its fit follows
         new_boxes = bboxes_from_contours(contours)
         if not new_boxes:
             return
-        # No bboxes yet -> fit. Mask was just edited (flag set) -> refit all.
-        # Otherwise (plain load) leave the existing bboxes as they are.
-        if self.canvas.bbox_interaction.boxes and self._offer_refit_for != token:
-            return
-        self._offer_refit_for = None
         self.canvas.bbox_interaction.boxes = new_boxes
         if self._has_labeling_file(token):
             self._mark_bbox_edited()
         self.canvas.update()
 
     def _on_derived_ready(self, token: str, hi, r15):
-        """Refresh the canvas overlays from a background derived-mask result,
-        but only if that image is still on screen (else the file is written
-        and we skip the stale overlay)."""
-        if self.current_idx < 0:
-            return
-        if token == self.image_files[self.current_idx]:
+        """A background derived-mask result: refresh the canvas overlays if
+        that image is still on screen, and fit the repair areas of a changed
+        mask wherever the user is by now."""
+        self._derived_running[token] -= 1
+        on_screen = self._on_screen(token)
+        if on_screen:
             self.canvas.set_highlight(hi)
             self.canvas.set_repair15(r15)
+        if token in self._refit_due:
+            # An older job's result says nothing about the mask saved last.
+            if self._derived_running[token] <= 0:
+                self._apply_refit(token, r15)
+        elif on_screen:
             self._maybe_auto_bbox(token)
+
+    def _on_derived_failed(self, token: str) -> None:
+        """A background job gave no result (logged there). Repair areas still
+        due are fitted by the next good save, an upload or closing."""
+        self._derived_running[token] -= 1
+
+    def _on_screen(self, filename: str) -> bool:
+        return (0 <= self.current_idx < len(self.image_files)
+                and self.image_files[self.current_idx] == filename)
+
+    def _refit_needed(self, filename: str) -> bool:
+        return filename in self._refit_wanted or filename in self._refit_due
+
+    def _apply_refit(self, filename: str, r15) -> None:
+        """Fit the repair areas to `r15`, made from the photo's saved mask,
+        and write them into its JSON -- what an upload counts. No contour is
+        a result too: an erased mask has no areas."""
+        self._refit_due.discard(filename)
+        if r15 is None:
+            return                      # no scale: areas cannot be fitted
+        boxes = bboxes_from_contours(outer_contours(r15))
+        if self._on_screen(filename):
+            self.canvas.bbox_interaction.boxes = boxes
+            self.canvas.update()
+        path = self.output_dir / mask_store.bbox_name(filename)
+        if not path.exists():
+            return                      # deleted meanwhile
+        info = load_scale_info(path)
+        try:
+            save_bboxes(path, filename, boxes, info["scale"], info["source"],
+                        scale_points=info["points"])
+        except OSError as exc:          # callers are Qt slots: never raise
+            self.status.showMessage(str(exc))
+
+    def _finish_refits(self) -> None:
+        """Fit every saved mask that is still waiting for it, now: before an
+        upload reads the areas and before the window goes away."""
+        if not self._refit_due:
+            return
+        import cv2 as _cv2
+        from labeling_tool.ui.derived_mask_worker import wait_for_derived
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            wait_for_derived()
+            for filename in sorted(self._refit_due):
+                path = (self.repair15_dir / mask_store.mask_name(filename)
+                        if self.repair15_dir is not None else None)
+                self._apply_refit(filename, _cv2.imread(str(path), _cv2.IMREAD_UNCHANGED)
+                                  if path is not None and path.exists() else None)
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _on_brush_save(self):
         """S / Ctrl+S / the save button: what is still unconfirmed (a SAM
@@ -739,9 +879,18 @@ class MainWindow(QMainWindow):
         if self.current_idx < 0:
             return
         filename = self.image_files[self.current_idx]
+        self._refit_wanted.add(filename)
         if not self._edited.get(filename):
             self._edited[filename] = True
             self._refresh_list_colors()
+
+    def _on_class_toggled(self, cid: int, shown: bool):
+        """A class's visibility switch: what the canvas draws, nothing else."""
+        self.canvas.set_class_visible(cid, shown)
+
+    def _on_class_shown(self, cid: int):
+        """An edit of a hidden class made the canvas show it again."""
+        self._class_toggles.set_checked(cid, True)
 
     def _on_toggle_highlight(self, checked: bool):
         self.canvas.show_highlight = bool(checked)
@@ -799,6 +948,9 @@ class MainWindow(QMainWindow):
         if self.current_idx < 0 or self.canvas.read_only:
             return      # boxes fitted for display are not an edit there
         fname = self.image_files[self.current_idx]
+        # what the user sets stays until the mask changes again
+        self._refit_wanted.discard(fname)
+        self._refit_due.discard(fname)
         if not self._bbox_edited.get(fname):
             self._bbox_edited[fname] = True
 
@@ -822,8 +974,6 @@ class MainWindow(QMainWindow):
         self._btn_sam_commit.setEnabled(bool(checked))
         self._btn_sam_cancel.setEnabled(bool(checked))
         self._btn_sam_undo.setEnabled(bool(checked))
-        if checked:
-            self.status.showMessage(self.tr_("sam_hint"))
 
     def _on_sam_commit(self):
         if self.canvas.commit_sam():
@@ -877,7 +1027,10 @@ class MainWindow(QMainWindow):
         side_panel = build_side_panel(self)
         self.canvas.history_changed.connect(self._refresh_undo_buttons)
         self.canvas.sam_notice.connect(self._on_sam_notice)
+        self.canvas.fill_refused.connect(self._on_fill_refused)
+        self.canvas.class_shown.connect(self._on_class_shown)
         self._refresh_nav_tooltips()
+        self._refresh_tool_tips()
         self._refresh_list_column_tips()
         self._refresh_tools()
 
@@ -976,6 +1129,7 @@ class MainWindow(QMainWindow):
         # expanding comes back to it.
         self._list_collapsed = True
         self._list_column_body.setVisible(False)
+        self._list_column_edge.setVisible(False)
         self._list_column_strip.setVisible(True)
         self._list_column.setFixedWidth(LIST_COLUMN_STRIP_WIDTH)
         self._set_list_handle_enabled(False)
@@ -988,6 +1142,7 @@ class MainWindow(QMainWindow):
         self._list_collapsed = False
         self._list_column_strip.setVisible(False)
         self._list_column_body.setVisible(True)
+        self._list_column_edge.setVisible(True)
         self._list_column.setMinimumWidth(LIST_COLUMN_MIN_WIDTH)
         self._list_column.setMaximumWidth(LIST_COLUMN_MAX_WIDTH)
         self._set_list_handle_enabled(True)
@@ -1096,6 +1251,8 @@ class MainWindow(QMainWindow):
         if (not force_reload) and self.current_idx >= 0 and self.current_idx != idx:
             notice = self._confirm_pending_edits()
             self._save_all_artifacts(silent=True, only_if_edited=True)
+        if self.current_idx != idx:
+            self._btn_fill.setChecked(False)     # a fill switch ends with its photo
 
         filename = self.image_files[idx]
         origin_path = str(self.origin_dir / filename)
@@ -1113,9 +1270,6 @@ class MainWindow(QMainWindow):
 
         self.current_idx = idx
         self._apply_read_only()
-        # A pending refit offer is only meaningful for an in-place save; drop it
-        # on navigation so a deferred async result can't pop the dialog on return.
-        self._offer_refit_for = None
         self.canvas.set_image_layers(origin, layers)
 
         # ----- derived-mask overlays (read saved files; else clear) -----
@@ -1157,6 +1311,12 @@ class MainWindow(QMainWindow):
         self.current_scale_source = source
         self.canvas.set_bbox_padding_px(scale * 15.0 if scale else 0.0)
         self._refresh_scale_label()
+        # The scale is read only; measuring by hand is offered only where
+        # nothing else gives one. A value measured earlier (above) stays.
+        measurable = self._can_measure_scale(filename)
+        if not measurable:
+            self._btn_measure.setChecked(False)
+        self._btn_measure.setVisible(measurable)
         self._btn_bbox_toggle.setEnabled(scale is not None)
         self._refresh_tools()
 
@@ -1187,6 +1347,7 @@ class MainWindow(QMainWindow):
             self._bbox_edited.pop(filename, None)
 
         self._refresh_list_colors()
+        self._refresh_ai_reset()
         self._update_status_for_current()
         if self.canvas.read_only:
             self.status.showMessage(self.tr_("server_missing_tip"))
@@ -1314,6 +1475,7 @@ class MainWindow(QMainWindow):
             self._confirm_pending_edits()
         self._save_all_artifacts(silent=True, only_if_edited=True,
                                  async_derived=False)
+        self._finish_refits()
         self._disconnect_language_manager()
         self._save_list_column_state()
         super().closeEvent(event)

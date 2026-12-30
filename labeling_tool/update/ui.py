@@ -10,6 +10,12 @@ Two kinds of update (checker.UpdateInfo.kind):
 
 macOS only ever gets "full": its dmg, which replaces the whole .app
 (labeling_tool.update.mac, _install_mac below).
+
+Three moments look for an update. At start-up and every four hours the
+update is offered ("later" and "skip this version" are possible). At
+sign-in it is required (require_update_at_sign_in): the jobs page opens only
+on the newest version -- unless the check or the install fails, which never
+keeps a user out.
 """
 
 from __future__ import annotations
@@ -54,6 +60,21 @@ _PERIODIC: list = []
 # True while an update prompt (or its download / apply) is on screen, so a
 # periodic check firing inside that modal loop does not stack a second one.
 _PROMPTING: list[bool] = []
+
+# The sign-in page waiting for the answer of a check (at most one). While it
+# waits, every result goes to it and not to the optional prompt.
+_GATE: list["_SignInGate"] = []
+
+# What the user backed out of during the install now running ("download" /
+# "password"). The install functions answer False for "failed" and for
+# "cancelled" alike; the sign-in has to tell them apart.
+_CANCELLED: list[str] = []
+
+# How the sign-in check ended (the callback's argument).
+PROCEED, STAY, QUIT = "proceed", "stay", "quit"
+
+# Longest wait for the check at sign-in before the user is let in.
+SIGN_IN_CHECK_MS = 10_000
 
 _MB = 1024 * 1024
 
@@ -268,6 +289,7 @@ def _install_zip(parent, info) -> bool:
         zip_path = ensure_downloaded(
             info, progress=None if bar is None else _progress_callback(bar, info.total_size))
     except net_download.DownloadCancelled:
+        _CANCELLED.append("download")
         return False
     except Exception as exc:  # noqa: BLE001 - network / disk / checksum
         vlog().exception("update download failed")
@@ -297,6 +319,7 @@ def _install_full(parent, info) -> bool:
                                    progress=_progress_callback(bar, info.total_size))
         return _hand_over(parent, info, [dest], target_dir)
     except net_download.DownloadCancelled:
+        _CANCELLED.append("download")
         return False
     except Exception as exc:  # noqa: BLE001 - network / disk / checksum / launch
         vlog().exception("update failed")
@@ -319,6 +342,7 @@ def _hand_over(parent, info, paths, target_dir) -> bool:
         return True
     if outcome is installer.InstallOutcome.CANCELLED:
         # The user dismissed the polkit dialog. Not an error.
+        _CANCELLED.append("password")
         return False
     if outcome is installer.InstallOutcome.MISSING_DEPS:
         QMessageBox.warning(parent, tr("update_linux_deps_title"),
@@ -384,6 +408,7 @@ def _install_mac_steps(parent, info) -> bool:
             net_download.download_file(asset.url, dmg, asset.sha256,
                                        progress=_progress_callback(bar, info.total_size))
         except net_download.DownloadCancelled:
+            _CANCELLED.append("download")
             return False
         finally:
             bar.close()
@@ -548,6 +573,7 @@ def apply_and_restart(parent, info, zip_path: Path) -> bool:
             outcome, detail = installer.InstallOutcome.FAILED, str(exc)
         if outcome is installer.InstallOutcome.CANCELLED:
             vlog().info("update apply cancelled at the password prompt")
+            _CANCELLED.append("password")
             return False  # the user dismissed the password dialog
         if outcome is not installer.InstallOutcome.OK:
             vlog().info("update apply failed: %s", detail)
@@ -579,8 +605,21 @@ def _show_ready_status(version: str) -> None:
             widget.statusBar().showMessage(tr("update_ready_status", version=version))
 
 
+def _sign_in_ahead() -> bool:
+    """The sign-in page is on screen (LoginDialog.awaits_sign_in)."""
+    app = QApplication.instance()
+    return app is not None and any(
+        w.isVisible() and getattr(w, "awaits_sign_in", False) is True
+        for w in app.topLevelWidgets())
+
+
 def _offer(parent, found, home) -> None:
     """Prompt now, or hold the update until the session ends."""
+    if _PROMPTING or _sign_in_ahead():
+        # Another box is open, or the user has yet to sign in, where this
+        # version is required anyway: "later" and "skip" would mean nothing.
+        vlog().info("update %s found; not offered now", found.version)
+        return
     if _session_in_progress():
         # A session with unsaved work is already open. Quitting via
         # QApplication.quit() would bypass ViewerMainWindow.closeEvent
@@ -609,6 +648,12 @@ def _download_then_offer(parent, found, home, force: bool) -> None:
     thread = UpdateDownloadThread(found)
 
     def _on_done(result):
+        gate = _waiting_gate()
+        if gate is not None:
+            # The sign-in asks first and fetches (again, if this failed) in
+            # front of the user.
+            gate.deliver(found)
+            return
         if isinstance(result, Exception):
             if force:
                 _report_failure(_live(parent), type(result).__name__, result)
@@ -660,6 +705,13 @@ def check_for_updates(parent, *, force: bool = False, home: Path | None = None):
             vlog().info("update check: up to date (%s)", info.version)
         else:
             vlog().info("update check: %s -> %s (%s)", info.version, found.version, found.kind)
+        gate = _waiting_gate()
+        if gate is not None:
+            # A sign-in is waiting for exactly this answer: it asks its own
+            # question (a skipped version included), so nothing is offered
+            # here on top of it.
+            gate.deliver(found)
+            return
         if isinstance(found, Exception):
             # Silent by default (offline/rate-limited networks are routine);
             # a forced check must not lie by reporting "up to date" instead.
@@ -691,6 +743,168 @@ def check_for_updates(parent, *, force: bool = False, home: Path | None = None):
     _RUNNING_CHECKS.add(thread)
     thread.start()
     return thread
+
+
+# -- sign-in: the newest version is required -----------------------------------
+
+def _waiting_gate():
+    return _GATE[0] if _GATE else None
+
+
+def _ask_required(parent, info) -> bool:
+    """The question at sign-in: update, or stay signed out. No "later" and
+    no "skip" -- True = update. Closing the box is a cancel."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(tr("update_title"))
+    box.setIcon(QMessageBox.Information)
+    # the notes are remote text: see _ask
+    box.setTextFormat(Qt.PlainText)
+    box.setText(prompt_text(info))
+    box.setInformativeText(tr("update_required_informative", notes=plain_notes(info.notes)))
+    btn_update = box.addButton(tr("update_btn_required"), QMessageBox.AcceptRole)
+    btn_cancel = box.addButton(tr("update_cancel"), QMessageBox.RejectRole)
+    box.setDefaultButton(btn_update)
+    box.setEscapeButton(btn_cancel)
+    box.exec_()
+    return box.clickedButton() is btn_update
+
+
+def _check_failure_reason(exc) -> str:
+    """Plain words for why the look at the release page failed; the raw
+    error is in the log (UpdateCheckThread.run)."""
+    # urllib's errors, socket timeouts and DNS failures are all OSErrors
+    return tr("update_reason_network" if isinstance(exc, (OSError, TimeoutError))
+              else "update_reason_other")
+
+
+class _SignInGate:
+    """One sign-in waiting to hear whether a newer version exists.
+
+    Ends exactly once, through `on_done`:
+      PROCEED  open the jobs page (up to date, or the check / the install
+               failed -- said so first; nobody is locked out by a failure)
+      STAY     the user chose not to update: back to the sign-in page
+      QUIT     the update is installed or installing: the app has to close
+    """
+
+    def __init__(self, parent, on_done, home: Path | None):
+        self._parent, self._on_done, self._home = parent, on_done, home
+        self._over = False
+        # A hung check must not hold the sign-in. The check itself runs on
+        # a thread, so the window stays alive while this counts.
+        self._timer = QTimer()
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(SIGN_IN_CHECK_MS)
+        self._timer.timeout.connect(self._on_timeout)
+
+    def start(self) -> None:
+        _GATE[:] = [self]
+        self._timer.start()
+
+    def _close(self) -> bool:
+        """Stop waiting. False when this gate was over already."""
+        if self._over:
+            return False
+        self._over = True
+        self._timer.stop()
+        if self in _GATE:
+            _GATE.remove(self)
+        return True
+
+    def abandon(self) -> None:
+        """The sign-in page went away: no callback. A result still on its
+        way is then an ordinary check's result (offered, not required)."""
+        self._close()
+
+    def _on_timeout(self) -> None:
+        if not self._close():
+            return
+        vlog().info("update check at sign-in: no answer in %d ms", SIGN_IN_CHECK_MS)
+        self._tell_check_failed(TimeoutError("no answer"))
+        self._on_done(PROCEED)
+
+    def _tell_check_failed(self, exc) -> None:
+        # A late answer must not put the optional prompt on top of this box.
+        _PROMPTING.append(True)
+        try:
+            QMessageBox.warning(_live(self._parent), tr("update_check_failed_title"),
+                                tr("update_gate_check_failed_msg",
+                                   reason=_check_failure_reason(exc)))
+        finally:
+            _PROMPTING.pop()
+
+    def deliver(self, found) -> None:
+        """The check's answer: UpdateInfo, None, or the exception. Runs on
+        the UI thread, inside a slot: nothing may escape."""
+        if not self._close():
+            return
+        try:
+            result = self._decide(found)
+        except Exception:  # noqa: BLE001 - a failure here must not lock the user out
+            vlog().exception("update at sign-in failed")
+            result = PROCEED
+        self._on_done(result)
+
+    def _decide(self, found) -> str:
+        parent = _live(self._parent)
+        if isinstance(found, Exception):
+            self._tell_check_failed(found)
+            return PROCEED
+        if found is None:
+            return PROCEED
+        if _session_in_progress():
+            # Never quit under a labeling window: offered when it closes.
+            _PENDING[:] = [(found, self._home)]
+            return PROCEED
+        _PROMPTING.append(True)
+        try:
+            if not _ask_required(parent, found):
+                vlog().info("update %s required at sign-in: cancelled", found.version)
+                # Handed over before and still not installed: this PC cannot
+                # (a blocked installer reports nothing back). Do not lock
+                # its user out.
+                return (PROCEED if state.load(self._home).handed_over == found.version
+                        else STAY)
+            del _CANCELLED[:]
+            under_way = (_install_zip(parent, found) if found.kind == "app"
+                         else _install_full(parent, found))
+        finally:
+            _PROMPTING.pop()
+        if under_way:
+            state.mark_handed_over(found.version, self._home)
+            return QUIT
+        if "download" in _CANCELLED:
+            return STAY                 # the user's own "cancel", a step later
+        if "password" in _CANCELLED:
+            # Linux: someone without the administrator password can never
+            # install. Staying on the sign-in page would lock them out of
+            # this PC for good.
+            QMessageBox.warning(parent, tr("update_title"), tr("update_gate_no_password_msg"))
+        # Anything else has been explained by its own message.
+        vlog().info("update %s not installed at sign-in: continuing on %s",
+                    found.version, read_build_info().version)
+        return PROCEED
+
+
+def require_update_at_sign_in(parent, on_done, *, home: Path | None = None):
+    """Look for a newer version before the jobs page opens; `on_done` gets
+    PROCEED, STAY or QUIT (see _SignInGate), at once or within
+    SIGN_IN_CHECK_MS. Returns the gate to abandon() if the sign-in page
+    closes first, or None when the answer was immediate.
+
+    Never asks from a dev build, never on top of a prompt that is already
+    open, and never while a labeling window is."""
+    if (not read_build_info().is_release_build or _PROMPTING
+            or _session_in_progress()):
+        on_done(PROCEED)
+        return None
+    gate = _SignInGate(parent, on_done, home)
+    gate.start()
+    # A check (or a zip download) already running answers the gate; only
+    # otherwise is a new one started -- never two at once.
+    if not _RUNNING_CHECKS:
+        check_for_updates(parent, home=home)
+    return gate
 
 
 def _periodic_check() -> None:

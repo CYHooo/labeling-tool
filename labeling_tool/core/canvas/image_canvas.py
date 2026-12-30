@@ -8,11 +8,13 @@ from PyQt5.QtGui import QPainter, QPen, QColor, QBrush, QPixmap
 
 from labeling_tool.core.constants import BRUSH_DEFAULT_SIZE
 from labeling_tool.core.classes import ClassRegistry, CRACK_ID, SPALLING_ID
+from labeling_tool.core.derived_masks import outer_contours
 from labeling_tool.core.qt_utils import numpy_to_qpixmap
 from labeling_tool.core.canvas.viewport import Viewport
 from labeling_tool.core.canvas.overlay_painter import paint_layer_overlays
 from labeling_tool.core.bbox import BBoxInteraction, paint_bboxes
 from labeling_tool.core.canvas.mask_history import MaskHistory
+from labeling_tool.core.canvas import fill
 from labeling_tool.core.sam.predictor import crop_window, SAM_CROP_PX
 from labeling_tool.core.wheel_zoom import wheel_zoom_factor
 
@@ -46,6 +48,8 @@ class ImageCanvas(QWidget):
     measure_completed = pyqtSignal(float)   # pixel distance of the 2-point line
     history_changed = pyqtSignal()          # undo / redo availability changed
     sam_notice = pyqtSignal(str)            # i18n key of a SAM problem to show
+    fill_refused = pyqtSignal(str)          # i18n key: why a fill changed nothing
+    class_shown = pyqtSignal(int)           # an edit made this hidden class visible
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -64,7 +68,13 @@ class ImageCanvas(QWidget):
 
         self.current_class_id: int = CRACK_ID
         self.class_registry = ClassRegistry()
+        # Classes the user chose not to see. Display only: their layers are
+        # edited, saved and uploaded as ever, and stay hidden across photos.
+        self.hidden_classes: set[int] = set()
         self.brush_mode: bool = False
+        # Within the brush tool: a left click fills a closed region (fill_at)
+        # instead of drawing; the right button still erases.
+        self.fill_mode: bool = False
         self.brush_size: int = BRUSH_DEFAULT_SIZE
         self._brushing: bool = False
         self._brush_erase: bool = False
@@ -209,14 +219,39 @@ class ImageCanvas(QWidget):
         for other, layer in self.layers.items():
             if other == cid or other == CRACK_ID or layer is None:
                 continue
+            # An edit must not take labels away unseen: a hidden class that
+            # loses pixels to this one is shown.
+            before = np.count_nonzero(layer) if other in self.hidden_classes else 0
             if callable(where):
                 where(layer)
             else:
                 layer[where] = 0
+            if before and np.count_nonzero(layer) != before:
+                self._show_for_edit(other)
 
     def _touch_mask(self):
         """Invalidate the overlay cache after a mask edit."""
         self._mask_revision += 1
+
+    # ----- class visibility (display only) --------------------------------
+    def is_class_visible(self, cid: int) -> bool:
+        return int(cid) not in self.hidden_classes
+
+    def set_class_visible(self, cid: int, visible: bool) -> None:
+        if visible:
+            self.hidden_classes.discard(int(cid))
+        else:
+            self.hidden_classes.add(int(cid))
+        self._touch_mask()
+        self.update()
+
+    def _show_for_edit(self, cid: int) -> None:
+        """An edit of a hidden class starts: show it, or the user would
+        draw without seeing anything. class_shown lets the window put its
+        toggle back on."""
+        if int(cid) in self.hidden_classes:
+            self.set_class_visible(cid, True)
+            self.class_shown.emit(int(cid))
 
     def clear(self):
         self._pixmap = None
@@ -238,23 +273,43 @@ class ImageCanvas(QWidget):
         """Remember the masks before an edit (stroke, SAM commit)."""
         self._edit_before = self._snapshot()
 
-    def _end_mask_edit(self) -> None:
-        """Record what the edit changed (only the changed rectangle)."""
+    def _end_mask_edit(self) -> bool:
+        """Record what the edit changed (only the changed rectangle);
+        True when something did."""
         before, self._edit_before = self._edit_before, None
         if before is not None and self._history.record(before, self._masks()):
             self.history_changed.emit()
+            return True
+        return False
 
-    def record_external_change(self, before: dict) -> None:
-        """Record a change made outside the canvas (reset to the loaded mask)
-        from `before` (see snapshot()) to the current masks. Layers that the
-        reload dropped come back empty so the step can restore them."""
-        for cid in before:
+    def replace_layers(self, layers: dict) -> bool:
+        """Put other masks (the AI result) in place of the current ones as
+        ONE edit: it is recorded in the history like a stroke, so Ctrl+Z
+        brings back what was there, and earlier steps stay. An unconfirmed
+        selection is dropped. True when anything changed."""
+        if self._pixmap is None or self.read_only:
+            return False
+        self.finish_brush_stroke()
+        self._clear_sam_state()
+        h, w = self.viewport.img_h, self.viewport.img_w
+        new = {int(cid): _mask_to_origin(m, h, w) for cid, m in (layers or {}).items()}
+        # Every layer of either side must exist before the snapshot and
+        # after the change: the history only compares layers present in both.
+        for cid in new:
             self._ensure_layer(cid)
-        if self._history.record(before, self._masks()):
-            self.history_changed.emit()
-
-    def snapshot(self) -> dict:
-        return self._snapshot()
+        self._begin_mask_edit()
+        for cid, layer in self.layers.items():
+            replacement = new.get(cid)
+            if replacement is None:
+                layer[:] = 0
+            else:
+                layer[:] = replacement
+        changed = self._end_mask_edit()
+        if changed:
+            self._touch_mask()
+            self.mask_edited.emit()
+        self.update()
+        return changed
 
     def _reset_history(self) -> None:
         self._edit_before = None
@@ -390,6 +445,7 @@ class ImageCanvas(QWidget):
         # the current region into the accumulated preview (keeping earlier
         # regions so multiple blocks can be selected together) and re-crop around
         # the new click. Points inside, and negative refinements, stay in-crop.
+        self._show_for_edit(self.current_class_id)
         self._sam_undo.append(self._sam_step_state())
         self._sam_redo = []
         if (self._sam_crop is not None and int(label) == 1
@@ -516,6 +572,7 @@ class ImageCanvas(QWidget):
         cid = self.current_class_id
         if self._sam_preview is None or self._ensure_layer(cid) is None:
             return False
+        self._show_for_edit(cid)
         self._begin_mask_edit()
         region = self._sam_preview > 0
         self.layers[cid][region] = 255
@@ -566,10 +623,7 @@ class ImageCanvas(QWidget):
         if arr is None:
             self.repair15_contours = None
         else:
-            binu = (arr > 0).astype(np.uint8)
-            cnts, _ = cv2.findContours(
-                binu, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            self.repair15_contours = list(cnts) if cnts else None
+            self.repair15_contours = outer_contours(arr) or None
         self.update()
 
     # ------------------------------------------------------------------
@@ -622,11 +676,12 @@ class ImageCanvas(QWidget):
         if (self._pixmap is not None and self.sam_mode
                 and self._sam_preview is not None):
             from labeling_tool.core.canvas.overlay_painter import (
-                paint_single_color_overlay,
+                paint_selection_overlay,
             )
-            paint_single_color_overlay(
+            # in the colour it will have once confirmed (the crack red)
+            paint_selection_overlay(
                 painter, self.viewport, self.width(), self.height(),
-                self._sam_preview, (60, 220, 90), alpha=110)
+                self._sam_preview, self.class_registry.rgb(self.current_class_id))
         if self._pixmap is not None and self.sam_mode:
             self._paint_sam_points(painter)
 
@@ -647,7 +702,9 @@ class ImageCanvas(QWidget):
         if self._pixmap is not None and self._measure_points:
             self._paint_measurement(painter)
 
-        if self.brush_mode and self._mouse_pos_widget is not None:
+        # no brush circle while a click would fill (the cursor is a cross)
+        if (self.brush_mode and self._mouse_pos_widget is not None
+                and (not self.fill_mode or self._brush_erase)):
             self._paint_brush_cursor(painter)
 
     def _draw_cached_overlay(self, painter: QPainter):
@@ -667,7 +724,8 @@ class ImageCanvas(QWidget):
             reg = self.class_registry
             ordered = sorted(c for c in self.layers if c != CRACK_ID) + [CRACK_ID]
             paint_layer_overlays(op, self.viewport, w, h,
-                                 [(self.layers.get(c), reg.rgb(c)) for c in ordered])
+                                 [(self.layers.get(c), reg.rgb(c)) for c in ordered
+                                  if c not in self.hidden_classes])
             op.end()
             self._overlay_pixmap = pm
             self._overlay_key = key
@@ -767,6 +825,53 @@ class ImageCanvas(QWidget):
         self._touch_mask()
 
     # ------------------------------------------------------------------
+    # Fill
+    # ------------------------------------------------------------------
+    def set_fill_mode(self, enabled: bool) -> None:
+        self.fill_mode = bool(enabled)
+        if not self._panning:
+            self._restore_mode_cursor()
+        self.update()
+
+    def fill_at(self, ix: float, iy: float) -> bool:
+        """Fill the closed region around image point (ix, iy) with the
+        current class; True when something was filled. Area classes only: a
+        crack is a line. Every labelled pixel of any class is a border, so
+        the fill never writes over a label -- the crack stays on top and
+        area classes stay exclusive without clearing anything."""
+        cid = self.current_class_id
+        if (self.read_only or self._pixmap is None or self._brushing
+                or not self.class_registry.is_area(cid)):
+            return False
+        barrier = fill.labelled(self.layers.values())
+        if barrier is None:
+            return False
+        # The borders decide what is filled: none of them may be hidden.
+        for other in [c for c in self.hidden_classes
+                      if self.layers.get(c) is not None and self.layers[c].any()]:
+            self._show_for_edit(other)
+        found = fill.closed_region(barrier, int(ix), int(iy))
+        if found is None:
+            return False                 # on a label, or beside the photo
+        if found is fill.OPEN:
+            self.fill_refused.emit("fill_not_closed")
+            return False
+        x0, y0, region = found
+        target = self._ensure_layer(cid)
+        h, w = region.shape
+        view = target[y0:y0 + h, x0:x0 + w]
+        before = view.copy()
+        view[region] = 255
+        # the changed rectangle is known: no need to compare whole layers
+        if self._history.record_patch(cid, y0, x0, before, view):
+            self.history_changed.emit()
+        self._show_for_edit(cid)
+        self._touch_mask()
+        self.mask_edited.emit()
+        self.update()
+        return True
+
+    # ------------------------------------------------------------------
     # Mouse events
     # ------------------------------------------------------------------
     def mousePressEvent(self, event):
@@ -834,6 +939,10 @@ class ImageCanvas(QWidget):
             return
 
         if self.brush_mode:
+            if self.fill_mode and event.button() == Qt.LeftButton:
+                if inside:
+                    self.fill_at(ix, iy)
+                return
             self._brush_button = event.button()
             if event.button() == Qt.LeftButton:
                 self._brushing = True
@@ -845,6 +954,7 @@ class ImageCanvas(QWidget):
                 return
             # the layer must exist before the snapshot so undo can restore it
             self._ensure_layer(self.current_class_id)
+            self._show_for_edit(self.current_class_id)
             self._begin_mask_edit()
             self._brush_paint_at((ix, iy), (ix, iy))
             self._brush_last_pt = (int(ix), int(iy))
@@ -859,7 +969,7 @@ class ImageCanvas(QWidget):
     def _restore_mode_cursor(self) -> None:
         if self.read_only:
             self.setCursor(Qt.ForbiddenCursor)
-        elif self.measure_mode:
+        elif self.measure_mode or self.fill_mode:
             self.setCursor(Qt.CrossCursor)
         else:
             self.unsetCursor()
@@ -933,6 +1043,7 @@ class ImageCanvas(QWidget):
         if not self._brushing:
             return
         self._brushing = False
+        self._brush_erase = False       # the cursor circle is the brush's again
         self._brush_last_pt = None
         self._end_mask_edit()
         self.update()

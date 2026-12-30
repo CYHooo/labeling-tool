@@ -1,21 +1,25 @@
 """Startup login screen and job list.
 
-A signed-in user comes first: page 1 asks for ID / PW (labeling_tool.auth)
-and the server (BASE URL + API key); page 2 lists the jobs already fetched to
-this PC (labeling_tool/data/session_<id>/). "Fetch a new job" goes on to the
-fetch screen with page 1's server; "Open" reopens a fetched job, uploading to
-the server it came from when a key is entered.
+A signed-in user comes first: page 1 asks for ID / PW only
+(labeling_tool.auth). The server is built in (labeling_tool.api.server) and
+nothing asks for a key. Before the jobs page opens, a newer version has to
+be installed (update.ui.require_update_at_sign_in). Page 2 lists the jobs
+already fetched to this PC (labeling_tool/data/session_<id>/): "Fetch a new
+job" goes on to the fetch screen, "Open" reopens a fetched job, uploading to
+the server it came from when this user has something to send there.
 
 Outputs for app.py (`self.mode`):
-  * MODE_ONLINE:  self.base / self.key set, self.workspace is None -> FetchDialog
+  * MODE_ONLINE:  self.base set, self.workspace is None -> FetchDialog
   * MODE_SESSION: self.workspace / self.manifest set -> go straight to main window
-                  (self.base / self.key set only when uploading is possible)
+                  (self.base set only when uploading is possible)
+`self.key` is a key saved by an older version for `self.base`, or "". The
+account token is not an output: app.py takes it from `self.user`.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from PyQt5 import sip
 from PyQt5.QtCore import Qt, QTimer
@@ -27,17 +31,18 @@ from PyQt5.QtWidgets import (
 )
 
 from labeling_tool import auth
+from labeling_tool.api import server
 from labeling_tool.core import i18n
 from labeling_tool.core.i18n import LANGUAGES, LANG_DISPLAY_NAMES
 from labeling_tool.ui import icons
-from labeling_tool.ui.dialog_helpers import load_config, save_config, save_user_id
+from labeling_tool.ui.dialog_helpers import load_config, save_user_id
 from labeling_tool.session.workspace import Workspace, DEFAULT_DATA_ROOT
 from labeling_tool.session.local_jobs import LocalJob, list_local_jobs
 from labeling_tool.session.manifest import Manifest
 from labeling_tool.session.focus import (
     PhotoFocus, focus_from_manifest, pin_focus_photos, restore_range_from_log)
 from labeling_tool.logging_setup import attach_session_log, vlog
-from labeling_tool.update.ui import check_for_updates
+from labeling_tool.update import ui as update_ui
 from labeling_tool.update.version import read_build_info
 
 MODE_ONLINE = "online"
@@ -46,13 +51,20 @@ MODE_SESSION = "session"
 PAGE_SIGN_IN, PAGE_WORK = 0, 1
 
 # Translation keys for the job table's column headers, in display order.
+# No job-number column: the number is in each row's tooltip, which is enough
+# to tell two jobs of the same name apart.
 JOB_COLUMN_KEYS = (
-    "login_col_job", "login_col_inspection", "login_col_photos",
-    "login_col_modified",
+    "login_col_inspection", "login_col_photos", "login_col_modified",
 )
 # The list opens newest first; a header click re-sorts it for this session
 # only (the order is not saved).
-JOB_DEFAULT_SORT = (3, Qt.DescendingOrder)
+JOB_DEFAULT_SORT = (2, Qt.DescendingOrder)
+# Width of the sign-in page's form: two fields look lost across the dialog.
+SIGN_IN_WIDTH = 340
+# Lines kept free under the log-in button for a message. Always there, so a
+# message appearing does not move the button under the pointer, and tall
+# enough for the longest one in every language (test_sign_in.py checks).
+SIGN_IN_MESSAGE_LINES = 4
 # Item data roles: the value a column sorts by, and (column 0) the job id.
 SORT_KEY_ROLE = Qt.UserRole
 JOB_ID_ROLE = Qt.UserRole + 1
@@ -76,7 +88,10 @@ class _SortableItem(QTableWidgetItem):
 
 class LoginDialog(QDialog):
     def __init__(self, parent=None, user: auth.User | None = None,
-                 authenticator: auth.Authenticator | None = None):
+                 authenticator: auth.Authenticator | None = None,
+                 notice: str | None = None):
+        """`notice`: the i18n key of a message to open the sign-in page with
+        (app.py: the sign-in ran out while working)."""
         super().__init__(parent)
         self.resize(680, 460)
 
@@ -89,18 +104,26 @@ class LoginDialog(QDialog):
         # online outputs
         self.base: str = ""
         self.key: str = ""
+        # True when the dialog closed because an update is being installed:
+        # app.py ends the run.
+        self.quit_for_update = False
+        # Signed in on the server but not let in yet: the update check at
+        # sign-in is still out (self._gate). Not self.user until it passes,
+        # so a dialog closed meanwhile leaves nobody signed in.
+        self._pending_user: auth.User | None = None
+        self._gate = None
         # downloaded-job outputs
         self.workspace: Workspace | None = None
         self.manifest: Manifest | None = None
         # the job's remembered range fetch: the window opens on those photos
         self.focus: PhotoFocus | None = None
-        # keeps the manual update-check thread alive; see ui.py's own
-        # module-level registry for the startup check's equivalent.
-        self._update_thread = None
         # remembered build info, so retranslate() can rebuild the version
         # label without calling read_build_info() again.
         self._build_info = read_build_info()
         cfg = load_config()
+        # config.json as it was when the dialog opened: only read from now
+        # on (the remembered ID, and a key an older version saved).
+        self._cfg = cfg if isinstance(cfg, dict) else {}
 
         sign_in_page = self._build_sign_in_page(cfg)
         jobs_page = self._build_labeling_page(cfg)
@@ -114,35 +137,9 @@ class LoginDialog(QDialog):
         # The ID is usually remembered: start typing the password.
         (self.ed_password if self.ed_user.text() else self.ed_user).setFocus()
 
-        # bottom row: language selector, build identity, manual update check
-        self.lbl_language = QLabel("")
-        self.cmb_language = QComboBox()
-        for code in LANGUAGES:
-            self.cmb_language.addItem(LANG_DISPLAY_NAMES[code], code)
-        self.cmb_language.setCurrentIndex(LANGUAGES.index(i18n.current_language()))
-        self.cmb_language.currentIndexChanged.connect(self._on_language_changed)
-
-        self.lbl_version = QLabel("")
-        self.lbl_version.setStyleSheet("color: #9ea3aa;")
-        self.btn_check_update = QPushButton("")
-        self.btn_check_update.clicked.connect(self._on_check_update_clicked)
-        self.lbl_language_icon = QLabel()
-        self.lbl_language_icon.setPixmap(icons.pixmap("globe"))
-        self.btn_check_update.setIcon(icons.icon("refresh-cw"))
-        bottom = QHBoxLayout()
-        # who is signed in, and the way out -- shown on the jobs page only
-        bottom.addWidget(self.lbl_user_icon)
-        bottom.addWidget(self.lbl_user)
-        bottom.addWidget(self.btn_log_out)
-        bottom.addSpacing(12)
-        bottom.addWidget(self.lbl_language_icon)
-        bottom.addWidget(self.lbl_language)
-        bottom.addWidget(self.cmb_language)
-        bottom.addWidget(self.lbl_version, 1)
-        bottom.addWidget(self.btn_check_update)
-        root.addLayout(bottom)
-
         self.retranslate()
+        if notice and user is None:
+            self._show_sign_in_message(notice)
         # app.py's login loop recreates LoginDialog() on every retry (failed
         # fetch); disconnect from the process-wide
         # LanguageManager singleton once this dialog is done so dead dialogs
@@ -150,6 +147,11 @@ class LoginDialog(QDialog):
         self._lang_conn = i18n.language_manager().languageChanged.connect(
             self._on_language_changed_elsewhere)
         self.finished.connect(self._disconnect_language_manager)
+
+    @property
+    def awaits_sign_in(self) -> bool:
+        """Nobody is signed in yet (update/ui.py: the sign-in will ask)."""
+        return self.pages.currentIndex() == PAGE_SIGN_IN
 
     # ------------------------------------------------------------ i18n
     def _on_language_changed(self, idx: int) -> None:
@@ -173,6 +175,7 @@ class LoginDialog(QDialog):
         # accept()/reject() (the exec_() path used by app.py) already emit
         # `finished`, but a plain close() (e.g. the window's [x] button, or
         # a test) does not -- cover that path here too.
+        self._drop_pending_sign_in()
         self._disconnect_language_manager()
         super().closeEvent(event)
 
@@ -185,54 +188,25 @@ class LoginDialog(QDialog):
         self.lbl_app_name.setText("LM Labeling Tool")
         self.lbl_field_user.setText(i18n.tr("signin_field_id"))
         self.lbl_field_password.setText(i18n.tr("signin_field_password"))
-        self.lbl_server.setText(i18n.tr("signin_server_section"))
         self.btn_sign_in.setText(i18n.tr("signin_button"))
-        self._show_sign_in_message(self._sign_in_msg_key)
+        self._show_sign_in_message(self._sign_in_msg_key, self._sign_in_msg_is_error)
         self.btn_log_out.setText(i18n.tr("login_logout"))
-        self.lbl_user.setText(i18n.tr("login_signed_in_as", user=self.user.user_id) if self.user else "")
-        on_work_page = self.pages.currentIndex() == PAGE_WORK
-        for w in (self.lbl_user_icon, self.lbl_user, self.btn_log_out):
-            w.setVisible(on_work_page)
         self.lbl_jobs_title.setText(f"{i18n.tr('login_jobs_title')}  ({len(self._jobs)})")
         self.lbl_language.setText(i18n.tr("language"))
-        self.lbl_field_base.setText(i18n.tr("login_field_base"))
-        self.lbl_field_key.setText(i18n.tr("login_field_key"))
         self._refresh_job_headers()
+        self._refresh_job_tips()
         self.btn_new_job.setText(i18n.tr("login_new_job"))
-        if not self._jobs:
-            self.lbl_jobs_empty.setText(
-                i18n.tr("login_jobs_empty", button=i18n.tr("login_new_job")))
+        self.lbl_jobs_empty.setText(i18n.tr("login_jobs_empty"))
         self.btn_open_job.setText(i18n.tr("login_open"))
-        self._update_upload_state()
 
         info = self._build_info
         # One package per platform now: no "(full)" suffix.
         self.lbl_version.setText(i18n.tr("login_version", version=info.version))
-        self.btn_check_update.setText(i18n.tr("login_check_update"))
-
-    def _on_check_update_clicked(self):
-        """Disable the button for the duration of the check.
-
-        A forced check that starts while another is already running (from
-        the startup check or a double click) returns None immediately, so
-        the button must be re-enabled right away in that case too.
-        """
-        self.btn_check_update.setEnabled(False)
-        thread = check_for_updates(self, force=True)
-        self._update_thread = thread
-        if thread is None:
-            self.btn_check_update.setEnabled(True)
-        else:
-            thread.finished.connect(lambda: self.btn_check_update.setEnabled(True))
-            if not thread.isRunning():
-                # over before the connect above: `finished` will not come.
-                # (isRunning() turns False before the signal is sent, so one
-                # of the two always applies.)
-                self.btn_check_update.setEnabled(True)
 
     # ---------------------------------------------------------------- tabs
     def _build_sign_in_page(self, cfg: dict) -> QWidget:
-        """Page 1: ID / PW, then the server every later step uses."""
+        """Page 1: ID, password and the log-in button; language and version
+        along the bottom (nowhere else in the app)."""
         self.lbl_app_name = QLabel("")
         self.lbl_app_name.setAlignment(Qt.AlignCenter)
         self.lbl_app_name.setStyleSheet("font-size: 18px; font-weight: bold; padding: 8px;")
@@ -241,44 +215,60 @@ class LoginDialog(QDialog):
         self.ed_password.setEchoMode(QLineEdit.Password)
         self.lbl_field_user = QLabel("")
         self.lbl_field_password = QLabel("")
-        # One form for both groups so every field lines up in one column.
         form = QFormLayout()
         form.addRow(self.lbl_field_user, self.ed_user)
         form.addRow(self.lbl_field_password, self.ed_password)
 
-        self.lbl_server = QLabel("")
-        self.lbl_server.setStyleSheet("font-weight: bold; padding-top: 8px;")
-        self.ed_base = QLineEdit(cfg.get("base", ""))
-        self.ed_key = QLineEdit(cfg.get("apiKey", ""))
-        self.ed_key.setEchoMode(QLineEdit.Password)
-        for ed in (self.ed_base, self.ed_key):
-            ed.textChanged.connect(self._update_upload_state)
-        self.lbl_field_base = QLabel("")
-        self.lbl_field_key = QLabel("")
-        form.addRow(self.lbl_server)
-        form.addRow(self.lbl_field_base, self.ed_base)
-        form.addRow(self.lbl_field_key, self.ed_key)
-
         self.lbl_sign_in_error = QLabel("")
+        self.lbl_sign_in_error.setWordWrap(True)
+        self.lbl_sign_in_error.setOpenExternalLinks(True)
+        self.lbl_sign_in_error.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        # (+4: the last line's descenders, which lineSpacing() leaves out)
+        self.lbl_sign_in_error.setFixedHeight(
+            SIGN_IN_MESSAGE_LINES * self.lbl_sign_in_error.fontMetrics().lineSpacing() + 4)
         # The message shown there, by key, so a language change re-translates
         # the same message rather than guessing which one it was.
         self._sign_in_msg_key: str | None = None
-        self.lbl_sign_in_error.setStyleSheet("color: #e06c6c;")
+        self._sign_in_msg_is_error = True
         self.btn_sign_in = QPushButton("")
         self.btn_sign_in.setObjectName("primaryAction")
-        self.btn_sign_in.setIcon(icons.icon("log-in", primary=True))
+        icons.set_text_icon(self.btn_sign_in, "log-in", primary=True)
         # Enter in any field signs in -- wired per field, not as the dialog's
         # default button, which would also fire from the jobs page.
         self.btn_sign_in.setAutoDefault(False)
         self.btn_sign_in.clicked.connect(self._on_sign_in)
         self.ed_user.returnPressed.connect(self._on_user_return)
-        for ed in (self.ed_password, self.ed_base, self.ed_key):
-            ed.returnPressed.connect(self._on_sign_in)
-        for ed in (self.ed_user, self.ed_password, self.ed_base, self.ed_key):
+        self.ed_password.returnPressed.connect(self._on_sign_in)
+        for ed in (self.ed_user, self.ed_password):
             ed.textChanged.connect(lambda _t: self._show_sign_in_message(None))
-        row = QHBoxLayout()
-        row.addWidget(self.lbl_sign_in_error, 1)
-        row.addWidget(self.btn_sign_in)
+
+        # one centred column: form, button, message
+        column = QWidget()
+        column.setFixedWidth(SIGN_IN_WIDTH)
+        col = QVBoxLayout(column)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.addLayout(form)
+        col.addSpacing(6)
+        col.addWidget(self.btn_sign_in)
+        col.addWidget(self.lbl_sign_in_error)
+
+        # bottom row: language selector and build identity
+        self.lbl_language = QLabel("")
+        self.cmb_language = QComboBox()
+        for code in LANGUAGES:
+            self.cmb_language.addItem(LANG_DISPLAY_NAMES[code], code)
+        self.cmb_language.setCurrentIndex(LANGUAGES.index(i18n.current_language()))
+        self.cmb_language.currentIndexChanged.connect(self._on_language_changed)
+        self.lbl_language_icon = QLabel()
+        self.lbl_language_icon.setPixmap(icons.pixmap("globe"))
+        self.lbl_version = QLabel("")
+        self.lbl_version.setStyleSheet("color: #9ea3aa;")
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.lbl_language_icon)
+        bottom.addWidget(self.lbl_language)
+        bottom.addWidget(self.cmb_language)
+        bottom.addStretch(1)
+        bottom.addWidget(self.lbl_version)
 
         page = QWidget()
         lay = QVBoxLayout(page)
@@ -287,20 +277,38 @@ class LoginDialog(QDialog):
         from labeling_tool.core.app_paths import resource_path
         from PyQt5.QtGui import QPixmap
         logo.setPixmap(QPixmap(str(resource_path("icon-48.png"))))
+        lay.addStretch(1)
         lay.addWidget(logo)
         lay.addWidget(self.lbl_app_name)
-        lay.addLayout(form)
-        lay.addStretch(1)
-        lay.addLayout(row)
+        lay.addSpacing(8)
+        lay.addWidget(column, 0, Qt.AlignHCenter)
+        lay.addStretch(2)
+        lay.addLayout(bottom)
         return page
 
-    def _show_sign_in_message(self, key: str | None) -> None:
-        self._sign_in_msg_key = key
-        self.lbl_sign_in_error.setText(i18n.tr(key) if key else "")
+    def _show_sign_in_message(self, key: str | None, error: bool = True) -> None:
+        """The line under the log-in button: an error in red, or (error
+        False) what the page is busy with."""
+        self._sign_in_msg_key, self._sign_in_msg_is_error = key, error
+        self.lbl_sign_in_error.setStyleSheet(
+            "color: #e06c6c;" if error else "color: #9ea3aa;")
+        self.lbl_sign_in_error.setText(self._sign_in_text(key) if key else "")
+
+    @staticmethod
+    def _sign_in_text(key: str) -> str:
+        """The message, with a link to the web site where the first sign-in
+        is done: an account for this tool only has no other reason to know
+        its address. Our own strings, so rich text is safe."""
+        text = i18n.tr(key)
+        if key != "signin_first_login":
+            return text
+        host = urlsplit(server.SERVER_BASE).netloc
+        return (f'{text}<br><a style="color:#7fb0ff" '
+                f'href="{server.SERVER_BASE}/accounts/login/">{host}</a>')
 
     @staticmethod
     def _save_settings(save, *args) -> None:
-        """config.json writes are a convenience (remembered ID / server): a
+        """config.json writes are a convenience (the remembered ID): a
         read-only or full disk must not take the app down -- an exception
         escaping a Qt slot aborts PyQt5."""
         try:
@@ -316,13 +324,15 @@ class LoginDialog(QDialog):
             self.ed_password.setFocus()
 
     def _on_sign_in(self):
-        base, key = self.ed_base.text().strip(), self.ed_key.text().strip()
+        if self._pending_user is not None:
+            return                  # Enter again while the update check is out
+        base = server.SERVER_BASE
         try:
             # The server sign-in is one short request: show that it is running.
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
                 user = self._auth.login(self.ed_user.text(), self.ed_password.text(),
-                                        base=base, key=key)
+                                        base=base, key=server.saved_key(base, self._cfg))
             finally:
                 QApplication.restoreOverrideCursor()
         except auth.AuthError as e:
@@ -337,22 +347,74 @@ class LoginDialog(QDialog):
             vlog().exception("sign-in failed")
             self._show_sign_in_message("err_unknown")
             return
-        self.user = user
-        # Remembering the ID and server is a convenience: a read-only or full
-        # disk must not crash the first screen (an exception escaping a Qt
-        # slot aborts PyQt5).
+        # Remembering the ID is a convenience: a read-only or full disk must
+        # not crash the first screen (an exception escaping a Qt slot aborts
+        # PyQt5).
         self._save_settings(save_user_id, user.user_id)
-        if base and key:
-            self._save_settings(save_config, base, key)
         vlog().info("signed in as %s (%s, delete=%s)", user.user_id,
                     "server" if user.token else "local", user.can_delete_photos)
-        self._show_sign_in_message(None)
-        self.pages.setCurrentIndex(PAGE_WORK)
-        self.retranslate()
+        # The account is good; the jobs page opens once this version is
+        # known to be the newest. The check runs on a thread and answers
+        # through _on_update_checked -- at once in a dev build.
+        self._pending_user = user
+        self._set_checking(True)
+        try:
+            gate = update_ui.require_update_at_sign_in(self, self._on_update_checked)
+        except Exception:                    # the check must never keep anybody out
+            vlog().exception("update check at sign-in failed")
+            gate = None
+            self._on_update_checked(update_ui.PROCEED)
+        # None, or already answered: nothing left to abandon
+        self._gate = gate if self._pending_user is not None else None
+
+    def _set_checking(self, checking: bool) -> None:
+        """The sign-in page while the update check is out: nothing to type
+        or press, and a line that says what it is waiting for."""
+        for w in (self.ed_user, self.ed_password, self.btn_sign_in, self.cmb_language):
+            w.setEnabled(not checking)
+        self._show_sign_in_message("signin_checking_update" if checking else None,
+                                   error=False)
+
+    def _on_update_checked(self, result: str) -> None:
+        """The answer of the update check at sign-in (update.ui.PROCEED /
+        STAY / QUIT)."""
+        user, self._pending_user = self._pending_user, None
+        self._gate = None
+        if user is None or sip.isdeleted(self):
+            return                           # the dialog closed meanwhile
+        self._set_checking(False)
+        if result == update_ui.PROCEED:
+            self.user = user
+            self.pages.setCurrentIndex(PAGE_WORK)
+            self.retranslate()
+            return
+        # Not let in: nobody is signed in, and the server forgets the token.
+        vlog().info("sign-in not completed: update %s", result)
+        auth.logout(user)
+        if result == update_ui.QUIT:
+            self.quit_for_update = True
+            self.reject()
+            return
+        self.ed_password.selectAll()
+        self.ed_password.setFocus()
+
+    def _drop_pending_sign_in(self) -> None:
+        """The dialog is closing while the update check is out: nobody ends
+        up signed in, and the check's answer is no longer wanted."""
+        user, self._pending_user = self._pending_user, None
+        gate, self._gate = self._gate, None
+        if gate is not None:
+            gate.abandon()
+        if user is not None:
+            auth.logout(user)
+
+    def done(self, result: int) -> None:
+        self._drop_pending_sign_in()
+        super().done(result)
 
     def _on_log_out(self, keep_password: bool = False):
         vlog().info("signed out (%s)", self.user.user_id if self.user else "-")
-        auth.logout(self.user, self.ed_key.text().strip())
+        auth.logout(self.user)
         self.user = None
         if not keep_password:
             self.ed_password.clear()
@@ -361,13 +423,8 @@ class LoginDialog(QDialog):
         self.ed_password.setFocus()
 
     def _build_labeling_page(self, cfg: dict) -> QWidget:
-        """The jobs already on this PC and two ways on: fetch a new job with
-        the sign-in page's server, or open a fetched one."""
-        # the signed-in user and log-out live in the dialog's bottom row
-        self.lbl_user_icon = QLabel()
-        self.lbl_user_icon.setPixmap(icons.pixmap("circle-user"))
-        self.lbl_user = QLabel("")
-        self.lbl_user.setStyleSheet("color: #9ea3aa;")
+        """The jobs already on this PC and two ways on: fetch a new job, or
+        open a fetched one. Log-out is at the top right."""
         self.lbl_jobs_icon = QLabel()
         self.lbl_jobs_icon.setPixmap(icons.pixmap("folder", 18))
         self.lbl_jobs_title = QLabel("")
@@ -381,12 +438,11 @@ class LoginDialog(QDialog):
         self.tbl_jobs.setAlternatingRowColors(True)
         header = self.tbl_jobs.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
         for row, job in enumerate(self._jobs):
             cells = (
-                (str(job.session_id), job.session_id),
-                # unnamed jobs ("—") sort after every named one
-                (job.inspection_name or "—", (not job.inspection_name,
+                # unnamed jobs (their number, "#18") sort after every named one
+                (job.inspection_name or f"#{job.session_id}", (not job.inspection_name,
                                               job.inspection_name or "")),
                 (f"{job.photo_count} / {job.synced_count}", job.photo_count),
                 (datetime.fromtimestamp(job.modified).strftime("%Y-%m-%d %H:%M"),
@@ -407,61 +463,75 @@ class LoginDialog(QDialog):
         self.tbl_jobs.itemSelectionChanged.connect(self._on_job_selected)
         self.tbl_jobs.cellDoubleClicked.connect(lambda *_: self._on_open_job())
 
+        # Shown instead of nothing when the list is empty: a state, not a
+        # how-to.
         self.lbl_jobs_empty = QLabel("")
-        self.lbl_jobs_empty.setWordWrap(True)
+        self.lbl_jobs_empty.setStyleSheet("color: #9ea3aa;")
+        self.lbl_jobs_empty.setVisible(not self._jobs)
 
-        self.lbl_upload = QLabel("")
-        self.lbl_upload_icon = QLabel()
         self.btn_new_job = QPushButton("")
         self.btn_new_job.setObjectName("primaryAction")
-        self.btn_new_job.setIcon(icons.icon("download", primary=True))
+        icons.set_text_icon(self.btn_new_job, "plus", primary=True)
         self.btn_new_job.clicked.connect(self._on_new_job)
         self.btn_open_job = QPushButton("")
-        self.btn_open_job.setIcon(icons.icon("folder-open"))
+        icons.set_text_icon(self.btn_open_job, "external-link")
         self.btn_open_job.clicked.connect(self._on_open_job)
         self.btn_open_job.setEnabled(False)
-        # No default button: Enter after typing a new server must not open the
-        # newest old job, nor start a fetch. Both take an explicit click.
+        # No default button: Enter must not open the newest old job, nor
+        # start a fetch. Both take an explicit click.
         for btn in (self.btn_new_job, self.btn_open_job):
             btn.setAutoDefault(False)
             btn.setDefault(False)
         self.btn_log_out = QPushButton("")
-        self.btn_log_out.setIcon(icons.icon("log-out"))
+        icons.set_text_icon(self.btn_log_out, "log-out")
         self.btn_log_out.setAutoDefault(False)
         self.btn_log_out.clicked.connect(lambda: self._on_log_out())
         nav = QHBoxLayout()
-        nav.addWidget(self.lbl_upload_icon)
-        nav.addWidget(self.lbl_upload, 1)
+        nav.addWidget(self.lbl_jobs_empty)
+        nav.addStretch(1)               # keeps "open" at the right, its own size
         nav.addWidget(self.btn_open_job)
 
-        # title row: what the list is, and the primary way to add to it
+        # title row: what the list is, the way to add to it, and the way out
+        # at the far right
         title = QHBoxLayout()
         title.addWidget(self.lbl_jobs_icon)
         title.addWidget(self.lbl_jobs_title, 1)
         title.addWidget(self.btn_new_job)
+        title.addWidget(self.btn_log_out)
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.addLayout(title)
         lay.addWidget(self.tbl_jobs, 1)
-        lay.addWidget(self.lbl_jobs_empty)
         lay.addLayout(nav)
         if self._jobs:
             self.tbl_jobs.selectRow(0)  # most recent job
-        self._update_upload_state()
         return page
 
+    def _refresh_job_tips(self) -> None:
+        """Each row's tooltip carries the job number, which has no column."""
+        for row in range(self.tbl_jobs.rowCount()):
+            tip = i18n.tr("login_job_tip",
+                          job=self.tbl_jobs.item(row, 0).data(JOB_ID_ROLE))
+            for col in range(self.tbl_jobs.columnCount()):
+                self.tbl_jobs.item(row, col).setToolTip(tip)
+
     # -------------------------------------------------------------- actions
+    def _credentials(self, base: str) -> tuple[str, bool]:
+        """(saved key, anything to send at all) for `base`: the key an older
+        version saved for that server, and whether this user has that or a
+        token of that server."""
+        key = server.saved_key(base, self._cfg)
+        return key, bool(key or server.token_for(self.user, base))
+
     def _on_new_job(self):
-        base = self.ed_base.text().strip()
-        key = self.ed_key.text().strip()
-        if not base or not key:
-            # The server is entered on the sign-in page: take the user there,
-            # password kept, rather than ask for fields this page lacks.
+        base = server.SERVER_BASE
+        key, can_send = self._credentials(base)
+        if not can_send:
+            # Signed in without the server (it could not be reached): back
+            # to the sign-in page, password kept, to try again.
             self._on_log_out(keep_password=True)
-            self._show_sign_in_message("signin_server_required")
-            (self.ed_key if base else self.ed_base).setFocus()
+            self._show_sign_in_message("signin_offline_no_fetch")
             return
-        self._save_settings(save_config, base, key)
         self.base, self.key = base, key
         self.mode = MODE_ONLINE
         self.accept()
@@ -502,29 +572,14 @@ class LoginDialog(QDialog):
 
     def _upload_target(self, job: LocalJob | None) -> str:
         """Where a job's edits go: the server it was fetched from, so it can
-        never land on another one; the entered server only for a job whose
+        never land on another one; the built-in server only for a job whose
         manifest predates recording it."""
         if job is not None and job.base:
             return job.base
-        return self.ed_base.text().strip()
+        return server.SERVER_BASE
 
     def _on_job_selected(self):
         self.btn_open_job.setEnabled(self._selected_job() is not None)
-        self._update_upload_state()
-
-    def _update_upload_state(self):
-        if not hasattr(self, "lbl_upload"):
-            return  # a field fired textChanged before the page was built
-        target = self._upload_target(self._selected_job())
-        if target and self.ed_key.text().strip():
-            host = urlparse(target).netloc or target
-            self.lbl_upload.setText(i18n.tr("login_upload_possible", host=host))
-            self.lbl_upload_icon.setPixmap(icons.pixmap("cloud-upload"))
-            self.lbl_upload.setStyleSheet("color: #3aa55a;")
-        else:
-            self.lbl_upload.setText(i18n.tr("login_upload_impossible"))
-            self.lbl_upload_icon.setPixmap(icons.pixmap("cloud-off"))
-            self.lbl_upload.setStyleSheet("color: #e0a040;")
 
     def _on_open_job(self):
         job = self._selected_job()
@@ -543,15 +598,14 @@ class LoginDialog(QDialog):
                 i18n.tr("login_warn_manifest_error_msg", path=ws.manifest_path, exc=exc),
             )
             return
-        # A key enables uploading this job, always to its own server; no key
-        # -> fully offline (upload disabled in the main window).
-        typed_base = self.ed_base.text().strip()
-        key = self.ed_key.text().strip()
+        # Uploading goes to the job's own server, and only when this user
+        # has something to send there: the token when that server issued it,
+        # or a key saved for it. Otherwise the job opens offline (upload
+        # disabled in the main window).
         target = self._upload_target(job)
-        if typed_base and key:
-            self._save_settings(save_config, typed_base, key)
-        if target and key:
-            self.base, self.key = target, key
+        key, can_send = self._credentials(target)
+        if can_send:
+            self.base, self.key = server.normalize(target), key
         # A job fetched as a range reopens on that range; one fetched before
         # ranges were kept takes it from its log once (saved for next time).
         restored = restore_range_from_log(manifest, ws.session_dir)

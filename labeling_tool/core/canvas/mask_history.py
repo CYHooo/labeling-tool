@@ -82,6 +82,19 @@ class MaskHistory:
         self._trim()
         return True
 
+    def record_patch(self, layer, y0: int, x0: int,
+                     before: np.ndarray, after: np.ndarray) -> bool:
+        """Record a step whose changed rectangle the caller already knows
+        (a fill): `before` and `after` are that rectangle of one layer, with
+        its corner at (y0, x0). Spares copying and comparing whole layers of
+        a panorama. False when nothing changed."""
+        if before.shape != after.shape or np.array_equal(before, after):
+            return False
+        self._undo.append([_Patch(layer, int(y0), int(x0), before.copy(), after.copy())])
+        self._redo.clear()
+        self._trim()
+        return True
+
     def _trim(self) -> None:
         while len(self._undo) > self.max_steps:
             self._undo.pop(0)
