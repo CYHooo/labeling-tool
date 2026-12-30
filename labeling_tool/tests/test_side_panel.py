@@ -1988,7 +1988,7 @@ def test_the_surface_row_never_makes_the_panel_scroll_in_a_900px_window(tmp_path
         scroll = win.findChild(QScrollArea)
         content = scroll.widget()
         narrowest = scroll.parentWidget().minimumWidth()
-        assert narrowest <= 340
+        assert narrowest <= ui_builder.PANEL_MIN_WIDTH
         for code in ("ko", "zh", "en"):
             i18n.set_language(code)
             for idx in (VIEW, BRUSH, SAM, BBOX):

@@ -112,3 +112,18 @@ def test_the_default_is_the_repositorys_test_folders_and_a_bounded_run():
 def test_no_test_files_is_an_error_not_a_green_run(tmp_path):
     result = _run(tmp_path, {"readme.txt": "nothing"})
     assert result.returncode != 0 and "no test files" in result.stderr
+
+
+def test_files_that_press_keys_run_one_at_a_time_after_the_others(tmp_path):
+    """Two of them at once take the keyboard from each other on Windows.
+    Each file here writes when it starts and ends; "QTest.key" marks it."""
+    body = ("import time\n# {mark}\n\ndef test_it():\n"
+            "    with open('order.txt', 'a') as fh:\n        fh.write('{name} starts\\n')\n"
+            "    time.sleep(0.3)\n"
+            "    with open('order.txt', 'a') as fh:\n        fh.write('{name} ends\\n')\n")
+    files = {f"test_{n}.py": body.format(name=n, mark="QTest.keyClick" if n[0] == "k" else "")
+             for n in ("a", "k1", "k2", "z")}
+    result = _run(tmp_path, files, "--keyboard-alone")
+    assert result.returncode == 0 and "4 passed" in result.stdout, result.stdout
+    order = (tmp_path / "order.txt").read_text().splitlines()
+    assert order[-4:] == ["k1 starts", "k1 ends", "k2 starts", "k2 ends"]

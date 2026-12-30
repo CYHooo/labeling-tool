@@ -38,7 +38,7 @@ class ClassPicker(QWidget):
         self.combo = QComboBox()
         self.combo.setIconSize(QSize(12, 12))
         self.combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        # Long user names must not widen the 340 px panel.
+        # Long user names must not widen the narrowest panel.
         self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.combo.setMinimumContentsLength(8)
         self.add_button = QToolButton()

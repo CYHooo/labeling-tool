@@ -205,7 +205,7 @@ STYLESHEET_TEMPLATE = """
         QToolButton#listCollapse:hover, QToolButton#listExpand:hover {
             background-color: #3a4048;
         }
-        /* 촬영면 row: narrow buttons so the row fits the 340 px panel; a value
+        /* 촬영면 row: narrow buttons so the row fits the narrowest panel; a value
            changed here is amber, like the hand-measured scale */
         QPushButton#surfaceButton { padding: 2px 4px; min-height: 20px; }
         QPushButton#surfaceButton:checked {

@@ -14,7 +14,7 @@ COLUMNS = 2
 # never grows a scroll bar.
 MAX_ROWS = 3
 # Width given to a name before it is cut with "…": two columns must fit the
-# panel's 340 px minimum with the box's own scroll bar showing.
+# panel's minimum with the box's own scroll bar showing.
 NAME_WIDTH = 88
 _SPACING = 4
 
