@@ -17,7 +17,9 @@ def _used_names():
     for path in (REPO / "labeling_tool").rglob("*.py"):
         if "tests" in path.parts:
             continue
-        names |= set(re.findall(r"""icons\.(?:icon|pixmap)\(\s*["']([\w-]+)["']""", path.read_text(encoding="utf-8")))
+        names |= set(re.findall(
+            r"""icons\.(?:icon|pixmap|text_icon|set_text_icon)\(\s*(?:[\w.]+\s*,\s*)?["']([\w-]+)["']""",
+            path.read_text(encoding="utf-8")))
     return names
 
 
@@ -76,3 +78,80 @@ def test_the_selftest_checks_that_svg_icons_render():
     names = [name for name, _ in selftest._checks("full")]
     assert "SVG icons render" in names
     dict(selftest._checks("full"))["SVG icons render"]()        # passes here
+
+
+# --- icons beside a button's text ---------------------------------------------
+
+def _alpha_columns(pm):
+    img = pm.toImage()
+    return [max(img.pixelColor(x, y).alpha() for y in range(img.height()))
+            for x in range(img.width())]
+
+
+def test_a_text_icon_keeps_clear_space_on_its_right():
+    """Qt puts a button's text 4 px after its icon, which reads as glued on.
+    The gap is part of the icon, so no label needs a leading space."""
+    size = icons.TEXT_ICON_SIZE
+    assert (size.width(), size.height()) == (16 + icons.TEXT_ICON_GAP, 16)
+    assert icons.TEXT_ICON_GAP >= 3
+    pm = icons.text_icon("download").pixmap(size)
+    assert (pm.width(), pm.height()) == (size.width(), size.height())
+    columns = _alpha_columns(pm)
+    assert max(columns[:16]) > 200                    # the drawing
+    assert max(columns[16:]) == 0                     # the gap
+
+
+def test_a_text_icon_draws_the_same_picture_as_the_plain_icon():
+    plain = icons.icon("download").pixmap(16, 16).toImage()
+    spaced = icons.text_icon("download").pixmap(icons.TEXT_ICON_SIZE).toImage()
+    assert all(plain.pixelColor(x, y) == spaced.pixelColor(x, y)
+               for x in range(16) for y in range(16))
+
+
+def test_a_text_icon_is_sharp_on_a_high_density_screen():
+    """A 2x screen asks for twice the pixels: drawn at that size, not scaled up."""
+    from PyQt5.QtCore import QSize
+    size = icons.TEXT_ICON_SIZE
+    ic = icons.text_icon("download")
+    assert QSize(size.width() * 2, size.height() * 2) in ic.availableSizes()
+
+
+def test_a_primary_text_icon_is_white_and_a_disabled_one_is_dim():
+    from PyQt5.QtGui import QIcon
+    ic = icons.text_icon("download", primary=True)
+    img = ic.pixmap(icons.TEXT_ICON_SIZE).toImage()
+    solid = [img.pixelColor(x, y) for x in range(16) for y in range(16)
+             if img.pixelColor(x, y).alpha() > 200]
+    assert solid and all(_near(c, "#ffffff") for c in solid)
+    img = ic.pixmap(icons.TEXT_ICON_SIZE, QIcon.Disabled).toImage()
+    solid = [img.pixelColor(x, y) for x in range(16) for y in range(16)
+             if img.pixelColor(x, y).alpha() > 200]
+    assert solid and all(_near(c, icons.DISABLED_COLOR) for c in solid)
+
+
+def test_set_text_icon_sets_the_icon_and_the_size_that_shows_the_gap():
+    from PyQt5.QtWidgets import QPushButton
+    btn = QPushButton("text")
+    icons.set_text_icon(btn, "download", primary=True)
+    assert not btn.icon().isNull()
+    assert btn.iconSize() == icons.TEXT_ICON_SIZE
+    shown = btn.icon().pixmap(btn.iconSize()).toImage()
+    assert shown == icons.text_icon("download", primary=True).pixmap(icons.TEXT_ICON_SIZE).toImage()
+
+
+def test_an_icon_only_button_stays_centred():
+    """icon() has no gap: a button without text keeps its picture in the middle."""
+    columns = _alpha_columns(icons.icon("download").pixmap(16, 16))
+    first = next(i for i, a in enumerate(columns) if a)
+    last = next(i for i, a in reversed(list(enumerate(columns))) if a)
+    assert abs(first - (15 - last)) <= 1
+
+
+def test_a_missing_text_icon_is_blank_not_a_crash():
+    pm = icons.text_icon("no-such-icon").pixmap(icons.TEXT_ICON_SIZE)
+    assert pm.isNull() or max(_alpha_columns(pm)) == 0
+
+
+def test_the_open_button_icon_exists():
+    assert (ICON_DIR / "external-link.svg").is_file()
+    assert not icons.icon("external-link").pixmap(16, 16).isNull()

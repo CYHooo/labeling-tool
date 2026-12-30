@@ -11,8 +11,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
-from PyQt5.QtCore import QSize
-from PyQt5.QtGui import QIcon, QPixmap
+from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtGui import QIcon, QPainter, QPixmap
 
 from labeling_tool.core.app_paths import resource_path
 
@@ -21,6 +21,13 @@ THEME_COLOR = "#e0e0e0"
 PRIMARY_COLOR = "#ffffff"
 DISABLED_COLOR = "#5a5f66"
 ICON_SIZE = QSize(16, 16)
+# Clear space kept to the right of an icon that sits beside a button's text.
+# Qt itself leaves only 4 px there, which reads as glued on; with this the
+# distance is about one space of the UI font. Part of the picture rather than
+# a space in the label, so the translations stay clean and every button gets
+# the same distance.
+TEXT_ICON_GAP = 4
+TEXT_ICON_SIZE = QSize(ICON_SIZE.width() + TEXT_ICON_GAP, ICON_SIZE.height())
 
 
 def _svg(name: str, color: str, px: int) -> bytes:
@@ -60,3 +67,41 @@ def icon(name: str, primary: bool = False) -> QIcon:
 def pixmap(name: str, px: int = 16) -> QPixmap:
     """For QLabel decorations (section titles, status lines)."""
     return icon(name).pixmap(px, px)
+
+
+def _with_gap(drawing: QPixmap, scale: int) -> QPixmap:
+    """`drawing` on a canvas TEXT_ICON_GAP (times scale) wider, the extra
+    columns transparent. Null stays null (see _render)."""
+    if drawing.isNull():
+        return drawing
+    canvas = QPixmap(drawing.width() + TEXT_ICON_GAP * scale, drawing.height())
+    canvas.fill(Qt.transparent)
+    painter = QPainter(canvas)
+    painter.drawPixmap(0, 0, drawing)
+    painter.end()
+    return canvas
+
+
+@lru_cache(maxsize=None)
+def text_icon(name: str, primary: bool = False) -> QIcon:
+    """The icon for a button that also has text: the same drawing as icon(),
+    with TEXT_ICON_GAP of clear space on its right. It only shows at
+    TEXT_ICON_SIZE, so use set_text_icon(). Buttons without text keep icon(),
+    which stays centred."""
+    result = QIcon()
+    color = PRIMARY_COLOR if primary else THEME_COLOR
+    # 1x, and 2x / 3x for high-density screens (Qt picks by size)
+    for scale in (1, 2, 3):
+        px = ICON_SIZE.width() * scale
+        for mode, shade in ((QIcon.Normal, color), (QIcon.Disabled, DISABLED_COLOR)):
+            spaced = _with_gap(_render(name, shade, px), scale)
+            if not spaced.isNull():
+                result.addPixmap(spaced, mode)
+    return result
+
+
+def set_text_icon(button, name: str, primary: bool = False) -> None:
+    """Give a button with text its icon, at the size that shows the gap.
+    Every text button in the app goes through here so they all look alike."""
+    button.setIcon(text_icon(name, primary))
+    button.setIconSize(TEXT_ICON_SIZE)
