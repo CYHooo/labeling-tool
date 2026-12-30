@@ -395,9 +395,9 @@ def test_every_wait_in_the_build_script_is_bounded():
     for command in commands:
         if re.search(r"(^|[;&|]\s*)wait\b", command) and "wait_bounded" not in command:
             assert command.startswith('wait "$pid"'), command
-    body = _main_body()
+    # (the suite is started and collected by two functions above main)
     for pid in ("$TESTS_PID", "$dmg_pid", "$audit_pid"):
-        assert re.search(r"wait_bounded \d+ \"[^\"]+\" \"" + re.escape(pid) + '"', body), pid
+        assert re.search(r"wait_bounded \d+ \"[^\"]+\" \"" + re.escape(pid) + '"', _script()), pid
 
 
 def test_the_build_script_uses_nothing_macos_does_not_ship():
@@ -410,14 +410,39 @@ def test_the_build_script_uses_nothing_macos_does_not_ship():
 
 
 def test_tests_and_pyinstaller_run_side_by_side_and_failures_are_reported_late():
+    script = _script()
+    # one place starts the suite and one collects it, whichever half runs
+    assert script.count("-m pytest tests labeling_tool/tests ") == 1
+    assert script.count("TESTS_PID=$!") == 1 and script.count('wait_bounded 1800 "the test suite"') == 1
+    assert "faulthandler_timeout=120" in script and "faulthandler_exit_on_timeout=true" in script
+    # the default run (no argument): from the package half of main on
     body = _main_body()
-    assert body.index("TESTS_PID=$!") < body.index("-m PyInstaller") < body.index('wait_bounded 1800 "the test suite"')
+    body = body[body.index("local dmg_name"):]
+    start, collect = 'start_tests "$py"', 'collect_tests "$diag/pytest-$platform_id.log" tail'
+    assert body.count(start) == 1 and body.count(collect) == 1
+    assert body.index(start) < body.index("-m PyInstaller") < body.index(collect)
     assert body.index("dmg_pid=$!") < body.index("audit_pid=$!") < body.index('run_selftest "$app"')
     # the suite's result is read only after the dmg and its checksum exist
-    assert body.index("SHA256SUMS.txt") < body.index('wait_bounded 1800 "the test suite"')
+    assert body.index("SHA256SUMS.txt") < body.index(collect)
     tail = body[body.index('step "Summary"'):]
     assert 'if [ -n "$PROBLEMS" ]; then' in tail and "exit 1" in tail
-    assert "-m pytest tests labeling_tool/tests " in body
+
+
+def test_the_script_runs_either_half_on_request_and_both_by_default():
+    """macos.yml runs the halves as two jobs; `bash macos-build.sh` alone
+    is still the whole thing on a developer's Mac."""
+    body = _main_body()
+    assert 'MODE="all"' in _script().split("main() {")[0]
+    assert '"") MODE="all" ;;' in body
+    assert '--tests-only) MODE="tests" ;;' in body and '--skip-tests) MODE="package" ;;' in body
+    # the tests-only half ends before anything is built
+    tests_half = body[body.index('if [ "$MODE" = "tests" ]; then\n        step "Test suite"'):body.index("local dmg_name")]
+    assert "return 0" in tests_half and "exit 1" in tests_half
+    assert "PyInstaller" not in tests_half and "codesign" not in tests_half
+    # and it installs exactly what the package half installs: same lines, before the split
+    shared = body[:body.index('if [ "$MODE" = "tests" ]; then\n        step "Test suite"')]
+    for line in ("-m pip download --no-deps", "check_wheelhouse", "-m pip install --no-index", "-m pip check"):
+        assert line in shared, line
 
 
 @needs_bash

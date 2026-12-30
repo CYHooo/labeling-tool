@@ -7,6 +7,15 @@
 # Run from anywhere:
 #   LT_VERSION=dev-abc1234 LT_COMMIT=abc1234 bash packaging/ci/macos-build.sh
 #
+# That one command tests and packages, as it always did. The workflow runs
+# the two halves as two jobs, each from the same locked environment:
+#   bash packaging/ci/macos-build.sh --tests-only   the test suite, no package
+#   bash packaging/ci/macos-build.sh --skip-tests   the package, no test suite
+# so that a test that fails now and then (the suite shares a 3-core runner)
+# is re-run alone in about three minutes, without building, signing and
+# checking the package again, and without asking GitHub for a second Mac
+# for longer than the tests take.
+#
 # Needs Python 3.12 (LT_PYTHON, default python3), Xcode's command line tools
 # and network access. Writes:
 #   out/LM_LabelingTool-v<version>-macos-<arch>.dmg   (checker.full_asset_name)
@@ -20,7 +29,8 @@
 #      folder only: pip on a macOS 15 machine otherwise picks the newest
 #      wheel it can run (scipy has one for macOS 14) and the app would no
 #      longer start on the macOS 14 that Info.plist promises.
-#   2. The test suite and PyInstaller, side by side.
+#   2. The test suite and PyInstaller, side by side (or only one of them,
+#      see above).
 #   3. build-info.json goes into Contents/Resources, THEN the bundle is
 #      signed ad hoc. Nothing inside the .app may change after that: the
 #      signature covers every file.
@@ -54,6 +64,8 @@ PROBLEMS=""
 # Things the EXIT trap has to undo.
 MOUNT_POINT=""
 TESTS_PID=""
+# all: test and package. tests: --tests-only. package: --skip-tests.
+MODE="all"
 
 step() {
     if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
@@ -253,6 +265,32 @@ print("update round trip: replaced", "in one atomic step" if exchanged[0] else "
     verify_signature "$folder/$APP_NAME.app"
 }
 
+# start_tests <python> <log>: the suite in the background, TESTS_PID set.
+start_tests() {
+    # -v names each test as it starts and a hung one ends the run: a killed
+    # run prints no summary, and its log would not say what had failed.
+    env QT_QPA_PLATFORM=offscreen "$1" -m pytest tests labeling_tool/tests -v --tb=short -p no:cacheprovider \
+        -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true > "$2" 2>&1 &
+    TESTS_PID=$!
+}
+
+# collect_tests <log> <full|tail>: wait for the suite, show its log and
+# return its exit code. "full" when the suite is all this run does.
+collect_tests() {
+    local log="$1" code=0
+    wait_bounded 1800 "the test suite" "$TESTS_PID" || code=$?
+    TESTS_PID=""
+    if [ "$2" = "full" ]; then cat "$log"; else tail -n 60 "$log"; fi
+    # Last, so the failures are what the log ends with.
+    grep -E '(FAILED|ERROR) +\[' "$log" || true
+    return "$code"
+}
+
+usage() {
+    echo "usage: macos-build.sh [--tests-only | --skip-tests]" >&2
+    exit 2
+}
+
 cleanup() {
     if [ -n "$TESTS_PID" ] && is_running "$TESTS_PID"; then
         kill_tree KILL "$TESTS_PID"
@@ -264,6 +302,18 @@ cleanup() {
 }
 
 main() {
+    [ $# -le 1 ] || usage
+    case "${1:-}" in
+        "") MODE="all" ;;
+        --tests-only) MODE="tests" ;;
+        --skip-tests) MODE="package" ;;
+        *) usage ;;
+    esac
+    if [ "$MODE" = "tests" ]; then
+        # No package, so nothing is named or stamped.
+        LT_VERSION="${LT_VERSION:-dev-tests}"
+        LT_COMMIT="${LT_COMMIT:-tests}"
+    fi
     : "${LT_VERSION:?set LT_VERSION (a tag like v0.2.24, or dev-<sha>)}"
     : "${LT_COMMIT:?set LT_COMMIT (short commit id)}"
     [ "$(uname -s)" = "Darwin" ] || die "this script builds on macOS only"
@@ -297,8 +347,14 @@ if sys.version_info[:2] != (3, 12):
 if platform.machine() != want:
     sys.exit("this Python runs as " + platform.machine() + " on a " + want + " machine (Rosetta?)")
 print("Python", platform.python_version(), platform.machine(), "on macOS", platform.mac_ver()[0])' "$arch"
-    rm -rf "$work" "$out" "$diag" build "dist/$APP_NAME" "$app"
-    mkdir -p "$work" "$out" "$diag"
+    if [ "$MODE" = "tests" ]; then
+        # A package built earlier stays where it is.
+        rm -rf "$work" "$diag"
+        mkdir -p "$work" "$diag"
+    else
+        rm -rf "$work" "$out" "$diag" build "dist/$APP_NAME" "$app"
+        mkdir -p "$work" "$out" "$diag"
+    fi
     # A fresh venv, never the machine's own site-packages: anything extra
     # there would be bundled by PyInstaller.
     bounded 300 "python -m venv" "$python" -m venv "$venv"
@@ -321,6 +377,20 @@ print("Python", platform.python_version(), platform.machine(), "on macOS", platf
     bounded 300 "pip check" "$py" -m pip check
     "$py" -m pip freeze > "$diag/pip-freeze-$platform_id.txt"
 
+    if [ "$MODE" = "tests" ]; then
+        step "Test suite"
+        start_tests "$py" "$diag/pytest-$platform_id.log"
+        local only_code=0
+        collect_tests "$diag/pytest-$platform_id.log" full || only_code=$?
+        step "Summary"
+        if [ "$only_code" -ne 0 ]; then
+            echo "the test suite failed with exit code $only_code (diag/pytest-$platform_id.log)" >&2
+            exit 1
+        fi
+        echo "the test suite passed"
+        return 0
+    fi
+
     local dmg_name
     dmg_name="$("$py" -c 'import sys
 from labeling_tool.update import checker
@@ -331,12 +401,12 @@ print(checker.full_asset_name(version, platform_id))' "$version" "$platform_id")
     local dmg="$out/$dmg_name"
     echo "package: $dmg_name"
 
-    step "Test suite (in the background) and PyInstaller"
-    # -v names each test as it starts and a hung one ends the run: a killed
-    # run prints no summary, and its log would not say what had failed.
-    env QT_QPA_PLATFORM=offscreen "$py" -m pytest tests labeling_tool/tests -v --tb=short -p no:cacheprovider \
-        -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true > "$diag/pytest-$platform_id.log" 2>&1 &
-    TESTS_PID=$!
+    if [ "$MODE" = "all" ]; then
+        step "Test suite (in the background) and PyInstaller"
+        start_tests "$py" "$diag/pytest-$platform_id.log"
+    else
+        step "PyInstaller"
+    fi
     # The spec puts the version into Info.plist.
     export LT_VERSION
     bounded 2400 "PyInstaller" \
@@ -417,14 +487,13 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version"
     cat "$out/SHA256SUMS.txt"
     ls -l "$out"
 
-    step "Test suite result"
-    local tests_code=0
-    wait_bounded 1800 "the test suite" "$TESTS_PID" || tests_code=$?
-    TESTS_PID=""
-    grep -E '(FAILED|ERROR) +\[' "$diag/pytest-$platform_id.log" || true
-    tail -n 60 "$diag/pytest-$platform_id.log"
-    if [ "$tests_code" -ne 0 ]; then
-        note_problem "the test suite failed with exit code $tests_code (diag/pytest-$platform_id.log)"
+    if [ "$MODE" = "all" ]; then
+        step "Test suite result"
+        local tests_code=0
+        collect_tests "$diag/pytest-$platform_id.log" tail || tests_code=$?
+        if [ "$tests_code" -ne 0 ]; then
+            note_problem "the test suite failed with exit code $tests_code (diag/pytest-$platform_id.log)"
+        fi
     fi
 
     step "Summary"
@@ -433,7 +502,12 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version"
         printf 'The dmg was written, but:\n%s' "$PROBLEMS" >&2
         exit 1
     fi
-    echo "all checks passed"
+    if [ "$MODE" = "package" ]; then
+        # Not "all checks": whoever reads this must not take it for a tested build.
+        echo "all packaging checks passed; the test suite was not run (--skip-tests)"
+    else
+        echo "all checks passed"
+    fi
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
