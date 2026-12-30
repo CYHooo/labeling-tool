@@ -51,22 +51,15 @@ def _make_window(tmp_path, monkeypatch, *, inspection_name: str | None = "교량
 
 
 # ---------------------------------------------------------------- job info
-def test_job_info_is_two_lines_with_a_help_button(tmp_path, monkeypatch):
-    # line 1: job id and photo count (collapse button left, "?" right);
-    # line 2: the inspection name, elided at the right, full text as tooltip
+def test_the_job_line_has_a_help_button(tmp_path, monkeypatch):
+    # one line: inspection name (elided at the right, full text as tooltip),
+    # photo count, "?"  (the rest is in test_list_column.py)
     win = _make_window(tmp_path, monkeypatch)
     try:
-        head = i18n.tr("job_info_head", job=45, count=i18n.tr("photo_count", n=2))
-        assert win._lbl_job_info.full_text() == head
         assert win._lbl_job_name.full_text() == "교량 정기점검"
         assert win._lbl_job_name.toolTip() == "교량 정기점검"
+        assert win._lbl_job_count.text() == i18n.tr("photo_count", n=2)
         assert not win._btn_help.icon().isNull()
-
-        def top(w):
-            return w.mapTo(win, w.rect().topLeft())
-        assert top(win._lbl_job_name).y() > top(win._lbl_job_info).y()
-        assert abs(top(win._btn_help).y() - top(win._lbl_job_info).y()) <= 8
-        assert top(win._btn_list_collapse).x() < top(win._lbl_job_info).x() < top(win._btn_help).x()
     finally:
         win.close()
 
@@ -329,8 +322,7 @@ def test_panel_text_follows_the_language(tmp_path, monkeypatch):
             assert win._list_header.labels()[1] == i18n.tr("list_col_file")
             assert win.btn_prev.toolTip() == i18n.tr(
                 "tip_named_shortcut", name=i18n.tr("btn_prev"), shortcut="A")
-            assert win._lbl_job_info.full_text() == i18n.tr(
-                "job_info_head", job=45, count=i18n.tr("photo_count", n=2))
+            assert win._lbl_job_count.text() == i18n.tr("photo_count", n=2)
     finally:
         win.close()
 
@@ -1267,7 +1259,7 @@ def test_a_range_fetch_shows_only_those_photos(tmp_path, monkeypatch):
         assert win._range_bar.isVisible()
         assert win._lbl_range.text() == i18n.tr("list_range_label", a=2, b=4, n=3)
         assert win._btn_range_toggle.text() == i18n.tr("btn_show_all")
-        assert win._lbl_job_info.full_text().endswith(i18n.tr("photo_count_part", shown=3, total=6))
+        assert win._lbl_job_count.text().endswith(i18n.tr("photo_count_part", shown=3, total=6))
     finally:
         win.close()
 
@@ -1317,7 +1309,7 @@ def test_without_a_range_there_is_no_range_bar(tmp_path, monkeypatch):
     win = _make_window(tmp_path, monkeypatch)
     try:
         assert not win._range_bar.isVisible()
-        assert win._lbl_job_info.full_text().endswith(i18n.tr("photo_count", n=2))
+        assert win._lbl_job_count.text().endswith(i18n.tr("photo_count", n=2))
     finally:
         win.close()
 
@@ -1358,7 +1350,7 @@ def test_a_range_covering_every_local_photo_needs_no_bar(tmp_path, monkeypatch):
     try:
         assert _rows(win) == list(_SIX)
         assert not win._range_bar.isVisible()
-        assert win._lbl_job_info.full_text().endswith(i18n.tr("photo_count", n=6))
+        assert win._lbl_job_count.text().endswith(i18n.tr("photo_count", n=6))
     finally:
         win.close()
 
@@ -2191,13 +2183,13 @@ def test_refreshed_numbers_show_and_the_current_photo_stays(tmp_path, monkeypatc
     try:
         win.file_list.setCurrentRow(2)
         _settle()
-        assert win.file_list.item(1).text() == "45-2"
+        assert win.file_list.item(1).text() == "2"
         win._on_photo_refresh_done([{"timestamp": 1, "reportPhotoNum": 1},
                                     {"timestamp": 2, "reportPhotoNum": 5},
                                     {"timestamp": 3, "reportPhotoNum": 2,
                                      "surface": "wall"}])
-        assert win.file_list.item(1).text() == "45-5"
-        assert win.file_list.item(2).text() == "45-2"
+        assert win.file_list.item(1).text() == "5"
+        assert win.file_list.item(2).text() == "2"
         assert _surface(win, 2) == i18n.tr("surface_wall")
         assert Manifest.load(win._ws.manifest_path).get(_THREE[2]).report_photo_num == 2
         assert _current(win) == _THREE[2]
@@ -2233,7 +2225,7 @@ def test_a_surface_change_starts_the_refresh_in_the_background(tmp_path, monkeyp
         QThreadPool.globalInstance().waitForDone(5000)
         dmw.wait_for_derived()
         _settle()
-        assert win.file_list.item(1).text() == "45-7"
+        assert win.file_list.item(1).text() == "7"
     finally:
         win.close()
 
@@ -2293,10 +2285,10 @@ def test_an_older_refresh_result_is_ignored(tmp_path, monkeypatch):
         win._start_photo_refresh()                         # newer
         started[1].run()
         _settle()
-        assert win.file_list.item(2).text() == "45-9"
+        assert win.file_list.item(2).text() == "9"
         started[0].run()                                   # arrives late
         _settle()
-        assert win.file_list.item(2).text() == "45-9"
+        assert win.file_list.item(2).text() == "9"
         assert win._manifest.get(_THREE[2]).report_photo_num == 9
     finally:
         win.close()
@@ -2315,7 +2307,7 @@ def test_the_list_has_its_own_column_left_of_the_canvas(tmp_path, monkeypatch):
         assert splitter.widget(0) is win._list_column
         assert splitter.widget(1) is win.canvas
         tools_panel = splitter.widget(2)
-        for w in (win._lbl_job_info, win._btn_help, win._list_header, win.file_list,
+        for w in (win._lbl_job_name, win._lbl_job_count, win._btn_help, win._list_header, win.file_list,
                   win.btn_prev, win.btn_next, win.btn_save, win._range_bar):
             assert win._list_column.isAncestorOf(w), w
             assert not tools_panel.isAncestorOf(w), w
@@ -2351,7 +2343,8 @@ def test_the_list_column_fits_its_narrowest_width_in_every_language(tmp_path, mo
             _settle()
             assert column.width() == ui_builder.LIST_COLUMN_MIN_WIDTH == 200, code
             assert win._list_column_body.minimumSizeHint().width() <= column.width(), code
-            assert win._lbl_job_info.width() > 0, code
+            assert win._lbl_job_name.width() > 0, code
+            assert win._lbl_job_count.width() >= win._lbl_job_count.sizeHint().width(), code
             for btn in (win.btn_prev, win.btn_next, win.btn_save):
                 assert btn.width() >= btn.minimumSizeHint().width(), (code, btn.text())
     finally:
@@ -2501,7 +2494,6 @@ def test_clicking_anywhere_on_the_strip_expands_the_list(tmp_path, monkeypatch):
         strip = win._list_column_strip
         assert strip.cursor().shape() == Qt.PointingHandCursor
         assert strip.toolTip() == i18n.tr("list_expand_tip", shortcut="L")
-        assert not win._lbl_list_strip_icon.pixmap().isNull()      # a visible list icon
         QTest.mouseClick(strip, Qt.LeftButton, pos=QPoint(strip.width() // 2,
                                                           strip.height() - 20))
         _settle()
@@ -2696,7 +2688,7 @@ def test_the_refresh_clears_the_missing_mark(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- photo numbers follow the server
 def test_a_photo_the_server_no_longer_lists_shows_no_number(tmp_path, monkeypatch):
     # job 72: photo 2 deleted on the server, photo 3 renumbered to 2. The
-    # deleted one must not keep "45-2" beside the new "45-2".
+    # deleted one must not keep "2" beside the new "2".
     win = _three(tmp_path, monkeypatch)
     try:
         from labeling_tool.api.photos import PhotoList
@@ -2705,7 +2697,7 @@ def test_a_photo_the_server_no_longer_lists_shows_no_number(tmp_path, monkeypatc
         whole.complete = True
         win._on_photo_refresh_done(whole)
         texts = [win.file_list.item(r).text() for r in range(3)]
-        assert texts == ["45-1", "45-—", "45-2"]
+        assert texts == ["1", "—", "2"]
         assert win._manifest.get(_THREE[1]).server_missing is True
         assert win.file_list.item(1).data(ui_builder.SERVER_MISSING_ROLE)
         assert Manifest.load(win._ws.manifest_path).get(_THREE[1]).server_missing
@@ -2742,7 +2734,7 @@ def test_a_list_not_proven_whole_flags_nothing_missing(tmp_path, monkeypatch):
     try:
         win._on_photo_refresh_done([{"timestamp": 1, "reportPhotoNum": 1}])
         assert not any(e.server_missing for e in win._manifest.photos.values())
-        assert win.file_list.item(1).text() == "45-2"
+        assert win.file_list.item(1).text() == "2"
     finally:
         win.close()
 

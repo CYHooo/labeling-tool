@@ -1,6 +1,8 @@
 """Real-time photo delete (API v1.0.17): an account allowed to delete gets a
 trash button per row; a confirmed click deletes that photo on the server at
-once, and only a delete the server confirms removes the local files."""
+once. Only a delete the server confirms changes anything here: the photo
+then stays in the list, red and struck through, to be looked at only; its
+files stay on this PC, and it is never sent or counted again."""
 import cv2
 import numpy as np
 import pytest
@@ -131,44 +133,96 @@ def test_cancel_sends_nothing(tmp_path, monkeypatch, refreshes):
     win = _window(tmp_path, monkeypatch, client, _user())
     try:
         win._on_delete_clicked(1)
-        assert asked == [("45-2 stitched_2.jpg", False)]
+        assert asked == [("2 stitched_2.jpg", False)]
         assert client.deletes == [] and win._delete_worker is None
         assert len(win.image_files) == 3
     finally:
         win.close()
 
 
-def test_a_confirmed_delete_goes_to_the_server_and_off_this_pc(
+def test_a_confirmed_delete_goes_to_the_server_and_the_photo_stays_to_look_at(
         tmp_path, monkeypatch, refreshes, warnings):
     client = _Client()
     _answer(monkeypatch)
     win = _window(tmp_path, monkeypatch, client, _user())
     try:
+        assert win._lbl_job_count.text() == i18n.tr("photo_count", n=3)
         win._on_delete_clicked(1)
         assert win.file_list.item(1).data(ui_builder.DELETE_PENDING_ROLE)
         assert not win.btn_upload.isEnabled()          # no upload while deleting
         _finish(win)
         assert client.deletes == [(45, [2], "t0k")]
-        assert win.image_files == ["stitched_1.jpg", "stitched_3.jpg"]
-        assert not (win._ws.origin_dir / "stitched_2.jpg").exists()
-        assert "stitched_2.jpg" not in Manifest.load(win._ws.manifest_path).photos
+        # still listed, as a photo the server no longer has; nothing removed
+        assert win.image_files == list(_FILES)
+        row = win.file_list.item(1)
+        assert row.data(ui_builder.SERVER_MISSING_ROLE)
+        assert not row.data(ui_builder.DELETE_PENDING_ROLE)
+        assert row.text() == "—"
+        assert (win._ws.origin_dir / "stitched_2.jpg").exists()
+        assert Manifest.load(win._ws.manifest_path).get("stitched_2.jpg").server_missing
+        assert win._lbl_job_count.text() == i18n.tr("photo_count", n=2)   # not counted
         assert win.status.currentMessage() == i18n.tr(
-            "photo_deleted_status", photo="45-2 stitched_2.jpg")
+            "photo_deleted_status", photo="2 stitched_2.jpg")
         assert refreshes == [1, 1]          # on opening, then: the server renumbered
         assert win.btn_upload.isEnabled() and warnings == []
     finally:
         win.close()
 
 
-def test_deleting_the_photo_on_screen_shows_the_next_one(tmp_path, monkeypatch, refreshes):
+def test_a_row_deleted_here_looks_like_one_deleted_elsewhere(
+        tmp_path, monkeypatch, refreshes):
+    _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        win._manifest.get("stitched_3.jpg").server_missing = True   # by someone else
+        win._refresh_list_colors()
+        win._on_delete_clicked(1)
+        _finish(win)
+        roles = (ui_builder.SERVER_MISSING_ROLE, ui_builder.DELETE_PENDING_ROLE,
+                 ui_builder.MARK_ROLE)
+        here, elsewhere = win.file_list.item(1), win.file_list.item(2)
+        assert [here.data(r) for r in roles] == [elsewhere.data(r) for r in roles]
+        assert here.text() == elsewhere.text() == "—"
+    finally:
+        win.close()
+
+
+def test_the_deleted_photo_on_screen_stays_there_view_only(
+        tmp_path, monkeypatch, refreshes):
     _answer(monkeypatch)
     win = _window(tmp_path, monkeypatch, _Client(), _user())
     try:
         win.file_list.setCurrentRow(1)
         QApplication.processEvents()
+        assert not win.canvas.read_only
         win._on_delete_clicked(1)
         _finish(win)
-        assert win.image_files[win.current_idx] == "stitched_3.jpg"
+        assert win.image_files[win.current_idx] == "stitched_2.jpg"
+        assert win.canvas.read_only and not win.btn_save.isEnabled()
+        win.go_next()
+        assert not win.canvas.read_only and win.btn_save.isEnabled()
+    finally:
+        win.close()
+
+
+def test_a_deleted_photo_is_never_sent_again(tmp_path, monkeypatch, refreshes):
+    from labeling_tool.session import mask_store
+    asked = _answer(monkeypatch)
+    win = _window(tmp_path, monkeypatch, _Client(), _user())
+    try:
+        # an edit saved earlier and not uploaded yet
+        cv2.imwrite(str(win.output_dir / mask_store.mask_name("stitched_2.jpg")),
+                    np.zeros((8, 8), np.uint8))
+        win._refresh_list_colors()
+        assert win._pending_upload_count() == 1
+        win._on_delete_clicked(1)
+        _finish(win)
+        assert win._pending_upload_count() == 0
+        assert [fn for fn in win._edited_filenames()
+                if not win._manifest.get(fn).server_missing] == []
+        assert win.file_list.item(1).data(ui_builder.MARK_ROLE) is None
+        win._on_delete_clicked(1)                       # no second delete either
+        assert len(asked) == 1
     finally:
         win.close()
 
@@ -216,7 +270,8 @@ def test_a_photo_already_gone_counts_as_deleted(tmp_path, monkeypatch, refreshes
     try:
         win._on_delete_clicked(1)
         _finish(win)
-        assert "stitched_2.jpg" not in win.image_files
+        assert win._manifest.get("stitched_2.jpg").server_missing is True
+        assert win.file_list.item(1).text() == "—"
     finally:
         win.close()
 
@@ -308,7 +363,7 @@ def test_a_photo_gone_from_the_server_has_no_delete(tmp_path, monkeypatch, refre
     try:
         win._manifest.get("stitched_2.jpg").server_missing = True
         win._refresh_list_colors()
-        assert win.file_list.item(1).text() == "45-—"
+        assert win.file_list.item(1).text() == "—"
         win._on_delete_clicked(1)
         assert asked == []
     finally:
@@ -371,36 +426,25 @@ def test_the_list_trash_works_but_not_on_a_row_gone_from_the_server(
         win.close()
 
 
-def test_the_deleted_photo_on_screen_is_never_saved_back(tmp_path, monkeypatch, refreshes):
+def test_unsaved_work_on_the_deleted_photo_is_kept_on_this_pc_and_not_counted(
+        tmp_path, monkeypatch, refreshes):
+    """As with a photo someone else deleted while it was on screen
+    (test_read_only_photo.py): what was drawn stays here, nothing is sent."""
+    from labeling_tool.session import mask_store
     _answer(monkeypatch)
     win = _window(tmp_path, monkeypatch, _Client(), _user())
     try:
         win.file_list.setCurrentRow(1)
         QApplication.processEvents()
-        win._edited["stitched_2.jpg"] = True          # unsaved edit on screen
+        win.canvas.layers[2][2:5, 2:5] = 255
+        win._on_mask_edited()                          # an unsaved edit on screen
         win._on_delete_clicked(1)
         _finish(win)
-        from labeling_tool.session import mask_store
-        name = mask_store.mask_name("stitched_2.jpg")
-        for folder in (win.output_dir, win.highlight_dir, win.repair15_dir):
-            assert not (folder / name).exists()
-        assert not (win.output_dir / mask_store.bbox_name("stitched_2.jpg")).exists()
-    finally:
-        win.close()
-
-
-def test_a_late_derived_mask_of_a_deleted_photo_leaves_no_file(
-        tmp_path, monkeypatch, refreshes):
-    _answer(monkeypatch)
-    win = _window(tmp_path, monkeypatch, _Client(), _user())
-    try:
-        win._on_delete_clicked(1)
-        _finish(win)
-        from labeling_tool.session import mask_store
-        name = mask_store.mask_name("stitched_2.jpg")
-        (win.highlight_dir / name).write_bytes(b"late")   # the worker wrote it
-        win._on_derived_ready("stitched_2.jpg", None, None)
-        assert not (win.highlight_dir / name).exists()
+        win.go_next()
+        saved = cv2.imread(str(win.output_dir / mask_store.mask_name("stitched_2.jpg")),
+                           cv2.IMREAD_UNCHANGED)
+        assert saved is not None and (saved[2:5, 2:5] == 2).all()
+        assert win._pending_upload_count() == 0
     finally:
         win.close()
 
@@ -431,8 +475,9 @@ def test_rows_changing_during_the_delete_hit_only_the_target(tmp_path, monkeypat
         assert not win.file_list.item(1 - row).data(ui_builder.DELETE_PENDING_ROLE)
         gate.set()
         _finish(win)
-        assert win.image_files == ["stitched_3.jpg"]
-        assert (win._ws.origin_dir / "stitched_3.jpg").exists()
+        assert win.image_files == ["stitched_2.jpg", "stitched_3.jpg"]
+        assert win._manifest.get("stitched_2.jpg").server_missing is True
+        assert not win._manifest.get("stitched_3.jpg").server_missing
     finally:
         gate.set()
         win.close()
@@ -476,22 +521,5 @@ def test_an_unclear_result_fetches_the_list_again(tmp_path, monkeypatch, refresh
         win._on_delete_clicked(1)
         _finish(win)
         assert len(refreshes) == before + 1
-    finally:
-        win.close()
-
-
-def test_a_locked_photo_file_stays_listed_as_gone(tmp_path, monkeypatch, refreshes):
-    _answer(monkeypatch)
-    win = _window(tmp_path, monkeypatch, _Client(), _user())
-    try:
-        real = win._ws.remove_photo_files
-        monkeypatch.setattr(win._ws, "remove_photo_files",
-                            lambda fn, ts: [])           # nothing could be removed
-        win._on_delete_clicked(1)
-        _finish(win)
-        assert "stitched_2.jpg" in win.image_files
-        assert win._manifest.get("stitched_2.jpg").server_missing is True
-        assert win.file_list.item(1).text() == "45-—"
-        del real
     finally:
         win.close()

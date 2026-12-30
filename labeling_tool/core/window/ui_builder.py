@@ -5,8 +5,9 @@ attaches them as attributes on the window, wires signal connections, and
 returns the widget so build_list_column / build_side_panel can lay them out.
 
 Left column (build_list_column), collapsible to a thin strip:
-    job line (collapse button, job id, inspection name, photo count; "?")
+    job line (inspection name, photo count; "?")
     image list with a column header, then previous / next photo / save
+    the collapse button, at the middle of the column's right edge
 Right panel (build_side_panel):
     edit tools: 2x2 tool picker (the selected tool = the mode), its how-to
     and options; then display toggles and the scale
@@ -47,6 +48,8 @@ _GROUP_SPACING = 6
 LIST_COLUMN_MIN_WIDTH = 200
 LIST_COLUMN_MAX_WIDTH = 640
 LIST_COLUMN_STRIP_WIDTH = 24
+# The bar at the expanded column's right edge that holds the collapse button.
+LIST_COLUMN_EDGE_WIDTH = 12
 LIST_COLUMN_SHORTCUT = "L"
 
 # Item data role holding the dim second part of an image-list row (the file
@@ -67,9 +70,8 @@ _MARKS = {"uploaded": ("✓", QColor(92, 200, 122)),
 SURFACE_ROLE = Qt.UserRole + 3
 SURFACE_EDITED_ROLE = Qt.UserRole + 4
 DELETE_PENDING_ROLE = Qt.UserRole + 5
-# The photo is no longer on the server (removed there by other means): the
-# row shows "서버에 없음" in grey after its file name (with or without a
-# delete column), and is never drawn as a pending delete.
+# The photo is no longer on the server (deleted here or by someone else):
+# the whole row is red and struck through, with or without a delete column.
 SERVER_MISSING_ROLE = Qt.UserRole + 6
 _SURFACE_EDITED_COLOR = QColor("#e0a040")
 _DELETE_COLOR = QColor("#e05a5a")
@@ -87,12 +89,23 @@ def elide_file_name(metrics: QFontMetrics, name: str, width: int) -> str:
     return metrics.elidedText(name, Qt.ElideLeft, max(width, 0))
 
 
+def row_look(missing: bool, pending: bool, selected: bool) -> tuple[QColor | None, bool]:
+    """(text colour, struck through) of a list row. A photo deleted on the
+    server, or being deleted right now, is red and struck through in every
+    column; the selected row keeps the highlight's white text. None = the
+    item's own colour."""
+    gone = missing or pending
+    if selected:
+        return _SELECTED_TEXT_COLOR, gone
+    return (_DELETE_COLOR if gone else None), gone
+
+
 def layout_pending_row(name_metrics: QFontMetrics, label_metrics: QFontMetrics,
                        name: str, label: str, width: int) -> tuple[str, int]:
-    """(name to draw, x of the label text) for a row with a label after its
-    name: photo_deleting_label (being deleted) or server_missing_label. The label always wins: when the name has no room for more
-    than "…" it is left out, so the label never slides under the trash
-    button."""
+    """(name to draw, x of the label text) for a row being deleted, which
+    has photo_deleting_label after its name. The label always wins: when the
+    name has no room for more than "…" it is left out, so the label never
+    slides under the trash button."""
     room = width - label_metrics.horizontalAdvance(label) - _PART_GAP
     shown = elide_file_name(name_metrics, name, max(room, 0))
     if not shown or shown == "…":
@@ -129,9 +142,10 @@ class TwoPartItemDelegate(QStyledItemDelegate):
                      release are swallowed as well: otherwise a shaky click
                      starts a drag-selection that switches the photo.
                      DELETE_PENDING_ROLE rows (being deleted) are drawn red
-                     with the file name struck through; SERVER_MISSING_ROLE rows show a
-                     grey server_missing_label in that label's place
-                     (and are never drawn as pending)."""
+                     and struck through, with photo_deleting_label after the
+                     name.
+    SERVER_MISSING_ROLE rows are red and struck through as well (row_look),
+    whatever the columns."""
 
     delete_clicked = pyqtSignal(int)
 
@@ -231,11 +245,15 @@ class TwoPartItemDelegate(QStyledItemDelegate):
         painter.save()
         painter.setFont(option.font)
         selected = bool(option.state & QStyle.State_Selected)
-        # "서버에 없음" shows with or without the trash column (the Viewer
-        # list has none since deleting photos was taken out, 2026-10-15)
         missing = bool(index.data(SERVER_MISSING_ROLE))
         pending = (self.delete_width > 0 and not missing
                    and bool(index.data(DELETE_PENDING_ROLE)))
+        look_colour, struck = row_look(missing, pending, selected)
+        if struck:
+            # every column of the row, the number included
+            row_font = QFont(option.font)
+            row_font.setStrikeOut(True)
+            painter.setFont(row_font)
         if self.mark_width:
             kind = index.data(MARK_ROLE)
             mark = _MARKS.get(kind)
@@ -257,12 +275,8 @@ class TwoPartItemDelegate(QStyledItemDelegate):
             rect.setRight(min(rect.right(), self._delete_rect(option.rect).left() - 2))
         # initStyleOption copied the item's status colour into palette Text;
         # a selected row is white on the highlight, as the stylesheet had it.
-        if selected:
-            text_colour = _SELECTED_TEXT_COLOR
-        elif pending:
-            text_colour = _DELETE_COLOR
-        else:
-            text_colour = option.palette.color(QPalette.Text)
+        text_colour = (look_colour if look_colour is not None
+                       else option.palette.color(QPalette.Text))
         painter.setPen(text_colour)
         primary_width = max(option.fontMetrics.horizontalAdvance(primary),
                             self._primary_width)
@@ -271,7 +285,7 @@ class TwoPartItemDelegate(QStyledItemDelegate):
 
         if self.surface_width:
             surface = index.data(SURFACE_ROLE) or ""
-            if selected or pending:
+            if selected or struck:
                 painter.setPen(text_colour)
             elif index.data(SURFACE_EDITED_ROLE):
                 painter.setPen(_SURFACE_EDITED_COLOR)
@@ -294,28 +308,27 @@ class TwoPartItemDelegate(QStyledItemDelegate):
             small.setPointSizeF(max(option.font.pointSizeF() - 1.5, 6.0))
         else:                                   # pixel-sized font
             small.setPixelSize(max(option.font.pixelSize() - 2, 8))
-        if pending or missing:
-            label = i18n.tr("photo_deleting_label" if pending else "server_missing_label")
-            name_font = QFont(small)
-            name_font.setStrikeOut(pending)
-            painter.setFont(name_font)
-            if pending:
-                painter.setPen(text_colour)
-            else:
-                painter.setPen(_SECONDARY_SELECTED_COLOR if selected
-                               else _SECONDARY_COLOR)
+        small.setStrikeOut(struck)
+        painter.setFont(small)
+        if struck:
+            painter.setPen(text_colour)
+        else:
+            painter.setPen(_SECONDARY_SELECTED_COLOR if selected
+                           else _SECONDARY_COLOR)
+        if pending:
+            label_font = QFont(small)
+            label_font.setStrikeOut(False)      # "삭제 중…" itself reads plain
+            label = i18n.tr("photo_deleting_label")
             elided, label_offset = layout_pending_row(
-                painter.fontMetrics(), QFontMetrics(small), secondary, label, rest.width())
+                painter.fontMetrics(), QFontMetrics(label_font), secondary, label,
+                rest.width())
             painter.drawText(rest, Qt.AlignLeft | Qt.AlignVCenter, elided)
-            painter.setFont(small)
+            painter.setFont(label_font)
             label_x = rest.left() + label_offset
             painter.drawText(QRect(label_x, rest.top(), max(rest.right() - label_x + 1, 0),
                                    rest.height()),
                              Qt.AlignLeft | Qt.AlignVCenter, label)
         else:
-            painter.setFont(small)
-            painter.setPen(_SECONDARY_SELECTED_COLOR if selected
-                           else _SECONDARY_COLOR)
             elided = elide_file_name(painter.fontMetrics(), secondary, rest.width())
             painter.drawText(rest, Qt.AlignLeft | Qt.AlignVCenter, elided)
 
@@ -452,38 +465,25 @@ def _checkable(button: QPushButton, height: int = 32) -> QPushButton:
 
 
 def build_job_info_row(window: "MainWindow") -> QWidget:
-    """Two lines: the list column's collapse button, the job id and photo
-    count, and the shortcut-help button; under them the inspection name
-    (elided at the right, full text in the tooltip).
-    The text comes from window._refresh_job_info()."""
+    """One line: the inspection name (elided at the right, full text in the
+    tooltip), the photo count, and the help button. The job id is not shown:
+    users know a job by its name. The text comes from
+    window._refresh_job_info()."""
     block = QWidget()
-    outer = QVBoxLayout(block)
-    outer.setContentsMargins(0, 0, 0, 0)
-    outer.setSpacing(0)
-    row = QHBoxLayout()
+    row = QHBoxLayout(block)
     row.setContentsMargins(0, 0, 0, 0)
-    window._btn_list_collapse = QToolButton()
-    window._btn_list_collapse.setObjectName("listCollapse")
-    window._btn_list_collapse.setIcon(icons.icon("chevron-left"))
-    window._btn_list_collapse.setAutoRaise(True)
-    window._btn_list_collapse.clicked.connect(window._collapse_list_column)
-    window._lbl_job_info = ElidedLabel()
-    window._lbl_job_info.setObjectName("jobInfoLine")
+    window._lbl_job_name = ElidedLabel()
+    window._lbl_job_name.setObjectName("jobNameLine")
+    window._lbl_job_count = QLabel()
+    window._lbl_job_count.setObjectName("jobCountLine")
     window._btn_help = QToolButton()
     window._btn_help.setIcon(icons.icon("circle-help"))
     window._btn_help.setAutoRaise(True)
     window._btn_help.setToolTip(window.tr_("group_hint"))
     window._btn_help.clicked.connect(window._show_help)
-    row.addWidget(window._btn_list_collapse)
-    row.addWidget(window._lbl_job_info, 1)
+    row.addWidget(window._lbl_job_name, 1)
+    row.addWidget(window._lbl_job_count)
     row.addWidget(window._btn_help)
-    outer.addLayout(row)
-    window._lbl_job_name = ElidedLabel()
-    window._lbl_job_name.setObjectName("jobNameLine")
-    # under the job id: indented past the collapse button
-    window._lbl_job_name.setContentsMargins(
-        window._btn_list_collapse.sizeHint().width() + row.spacing(), 0, 0, 0)
-    outer.addWidget(window._lbl_job_name)
     window._refresh_job_info()
     return block
 
@@ -840,11 +840,27 @@ def build_display_group(window: "MainWindow") -> QGroupBox:
     return window._grp_display
 
 
+def _caret_button(name: str, icon_name: str, on_click) -> QToolButton:
+    """A collapse / expand button: a small filled triangle."""
+    button = QToolButton()
+    button.setObjectName(name)
+    button.setIcon(icons.icon(icon_name))
+    button.setIconSize(QSize(10, 10))
+    button.setFixedSize(LIST_COLUMN_EDGE_WIDTH, 44)
+    button.setAutoRaise(True)
+    button.setCursor(Qt.PointingHandCursor)
+    button.setFocusPolicy(Qt.NoFocus)           # keys stay with the canvas
+    button.clicked.connect(on_click)
+    return button
+
+
 def build_list_column(window: "MainWindow") -> QWidget:
-    """The left column: job line and image list + navigation, or, while
-    collapsed, a strip with only the expand button. MainWindow switches
-    between the two (_collapse_list_column / _expand_list_column) and
-    keeps the column's width."""
+    """The left column: job line and image list + navigation, with the
+    collapse button in a bar at the middle of its right edge; or, while
+    collapsed, a strip with only the expand button, at the middle too.
+    MainWindow switches between the two (_collapse_list_column /
+    _expand_list_column) and keeps the column's width. The bar belongs to
+    the column, so the splitter handle right of it still drags."""
     column = QWidget()
     column.setObjectName("listColumn")
     outer = QHBoxLayout(column)
@@ -854,7 +870,7 @@ def build_list_column(window: "MainWindow") -> QWidget:
     body = QWidget()
     body_layout = QVBoxLayout(body)
     body_layout.setSpacing(8)
-    body_layout.setContentsMargins(6, 8, 4, 6)
+    body_layout.setContentsMargins(6, 8, 0, 6)
     window._btn_back_to_jobs = QPushButton(window.tr_("btn_back_to_jobs"))
     window._btn_back_to_jobs.setIcon(icons.icon("arrow-left"))
     window._btn_back_to_jobs.setFocusPolicy(Qt.NoFocus)     # keys stay with the canvas
@@ -864,30 +880,34 @@ def build_list_column(window: "MainWindow") -> QWidget:
     body_layout.addWidget(build_list_group(window), stretch=1)
     outer.addWidget(body)
 
+    edge = QWidget()
+    edge.setObjectName("listEdge")
+    edge.setFixedWidth(LIST_COLUMN_EDGE_WIDTH)
+    edge_layout = QVBoxLayout(edge)
+    edge_layout.setContentsMargins(0, 0, 0, 0)
+    window._btn_list_collapse = _caret_button(
+        "listCollapse", "caret-left-fill", window._collapse_list_column)
+    edge_layout.addStretch(1)
+    edge_layout.addWidget(window._btn_list_collapse)
+    edge_layout.addStretch(1)
+    outer.addWidget(edge)
+
     strip = ClickableStrip()
     strip.setObjectName("listStrip")
     strip.clicked.connect(window._expand_list_column)
     strip_layout = QVBoxLayout(strip)
-    strip_layout.setContentsMargins(0, 8, 0, 0)
-    strip_layout.setSpacing(6)
-    window._btn_list_expand = QToolButton()
-    window._btn_list_expand.setObjectName("listExpand")
-    window._btn_list_expand.setIcon(icons.icon("chevron-right", primary=True))
-    window._btn_list_expand.setIconSize(QSize(16, 16))
-    window._btn_list_expand.setAutoRaise(True)
-    window._btn_list_expand.setCursor(Qt.PointingHandCursor)
-    window._btn_list_expand.clicked.connect(window._expand_list_column)
-    window._lbl_list_strip_icon = QLabel()
-    window._lbl_list_strip_icon.setPixmap(icons.icon("list", primary=True).pixmap(16, 16))
-    window._lbl_list_strip_icon.setAlignment(Qt.AlignHCenter)
+    strip_layout.setContentsMargins(0, 0, 0, 0)
+    window._btn_list_expand = _caret_button(
+        "listExpand", "caret-right-fill", window._expand_list_column)
+    strip_layout.addStretch(1)
     strip_layout.addWidget(window._btn_list_expand, 0, Qt.AlignHCenter)
-    strip_layout.addWidget(window._lbl_list_strip_icon, 0, Qt.AlignHCenter)
     strip_layout.addStretch(1)
     strip.setVisible(False)
     outer.addWidget(strip)
 
     window._list_column = column
     window._list_column_body = body
+    window._list_column_edge = edge
     window._list_column_strip = strip
     column.setMinimumWidth(LIST_COLUMN_MIN_WIDTH)
     column.setMaximumWidth(LIST_COLUMN_MAX_WIDTH)

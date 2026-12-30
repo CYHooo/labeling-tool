@@ -216,15 +216,13 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Job info + list rows (overridden by the Viewer window, which knows the job)
     # ------------------------------------------------------------------
-    def _job_info(self) -> tuple[str, str]:
-        """(job id, inspection name) shown above the image list."""
-        return "—", "—"
+    def _job_name(self) -> str:
+        """The inspection name shown above the image list."""
+        return "—"
 
     def _refresh_job_info(self):
-        job_id, inspection = self._job_info()
-        self._lbl_job_info.set_full_text(self.tr_(
-            "job_info_head", job=job_id, count=self._photo_count_text()))
-        self._lbl_job_name.set_full_text(inspection)
+        self._lbl_job_name.set_full_text(self._job_name())
+        self._lbl_job_count.setText(self._photo_count_text())
 
     def _photo_count_text(self) -> str:
         """Photo count in the job line. Overridable."""
@@ -1041,6 +1039,7 @@ class MainWindow(QMainWindow):
         # expanding comes back to it.
         self._list_collapsed = True
         self._list_column_body.setVisible(False)
+        self._list_column_edge.setVisible(False)
         self._list_column_strip.setVisible(True)
         self._list_column.setFixedWidth(LIST_COLUMN_STRIP_WIDTH)
         self._set_list_handle_enabled(False)
@@ -1053,6 +1052,7 @@ class MainWindow(QMainWindow):
         self._list_collapsed = False
         self._list_column_strip.setVisible(False)
         self._list_column_body.setVisible(True)
+        self._list_column_edge.setVisible(True)
         self._list_column.setMinimumWidth(LIST_COLUMN_MIN_WIDTH)
         self._list_column.setMaximumWidth(LIST_COLUMN_MAX_WIDTH)
         self._set_list_handle_enabled(True)

@@ -189,7 +189,16 @@ STYLESHEET_TEMPLATE = """
         }
         QFrame#listStrip { background-color: #1f2329; border: none; }
         QFrame#listStrip:hover { background-color: #2c313a; }
-        QLabel#jobNameLine { color: #9ea3aa; }
+        QLabel#jobNameLine { font-weight: 600; }
+        QLabel#jobCountLine { color: #9ea3aa; }
+        /* the collapse / expand carets at the middle of the list's edge */
+        QToolButton#listCollapse, QToolButton#listExpand {
+            border: none; border-radius: 3px; padding: 0;
+            background-color: #2c313a;
+        }
+        QToolButton#listCollapse:hover, QToolButton#listExpand:hover {
+            background-color: #3a4048;
+        }
         /* 촬영면 row: narrow buttons so the row fits the 340 px panel; a value
            changed here is amber, like the hand-measured scale */
         QPushButton#surfaceButton { padding: 2px 4px; min-height: 20px; }
