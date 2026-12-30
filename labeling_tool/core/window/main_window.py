@@ -1,5 +1,6 @@
 """MainWindow class — application orchestration and state management."""
 
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -19,11 +20,12 @@ from labeling_tool.core import i18n
 from labeling_tool.core import settings as ui_settings
 from labeling_tool.core.i18n import key_names, tr, language_manager
 from labeling_tool.core.mask_io import load_origin_and_layers
+from labeling_tool.core.derived_masks import outer_contours
 from labeling_tool.core.mask_codec import encode_layers
 from labeling_tool.core.classes import ClassRegistry, CRACK_ID, SPALLING_ID
 from labeling_tool.core.canvas import ImageCanvas
 from labeling_tool.core.bbox import (
-    ScaleTracker, save_bboxes, load_bboxes, load_scale_info,
+    ScaleTracker, bboxes_from_contours, save_bboxes, load_bboxes, load_scale_info,
     scale_from_two_points, MARKER_PHYSICAL_CM,
 )
 from labeling_tool.session import mask_store
@@ -91,7 +93,14 @@ class MainWindow(QMainWindow):
         self._derived_signals = DerivedMaskSignals()
         self._derived_signals.done.connect(self._on_derived_ready)
         self._chk_show_repair15.setChecked(True)   # 15cm contour on by default
-        self._offer_refit_for: str | None = None   # filename awaiting silent bbox refit
+        # Repair areas are fitted to the 15 cm contour, which is computed in
+        # the background after a save. Photos whose mask changed after their
+        # areas were last fitted or set by hand (_refit_wanted), those whose
+        # changed mask is saved but not fitted yet (_refit_due), and how many
+        # background jobs each photo still has.
+        self._refit_wanted: set[str] = set()
+        self._refit_due: set[str] = set()
+        self._derived_running: Counter[str] = Counter()
 
         if self.origin_dir is not None:
             self._load_data()
@@ -451,6 +460,7 @@ class MainWindow(QMainWindow):
         # discarded edits back.
         self._show_image(self.current_idx, force_reload=True)
         self.canvas.record_external_change(before)
+        self._refit_wanted.discard(filename)
         self._edited.pop(filename, None)
         self._refresh_list_colors()
         self.status.showMessage(self.tr_("brush_reset"))
@@ -526,10 +536,9 @@ class MainWindow(QMainWindow):
             snap = {c: m.copy() for c, m in layers.items()}
             scale = self.current_scale or 0.0
             if async_derived:
-                # Offer to re-fit bboxes from the new 15cm contour only when the
-                # mask actually changed and bboxes already exist.
-                if mask_dirty and self.canvas.bbox_interaction.boxes:
-                    self._offer_refit_for = filename
+                if filename in self._refit_wanted:
+                    self._refit_wanted.discard(filename)
+                    self._refit_due.add(filename)
                 self._dispatch_derived(filename, snap, scale)
             else:
                 from labeling_tool.core.derived_masks import generate_derived_layers
@@ -546,6 +555,11 @@ class MainWindow(QMainWindow):
                 hi, r15 = generate_derived_layers(snap, scale, hi_path, r15_path)
                 self.canvas.set_highlight(hi)
                 self.canvas.set_repair15(r15)
+                if r15 is not None and self._refit_needed(filename):
+                    self.canvas.bbox_interaction.boxes = bboxes_from_contours(
+                        self.canvas.repair15_contours)
+                self._refit_wanted.discard(filename)
+                self._refit_due.discard(filename)
 
         # ----- 2. BBox JSON -----
         bbox_path = self.output_dir / mask_store.bbox_name(filename)
@@ -679,15 +693,15 @@ class MainWindow(QMainWindow):
                    if self.highlight_dir is not None else None)
         r15_path = (str(self.repair15_dir / mask_store.mask_name(filename))
                     if self.repair15_dir is not None else None)
+        self._derived_running[filename] += 1
         start_derived(DerivedMaskRunnable(
             layers=layers, px_per_cm=scale,
             highlight_path=hi_path, repair15_path=r15_path,
             token=filename, signals=self._derived_signals))
 
     def _maybe_auto_bbox(self, token: str) -> None:
-        """Auto-fit bboxes from the current 15cm contour: silently when there are
-        none, and (on a mask-edit regeneration) silently re-fit all from the new
-        15cm. Plain loads/switches keep the saved bboxes untouched.
+        """Fit bboxes from the current 15cm contour when the photo has none.
+        A changed mask is _apply_refit's business.
 
         The fit counts as an edit only for a photo with a saved mask: its
         boxes must reach the JSON an upload reads. For an untouched photo it
@@ -698,30 +712,77 @@ class MainWindow(QMainWindow):
         contours = self.canvas.repair15_contours
         if not contours:
             return
-        from labeling_tool.core.bbox import bboxes_from_contours
+        if self.canvas.bbox_interaction.boxes:
+            return
         new_boxes = bboxes_from_contours(contours)
         if not new_boxes:
             return
-        # No bboxes yet -> fit. Mask was just edited (flag set) -> refit all.
-        # Otherwise (plain load) leave the existing bboxes as they are.
-        if self.canvas.bbox_interaction.boxes and self._offer_refit_for != token:
-            return
-        self._offer_refit_for = None
         self.canvas.bbox_interaction.boxes = new_boxes
         if self._has_labeling_file(token):
             self._mark_bbox_edited()
         self.canvas.update()
 
     def _on_derived_ready(self, token: str, hi, r15):
-        """Refresh the canvas overlays from a background derived-mask result,
-        but only if that image is still on screen (else the file is written
-        and we skip the stale overlay)."""
-        if self.current_idx < 0:
-            return
-        if token == self.image_files[self.current_idx]:
+        """A background derived-mask result: refresh the canvas overlays if
+        that image is still on screen, and fit the repair areas of a changed
+        mask wherever the user is by now."""
+        self._derived_running[token] -= 1
+        on_screen = self._on_screen(token)
+        if on_screen:
             self.canvas.set_highlight(hi)
             self.canvas.set_repair15(r15)
+        if token in self._refit_due:
+            # An older job's result says nothing about the mask saved last.
+            if self._derived_running[token] <= 0:
+                self._apply_refit(token, r15)
+        elif on_screen:
             self._maybe_auto_bbox(token)
+
+    def _on_screen(self, filename: str) -> bool:
+        return (0 <= self.current_idx < len(self.image_files)
+                and self.image_files[self.current_idx] == filename)
+
+    def _refit_needed(self, filename: str) -> bool:
+        return filename in self._refit_wanted or filename in self._refit_due
+
+    def _apply_refit(self, filename: str, r15) -> None:
+        """Fit the repair areas to `r15`, made from the photo's saved mask,
+        and write them into its JSON -- what an upload counts. No contour is
+        a result too: an erased mask has no areas."""
+        self._refit_due.discard(filename)
+        if r15 is None:
+            return                      # no scale: areas cannot be fitted
+        boxes = bboxes_from_contours(outer_contours(r15))
+        if self._on_screen(filename):
+            self.canvas.bbox_interaction.boxes = boxes
+            self.canvas.update()
+        path = self.output_dir / mask_store.bbox_name(filename)
+        if not path.exists():
+            return                      # deleted meanwhile
+        info = load_scale_info(path)
+        try:
+            save_bboxes(path, filename, boxes, info["scale"], info["source"],
+                        scale_points=info["points"])
+        except OSError as exc:          # callers are Qt slots: never raise
+            self.status.showMessage(str(exc))
+
+    def _finish_refits(self) -> None:
+        """Fit every saved mask that is still waiting for it, now: before an
+        upload reads the areas and before the window goes away."""
+        if not self._refit_due:
+            return
+        import cv2 as _cv2
+        from labeling_tool.ui.derived_mask_worker import wait_for_derived
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            wait_for_derived()
+            for filename in sorted(self._refit_due):
+                path = (self.repair15_dir / mask_store.mask_name(filename)
+                        if self.repair15_dir is not None else None)
+                self._apply_refit(filename, _cv2.imread(str(path), _cv2.IMREAD_UNCHANGED)
+                                  if path is not None and path.exists() else None)
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _on_brush_save(self):
         """S / Ctrl+S / the save button: what is still unconfirmed (a SAM
@@ -739,6 +800,7 @@ class MainWindow(QMainWindow):
         if self.current_idx < 0:
             return
         filename = self.image_files[self.current_idx]
+        self._refit_wanted.add(filename)
         if not self._edited.get(filename):
             self._edited[filename] = True
             self._refresh_list_colors()
@@ -799,6 +861,9 @@ class MainWindow(QMainWindow):
         if self.current_idx < 0 or self.canvas.read_only:
             return      # boxes fitted for display are not an edit there
         fname = self.image_files[self.current_idx]
+        # what the user sets stays until the mask changes again
+        self._refit_wanted.discard(fname)
+        self._refit_due.discard(fname)
         if not self._bbox_edited.get(fname):
             self._bbox_edited[fname] = True
 
@@ -1113,9 +1178,6 @@ class MainWindow(QMainWindow):
 
         self.current_idx = idx
         self._apply_read_only()
-        # A pending refit offer is only meaningful for an in-place save; drop it
-        # on navigation so a deferred async result can't pop the dialog on return.
-        self._offer_refit_for = None
         self.canvas.set_image_layers(origin, layers)
 
         # ----- derived-mask overlays (read saved files; else clear) -----
@@ -1314,6 +1376,7 @@ class MainWindow(QMainWindow):
             self._confirm_pending_edits()
         self._save_all_artifacts(silent=True, only_if_edited=True,
                                  async_derived=False)
+        self._finish_refits()
         self._disconnect_language_manager()
         self._save_list_column_state()
         super().closeEvent(event)

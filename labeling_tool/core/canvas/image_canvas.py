@@ -8,6 +8,7 @@ from PyQt5.QtGui import QPainter, QPen, QColor, QBrush, QPixmap
 
 from labeling_tool.core.constants import BRUSH_DEFAULT_SIZE
 from labeling_tool.core.classes import ClassRegistry, CRACK_ID, SPALLING_ID
+from labeling_tool.core.derived_masks import outer_contours
 from labeling_tool.core.qt_utils import numpy_to_qpixmap
 from labeling_tool.core.canvas.viewport import Viewport
 from labeling_tool.core.canvas.overlay_painter import paint_layer_overlays
@@ -566,10 +567,7 @@ class ImageCanvas(QWidget):
         if arr is None:
             self.repair15_contours = None
         else:
-            binu = (arr > 0).astype(np.uint8)
-            cnts, _ = cv2.findContours(
-                binu, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            self.repair15_contours = list(cnts) if cnts else None
+            self.repair15_contours = outer_contours(arr) or None
         self.update()
 
     # ------------------------------------------------------------------

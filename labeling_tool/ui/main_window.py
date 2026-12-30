@@ -870,6 +870,7 @@ class ViewerMainWindow(CoreMainWindow):
             if notice:
                 self.status.showMessage(notice)
         self._save_all_artifacts(silent=True, only_if_edited=True)
+        self._finish_refits()
         # Surface changes of the listed photos ride along (a range view
         # sends only its photos'); a photo the server no longer has sends
         # nothing. Deletes are never sent: deleting photos was taken out of

@@ -94,15 +94,15 @@ def test_repair_areas_refitted_after_a_mask_edit_are_saved(make_win):
 
 
 def test_repair_areas_fitted_on_return_to_a_labeled_photo_are_saved(make_win):
-    """Edit, leave without S, come back: the fit missed the first save, and
-    an upload reads the boxes from the JSON -- it must not send zero."""
-    from labeling_tool.core.bbox.io import load_bboxes
+    """A labeled photo whose JSON has no areas, as v0.2.27 and older left it
+    after a quick switch: seen again, it is fitted, saved and sent again."""
+    from labeling_tool.core.bbox.io import load_bboxes, save_bboxes
     win = make_win(synced=_FILES)
     win.canvas.bbox_interaction.boxes = []
     win._on_mask_edited()
     path = win.output_dir / mask_store.bbox_name(_FILES[0])
     win.go_next(); _settle()
-    assert load_bboxes(path) == []
+    save_bboxes(path, _FILES[0], [], 1.0, "server")
     win._manifest.get(_FILES[0]).synced = True        # uploaded with no boxes
     win.go_prev(); _settle()
     win._save_all_artifacts(silent=True, only_if_edited=True)   # what an upload does
