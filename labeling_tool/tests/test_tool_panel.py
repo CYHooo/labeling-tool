@@ -9,6 +9,7 @@ from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QCheckBox, QLabel, QMessageBox
 
+from labeling_tool.core.i18n.key_names import platform_key_names
 from labeling_tool.core import classes as C
 from labeling_tool.core import i18n
 from labeling_tool.core.bbox import save_bboxes
@@ -344,7 +345,7 @@ def test_the_help_dialog_explains_every_tool_in_a_larger_font(make_win):
         text = _plain(win._lbl_hint)
         for word in ("채우기 (G)", "AI 자동 선택", "AI 결과로 되돌리기", "종류", "임시 저장",
                      "보수 구역 (X)", "브러시 (B)", "Ctrl+Z", "Enter", "Esc", "Del"):
-            assert word in text, word
+            assert platform_key_names(word) in text, word
         assert "SAM" not in text and "카테고리" not in text
         assert win._lbl_hint.fontInfo().pixelSize() >= 13          # it was 10
         # the bottom line still says what the AI selection computes on

@@ -410,8 +410,8 @@ def test_the_test_workflow_builds_and_publishes_nothing():
 # show is then the plumbing between the steps, not the steps.
 
 rehearsal = pytest.mark.skipif(
-    os.name == "nt" or shutil.which("bash") is None or shutil.which("sha256sum") is None,
-    reason="runs the workflow's bash steps with GNU tools")
+    not sys.platform.startswith("linux") or shutil.which("bash") is None,
+    reason="these steps run on Ubuntu, with GNU sed and sha256sum")
 
 FAKE_GH = """#!/bin/bash
 # gh api <path>: answers from files, as GitHub answered for this repository.
