@@ -142,7 +142,6 @@ def test_no_log_or_an_unreadable_one_changes_nothing(tmp_path):
 def test_opening_an_old_local_job_restores_and_saves_the_logged_range(monkeypatch, tmp_path):
     from labeling_tool.ui import login_dialog as ld
     monkeypatch.setattr(ld, "load_config", lambda: {"apiKey": "k"})
-    monkeypatch.setattr(ld, "save_config", lambda base, key: None)
     monkeypatch.setattr(ld, "DEFAULT_DATA_ROOT", tmp_path)
     monkeypatch.setattr(ld, "attach_session_log", lambda *a: None)
     job = tmp_path / "session_95"
@@ -168,7 +167,6 @@ def _fetch_dialog(monkeypatch, tmp_path, nums=range(1, 11)):
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path / "settings")
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     monkeypatch.setattr(ws_mod, "DEFAULT_DATA_ROOT", tmp_path / "data")
-    monkeypatch.setattr(fd, "save_config", lambda *a: None)
     monkeypatch.setattr(fd, "attach_session_log", lambda *a: None)
     photos = [{"timestamp": 1000 + n, "photoId": n, "reportPhotoNum": n, "pxPerCm": 1.0}
               for n in nums]
@@ -248,7 +246,6 @@ def test_open_with_every_photo_keeps_the_remembered_range(monkeypatch, tmp_path)
 def test_opening_a_local_job_restores_its_range(monkeypatch, tmp_path):
     from labeling_tool.ui import login_dialog as ld
     monkeypatch.setattr(ld, "load_config", lambda: {"apiKey": "k"})
-    monkeypatch.setattr(ld, "save_config", lambda base, key: None)
     monkeypatch.setattr(ld, "DEFAULT_DATA_ROOT", tmp_path)
     monkeypatch.setattr(ld, "attach_session_log", lambda *a: None)
     _manifest(range(1, 11), focus=(4, 6)).save(tmp_path / "session_95" / "manifest.json")
@@ -408,7 +405,6 @@ def test_a_numbers_only_range_is_pinned_to_its_photos_before_a_refresh():
 def test_opening_a_local_job_pins_a_numbers_only_range(monkeypatch, tmp_path):
     from labeling_tool.ui import login_dialog as ld
     monkeypatch.setattr(ld, "load_config", lambda: {"apiKey": "k"})
-    monkeypatch.setattr(ld, "save_config", lambda base, key: None)
     monkeypatch.setattr(ld, "DEFAULT_DATA_ROOT", tmp_path)
     monkeypatch.setattr(ld, "attach_session_log", lambda *a: None)
     path = tmp_path / "session_95" / "manifest.json"

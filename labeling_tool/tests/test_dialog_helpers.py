@@ -1,4 +1,4 @@
-"""save_config() must create its parent directory before writing: CONFIG_PATH
+"""save_user_id() must create its parent directory before writing: CONFIG_PATH
 resolves to an XDG directory on a Linux frozen build, and that directory does
 not exist yet on a fresh install."""
 import json
@@ -21,7 +21,7 @@ def test_default_home_on_linux_frozen_writes_under_xdg(tmp_path):
     code = (
         "import sys; sys.frozen = True; sys.executable = %r; sys.platform = 'linux'\n"
         "from labeling_tool.ui import dialog_helpers as d\n"
-        "d.save_config('http://example.com', 'secret-key')\n"
+        "d.save_user_id('kim')\n"
     ) % str(exe)
     env = {**os.environ, "XDG_DATA_HOME": str(xdg)}
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
@@ -30,4 +30,4 @@ def test_default_home_on_linux_frozen_writes_under_xdg(tmp_path):
     config_path = xdg / "lm-labeling-tool" / "config.json"
     assert config_path.exists()
     data = json.loads(config_path.read_text(encoding="utf-8"))
-    assert data == {"base": "http://example.com", "apiKey": "secret-key"}
+    assert data == {"userId": "kim"}

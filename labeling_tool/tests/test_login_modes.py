@@ -6,21 +6,22 @@ import json
 import pytest
 from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox
 
+from labeling_tool import auth
 from labeling_tool.ui import login_dialog as ld
 
 _app = QApplication.instance() or QApplication([])
 
 
-SAVED = []
+CONFIG = {}
+SERVER = "https://defect.milespace.co.kr"
 
 
 @pytest.fixture(autouse=True)
 def _no_real_config(monkeypatch, tmp_path):
-    # never touch the user's labeling_tool/config.json (holds the API key) or
+    # never touch the user's labeling_tool/config.json (may hold a key) or
     # the real downloaded jobs under labeling_tool/data/
-    SAVED.clear()
-    monkeypatch.setattr(ld, "load_config", lambda: {"apiKey": "saved-key"})
-    monkeypatch.setattr(ld, "save_config", lambda base, key: SAVED.append((base, key)))
+    CONFIG.clear()
+    monkeypatch.setattr(ld, "load_config", lambda: dict(CONFIG))
     monkeypatch.setattr(ld, "DEFAULT_DATA_ROOT", tmp_path)
 
 
@@ -45,7 +46,12 @@ def _close_dialogs(monkeypatch):
         dlg.close()
 
 
-def _job(root, sid, base="https://srv.example.com", name=None, mtime=1000):
+def _user(server=SERVER):
+    """An account signed in on `server` (its token belongs there only)."""
+    return auth.User("kim", token="t0k", server=server)
+
+
+def _job(root, sid, base=SERVER, name=None, mtime=1000):
     import os
     d = root / f"session_{sid}"
     d.mkdir()
@@ -57,37 +63,37 @@ def _job(root, sid, base="https://srv.example.com", name=None, mtime=1000):
     os.utime(mf, (mtime, mtime))
 
 
-def test_the_jobs_page_holds_the_job_list_but_not_the_server():
+def _job_ids(table):
+    """The jobs in row order (the number has no column of its own)."""
+    return [table.item(r, 0).data(ld.JOB_ID_ROLE) for r in range(table.rowCount())]
+
+
+def test_the_jobs_page_holds_the_job_list_and_log_out():
     dlg = ld.LoginDialog()
     page = dlg.pages.widget(ld.PAGE_WORK)
-    for w in (dlg.tbl_jobs, dlg.btn_new_job, dlg.btn_open_job):
+    for w in (dlg.tbl_jobs, dlg.btn_new_job, dlg.btn_open_job, dlg.btn_log_out):
         assert page.isAncestorOf(w)
-    assert not page.isAncestorOf(dlg.btn_log_out)   # bottom row (test_sign_in.py)
-    # the server is entered once, on the sign-in page (test_sign_in.py)
-    for w in (dlg.ed_base, dlg.ed_key):
-        assert not page.isAncestorOf(w)
 
 
-def test_one_server_and_key_field_prefilled_from_config():
-    dlg = ld.LoginDialog()
-    assert dlg.ed_key.text() == "saved-key"
-    assert not hasattr(dlg, "ed_local_base") and not hasattr(dlg, "ed_local_key")
-
-
-def test_new_job_goes_to_fetch_with_the_entered_server():
-    dlg = ld.LoginDialog()
-    dlg.ed_base.setText("http://x")
-    dlg.ed_key.setText("k")
+def test_new_job_goes_to_fetch_on_the_built_in_server():
+    dlg = ld.LoginDialog(user=_user())
     dlg.btn_new_job.click()
     assert dlg.mode == ld.MODE_ONLINE
-    assert (dlg.base, dlg.key) == ("http://x", "k")
-    assert SAVED == [("http://x", "k")]
+    assert (dlg.base, dlg.key) == (SERVER, "")
     assert dlg.result() == dlg.Accepted
 
 
-def test_new_job_requires_server_and_key(monkeypatch):
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
-    dlg = ld.LoginDialog()
+def test_new_job_with_only_a_saved_key_still_works():
+    """Before the server takes tokens everywhere: a PC already in use, the
+    local account, and the key it saved."""
+    CONFIG.update({"base": SERVER, "apiKey": "saved-key"})
+    dlg = ld.LoginDialog(user=auth.User("admin"))
+    dlg.btn_new_job.click()
+    assert dlg.mode == ld.MODE_ONLINE and (dlg.base, dlg.key) == (SERVER, "saved-key")
+
+
+def test_new_job_needs_a_server_sign_in_or_a_saved_key():
+    dlg = ld.LoginDialog(user=auth.User("admin"))
     dlg.btn_new_job.click()
     assert dlg.mode is None
     assert dlg.result() != dlg.Accepted
@@ -99,22 +105,23 @@ def test_jobs_listed_newest_first(tmp_path):
     dlg = ld.LoginDialog()
     t = dlg.tbl_jobs
     assert t.rowCount() == 2
-    assert t.item(0, 0).text() == "18" and t.item(0, 1).text() == "—"
-    assert t.item(1, 1).text() == "B1 주차장"
-    assert t.item(1, 2).text() == "1 / 1"
+    assert _job_ids(t) == [18, 16]
+    assert t.item(0, 0).text() == "—" and t.item(1, 0).text() == "B1 주차장"
+    assert t.item(1, 1).text() == "1 / 1"
 
 
 def _column_texts(table, col):
     return [table.item(r, col).text() for r in range(table.rowCount())]
 
 
-def _photos_job(root, sid, n, mtime):
+def _photos_job(root, sid, n, mtime, missing=(), synced=()):
     """A job with n photos (the plain _job helper always has one)."""
     import os
     d = root / f"session_{sid}"
     d.mkdir()
     photos = {f"{i}.jpg": {"filename": f"{i}.jpg", "timestamp": i, "photo_id": i,
-                           "report_photo_num": i, "px_per_cm": 1.0}
+                           "report_photo_num": i, "px_per_cm": 1.0,
+                           "synced": i in synced, "server_missing": i in missing}
               for i in range(1, n + 1)}
     mf = d / "manifest.json"
     mf.write_text(json.dumps({"sessionId": sid, "base": "https://s", "fetchedAt": None,
@@ -122,15 +129,46 @@ def _photos_job(root, sid, n, mtime):
     os.utime(mf, (mtime, mtime))
 
 
-def test_the_job_table_has_no_server_column(tmp_path):
+def test_the_columns_are_name_photos_and_last_modified(tmp_path):
+    """No job-number column and no server column."""
     _job(tmp_path, 16)
     dlg = ld.LoginDialog()
     headers = [dlg.tbl_jobs.horizontalHeaderItem(c).text().rstrip(" ▲▼")
                for c in range(dlg.tbl_jobs.columnCount())]
     assert headers == [ld.i18n.tr(k) for k in (
-        "login_col_job", "login_col_inspection", "login_col_photos", "login_col_modified")]
-    assert "srv.example.com" not in [dlg.tbl_jobs.item(0, c).text()
-                                     for c in range(dlg.tbl_jobs.columnCount())]
+        "login_col_inspection", "login_col_photos", "login_col_modified")]
+    cells = _column_texts(dlg.tbl_jobs, 0) + _column_texts(dlg.tbl_jobs, 1) \
+        + _column_texts(dlg.tbl_jobs, 2)
+    assert "16" not in cells and not any("milespace" in c for c in cells)
+
+
+def test_the_job_number_is_in_the_row_tooltip(monkeypatch, tmp_path):
+    """Two jobs of one name are told apart by hovering."""
+    from labeling_tool.core import i18n
+    monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path / "settings")
+    _job(tmp_path, 16, name="B1 주차장", mtime=2000)
+    _job(tmp_path, 95, name="B1 주차장", mtime=1000)
+    dlg = ld.LoginDialog()
+    t = dlg.tbl_jobs
+    for row, job in enumerate((16, 95)):
+        tips = {t.item(row, c).toolTip() for c in range(t.columnCount())}
+        assert tips == {i18n.tr("login_job_tip", job=job)}
+    assert "16" in t.item(0, 0).toolTip() and "95" in t.item(1, 0).toolTip()
+    i18n.set_language("en")
+    try:
+        assert t.item(0, 0).toolTip() == i18n.tr("login_job_tip", job=16)
+        t.sortByColumn(2, ld.Qt.AscendingOrder)               # tips move with their rows
+        assert "95" in t.item(0, 0).toolTip()
+    finally:
+        i18n.set_language("ko")
+
+
+def test_photos_deleted_on_the_server_are_left_out_of_both_numbers(tmp_path):
+    """8 on this PC, one deleted on the server; 3 uploaded, one of them the
+    deleted one."""
+    _photos_job(tmp_path, 5, n=8, mtime=1000, missing={2}, synced={1, 2, 3})
+    dlg = ld.LoginDialog()
+    assert _column_texts(dlg.tbl_jobs, 1) == ["7 / 2"]
 
 
 def test_jobs_start_sorted_newest_first(tmp_path):
@@ -141,8 +179,8 @@ def test_jobs_start_sorted_newest_first(tmp_path):
     dlg = ld.LoginDialog()
     header = dlg.tbl_jobs.horizontalHeader()
     assert dlg.tbl_jobs.isSortingEnabled()
-    assert (header.sortIndicatorSection(), header.sortIndicatorOrder()) == (3, Qt.DescendingOrder)
-    assert _column_texts(dlg.tbl_jobs, 0) == ["9", "10", "100"]
+    assert (header.sortIndicatorSection(), header.sortIndicatorOrder()) == (2, Qt.DescendingOrder)
+    assert _job_ids(dlg.tbl_jobs) == [9, 10, 100]
 
 
 def _click_header(table, col):
@@ -154,16 +192,16 @@ def _click_header(table, col):
 
 
 def test_clicking_a_header_sorts_by_it_and_again_reverses(tmp_path):
-    _job(tmp_path, 9, mtime=3000)
-    _job(tmp_path, 100, mtime=1000)
-    _job(tmp_path, 10, mtime=2000)
+    _job(tmp_path, 9, name="다리", mtime=3000)
+    _job(tmp_path, 100, name="가교", mtime=1000)
+    _job(tmp_path, 10, name="나루", mtime=2000)
     dlg = ld.LoginDialog()
     dlg.resize(800, 500)
     dlg.show()
     _click_header(dlg.tbl_jobs, 0)
-    assert _column_texts(dlg.tbl_jobs, 0) == ["9", "10", "100"]      # numeric, not "10" < "9"
+    assert _job_ids(dlg.tbl_jobs) == [100, 10, 9]
     _click_header(dlg.tbl_jobs, 0)
-    assert _column_texts(dlg.tbl_jobs, 0) == ["100", "10", "9"]
+    assert _job_ids(dlg.tbl_jobs) == [9, 10, 100]
 
 
 def test_first_click_on_last_modified_shows_newest_first(tmp_path):
@@ -174,10 +212,10 @@ def test_first_click_on_last_modified_shows_newest_first(tmp_path):
     dlg.resize(800, 500)
     dlg.show()
     _click_header(dlg.tbl_jobs, 0)                                    # away from the date
-    _click_header(dlg.tbl_jobs, 3)                                    # back to it
-    assert _column_texts(dlg.tbl_jobs, 0) == ["9", "10", "100"]       # newest first
-    _click_header(dlg.tbl_jobs, 3)
-    assert _column_texts(dlg.tbl_jobs, 0) == ["100", "10", "9"]
+    _click_header(dlg.tbl_jobs, 2)                                    # back to it
+    assert _job_ids(dlg.tbl_jobs) == [9, 10, 100]                     # newest first
+    _click_header(dlg.tbl_jobs, 2)
+    assert _job_ids(dlg.tbl_jobs) == [100, 10, 9]
 
 
 def test_photo_column_sorts_by_photo_count(tmp_path):
@@ -185,17 +223,18 @@ def test_photo_column_sorts_by_photo_count(tmp_path):
     _photos_job(tmp_path, 2, n=3, mtime=2000)
     _photos_job(tmp_path, 3, n=100, mtime=3000)
     dlg = ld.LoginDialog()
-    dlg.tbl_jobs.sortByColumn(2, ld.Qt.AscendingOrder)
-    assert _column_texts(dlg.tbl_jobs, 0) == ["2", "1", "3"]
+    dlg.tbl_jobs.sortByColumn(1, ld.Qt.AscendingOrder)
+    assert _job_ids(dlg.tbl_jobs) == [2, 1, 3]                        # 3 < 12 < 100
 
 
-def test_inspection_column_sorts_by_name(tmp_path):
+def test_inspection_column_sorts_by_name_with_unnamed_jobs_last(tmp_path):
     _job(tmp_path, 1, name="다리", mtime=1000)
     _job(tmp_path, 2, name="가교", mtime=2000)
     _job(tmp_path, 3, name="나루", mtime=3000)
+    _job(tmp_path, 4, mtime=4000)
     dlg = ld.LoginDialog()
-    dlg.tbl_jobs.sortByColumn(1, ld.Qt.AscendingOrder)
-    assert _column_texts(dlg.tbl_jobs, 1) == ["가교", "나루", "다리"]
+    dlg.tbl_jobs.sortByColumn(0, ld.Qt.AscendingOrder)
+    assert _column_texts(dlg.tbl_jobs, 0) == ["가교", "나루", "다리", "—"]
 
 
 def test_open_after_sorting_opens_the_selected_row(tmp_path):
@@ -203,7 +242,7 @@ def test_open_after_sorting_opens_the_selected_row(tmp_path):
     _job(tmp_path, 100, mtime=1000)
     _job(tmp_path, 10, mtime=2000)
     dlg = ld.LoginDialog()
-    dlg.tbl_jobs.sortByColumn(0, ld.Qt.DescendingOrder)               # 100, 10, 9
+    dlg.tbl_jobs.sortByColumn(2, ld.Qt.AscendingOrder)                # 100, 10, 9
     dlg.tbl_jobs.selectRow(0)
     dlg.btn_open_job.click()
     assert dlg.manifest.session_id == 100
@@ -215,7 +254,7 @@ def test_sorting_keeps_the_selected_job_selected(tmp_path):
     _job(tmp_path, 100, mtime=1000)
     dlg = ld.LoginDialog()
     dlg.tbl_jobs.selectRow(1)                                         # job 100
-    dlg.tbl_jobs.sortByColumn(0, ld.Qt.DescendingOrder)
+    dlg.tbl_jobs.sortByColumn(2, ld.Qt.AscendingOrder)
     assert dlg._selected_job().session_id == 100
 
 
@@ -224,12 +263,12 @@ def test_the_sort_order_is_not_remembered(tmp_path):
     _job(tmp_path, 9, mtime=3000)
     _job(tmp_path, 100, mtime=1000)
     first = ld.LoginDialog()
-    first.tbl_jobs.sortByColumn(0, Qt.DescendingOrder)
+    first.tbl_jobs.sortByColumn(2, Qt.AscendingOrder)
     first.close()
     second = ld.LoginDialog()
     header = second.tbl_jobs.horizontalHeader()
-    assert (header.sortIndicatorSection(), header.sortIndicatorOrder()) == (3, Qt.DescendingOrder)
-    assert _column_texts(second.tbl_jobs, 0) == ["9", "100"]
+    assert (header.sortIndicatorSection(), header.sortIndicatorOrder()) == (2, Qt.DescendingOrder)
+    assert _job_ids(second.tbl_jobs) == [9, 100]
 
 
 def test_a_language_change_keeps_the_sort(monkeypatch, tmp_path):
@@ -238,11 +277,11 @@ def test_a_language_change_keeps_the_sort(monkeypatch, tmp_path):
     _job(tmp_path, 9, mtime=3000)
     _job(tmp_path, 100, mtime=1000)
     dlg = ld.LoginDialog()
-    dlg.tbl_jobs.sortByColumn(0, ld.Qt.DescendingOrder)
+    dlg.tbl_jobs.sortByColumn(2, ld.Qt.AscendingOrder)
     i18n.set_language("en")
     i18n.set_language("ko")
-    assert _column_texts(dlg.tbl_jobs, 0) == ["100", "9"]
-    assert dlg.tbl_jobs.horizontalHeaderItem(0).text() == i18n.tr("login_col_job") + " ▼"
+    assert _job_ids(dlg.tbl_jobs) == [100, 9]
+    assert dlg.tbl_jobs.horizontalHeaderItem(2).text() == i18n.tr("login_col_modified") + " ▲"
 
 
 def _headers(table):
@@ -254,11 +293,11 @@ def test_the_sorted_column_header_carries_a_direction_arrow(tmp_path):
     dlg = ld.LoginDialog()
     tr = ld.i18n.tr
     assert not dlg.tbl_jobs.horizontalHeader().isSortIndicatorShown()   # replaced by the arrow
-    assert _headers(dlg.tbl_jobs) == [tr("login_col_job"), tr("login_col_inspection"),
+    assert _headers(dlg.tbl_jobs) == [tr("login_col_inspection"),
                                       tr("login_col_photos"), tr("login_col_modified") + " ▼"]
     dlg.tbl_jobs.sortByColumn(0, ld.Qt.AscendingOrder)
-    assert _headers(dlg.tbl_jobs)[0] == tr("login_col_job") + " ▲"
-    assert _headers(dlg.tbl_jobs)[3] == tr("login_col_modified")
+    assert _headers(dlg.tbl_jobs)[0] == tr("login_col_inspection") + " ▲"
+    assert _headers(dlg.tbl_jobs)[2] == tr("login_col_modified")
 
 
 def test_the_arrow_survives_a_language_change(monkeypatch, tmp_path):
@@ -266,10 +305,10 @@ def test_the_arrow_survives_a_language_change(monkeypatch, tmp_path):
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path / "settings")
     _job(tmp_path, 9, mtime=3000)
     dlg = ld.LoginDialog()
-    dlg.tbl_jobs.sortByColumn(2, ld.Qt.DescendingOrder)
+    dlg.tbl_jobs.sortByColumn(1, ld.Qt.DescendingOrder)
     i18n.set_language("en")
     try:
-        assert _headers(dlg.tbl_jobs)[2] == i18n.tr("login_col_photos") + " ▼"
+        assert _headers(dlg.tbl_jobs)[1] == i18n.tr("login_col_photos") + " ▼"
     finally:
         i18n.set_language("ko")
 
@@ -281,7 +320,7 @@ def test_sorting_scrolls_the_selected_job_into_view(tmp_path):
     dlg.resize(700, 400)
     dlg.show()
     dlg.tbl_jobs.selectRow(0)                                  # job 40, newest
-    dlg.tbl_jobs.sortByColumn(0, ld.Qt.AscendingOrder)         # job 40 is now last
+    dlg.tbl_jobs.sortByColumn(2, ld.Qt.AscendingOrder)         # job 40 is now last
     ld.QApplication.processEvents()
     row = dlg.tbl_jobs.selectionModel().selectedRows()[0].row()
     assert row == 39
@@ -289,79 +328,80 @@ def test_sorting_scrolls_the_selected_job_into_view(tmp_path):
     assert dlg.tbl_jobs.viewport().rect().intersects(rect)
 
 
-def test_no_jobs_points_at_the_new_job_button(tmp_path):
-    dlg = ld.LoginDialog()
+def test_an_empty_list_says_so_without_instructions(tmp_path):
+    dlg = ld.LoginDialog(user=_user())
+    dlg.show()
     assert dlg.tbl_jobs.rowCount() == 0
     assert not dlg.btn_open_job.isEnabled()
-    assert dlg.btn_new_job.text() in dlg.lbl_jobs_empty.text()
+    assert dlg.lbl_jobs_empty.isVisible()
+    assert dlg.lbl_jobs_empty.text() == ld.i18n.tr("login_jobs_empty")
+    assert dlg.btn_new_job.text() not in dlg.lbl_jobs_empty.text()
 
 
-def test_enter_in_the_fields_neither_opens_nor_fetches(tmp_path):
-    """Enter after typing a new server must not open the newest old job (or
-    start a fetch): both actions take an explicit click."""
+def test_a_list_with_jobs_shows_no_empty_note(tmp_path):
+    _job(tmp_path, 16)
+    dlg = ld.LoginDialog(user=_user())
+    dlg.show()
+    assert not dlg.lbl_jobs_empty.isVisible()
+
+
+def test_enter_neither_opens_nor_fetches(tmp_path):
+    """Enter must not open the newest old job (or start a fetch): both
+    actions take an explicit click."""
     _job(tmp_path, 16)
     dlg = ld.LoginDialog()
-    for btn in (dlg.btn_open_job, dlg.btn_new_job):
+    for btn in (dlg.btn_open_job, dlg.btn_new_job, dlg.btn_log_out):
         assert not btn.isDefault() and not btn.autoDefault()
 
 
-def test_selecting_a_job_leaves_the_server_field_alone(tmp_path):
-    _job(tmp_path, 16, base="https://a.example.com")
-    dlg = ld.LoginDialog()
-    dlg.ed_base.setText("https://typed.example.com")
-    dlg.tbl_jobs.selectRow(0)
-    assert dlg.ed_base.text() == "https://typed.example.com"
+# --- which server a reopened job talks to, and with what -----------------------
 
-
-def test_upload_state_names_the_job_server_and_needs_a_key(tmp_path):
-    _job(tmp_path, 16, base="https://a.example.com")
-    dlg = ld.LoginDialog()
-    dlg.tbl_jobs.selectRow(0)
-    assert "a.example.com" in dlg.lbl_upload.text() and "가능" in dlg.lbl_upload.text()
-    dlg.ed_key.setText("")
-    assert "불가" in dlg.lbl_upload.text()
-
-
-def test_open_job_uploads_to_the_server_it_came_from(tmp_path):
-    _job(tmp_path, 16, base="https://a.example.com")
-    dlg = ld.LoginDialog()
-    dlg.ed_base.setText("https://other.example.com")
+def test_a_job_of_the_built_in_server_opens_online_with_the_account(tmp_path):
+    _job(tmp_path, 16, base=SERVER + "/")
+    dlg = ld.LoginDialog(user=_user())
     dlg.tbl_jobs.selectRow(0)
     dlg.btn_open_job.click()
     assert dlg.mode == ld.MODE_SESSION
     assert dlg.workspace.session_dir == tmp_path / "session_16"
     assert dlg.manifest.session_id == 16
-    assert (dlg.base, dlg.key) == ("https://a.example.com", "saved-key")
-    assert SAVED == [("https://other.example.com", "saved-key")]
+    assert (dlg.base, dlg.key) == (SERVER, "")          # the token is the user's
 
 
-def test_open_job_without_a_key_stays_offline(tmp_path):
-    _job(tmp_path, 16)
-    dlg = ld.LoginDialog()
+def test_a_job_of_another_server_opens_offline_whatever_the_account(tmp_path):
+    """The token goes only to the server that issued it."""
+    _job(tmp_path, 16, base="https://old.example.com")
+    CONFIG.update({"base": SERVER, "apiKey": "this-servers-key"})
+    dlg = ld.LoginDialog(user=_user())
     dlg.tbl_jobs.selectRow(0)
-    dlg.ed_key.setText("")
     dlg.btn_open_job.click()
     assert dlg.mode == ld.MODE_SESSION
     assert (dlg.base, dlg.key) == ("", "")
-    assert SAVED == []
 
 
-def test_open_job_without_a_recorded_server_uses_the_entered_one(tmp_path):
-    _job(tmp_path, 17, base="")
-    dlg = ld.LoginDialog()
-    dlg.ed_base.setText("https://typed.example.com")
+def test_a_job_of_another_server_uploads_only_with_the_key_saved_for_it(tmp_path):
+    _job(tmp_path, 16, base="https://old.example.com")
+    CONFIG.update({"base": "https://old.example.com/", "apiKey": "its-key"})
+    dlg = ld.LoginDialog(user=_user())
     dlg.tbl_jobs.selectRow(0)
     dlg.btn_open_job.click()
-    assert (dlg.base, dlg.key) == ("https://typed.example.com", "saved-key")
+    assert (dlg.base, dlg.key) == ("https://old.example.com", "its-key")
 
 
-def test_open_job_never_saves_an_empty_server(tmp_path):
-    _job(tmp_path, 16, base="https://a.example.com")
-    dlg = ld.LoginDialog()           # config has a key but no base
+def test_the_local_account_without_a_key_opens_a_job_offline(tmp_path):
+    _job(tmp_path, 16)
+    dlg = ld.LoginDialog(user=auth.User("admin"))
     dlg.tbl_jobs.selectRow(0)
     dlg.btn_open_job.click()
     assert dlg.mode == ld.MODE_SESSION
-    assert SAVED == []
+    assert (dlg.base, dlg.key) == ("", "")
+
+
+def test_a_job_without_a_recorded_server_belongs_to_the_built_in_one(tmp_path):
+    _job(tmp_path, 17, base="")
+    dlg = ld.LoginDialog(user=_user())
+    dlg.tbl_jobs.selectRow(0)
+    dlg.btn_open_job.click()
+    assert (dlg.base, dlg.key) == (SERVER, "")
 
 
 def test_open_job_with_unloadable_manifest_warns_and_stays_open(monkeypatch, tmp_path):
@@ -384,71 +424,14 @@ def test_open_job_with_unloadable_manifest_warns_and_stays_open(monkeypatch, tmp
     assert warnings
 
 
-def test_login_shows_version_and_check_button(monkeypatch):
+def test_the_sign_in_page_shows_the_version_and_no_update_button(monkeypatch):
+    from PyQt5.QtWidgets import QPushButton
     from labeling_tool.update.version import BuildInfo
     monkeypatch.setattr(ld, "read_build_info", lambda: BuildInfo("1.2.3", "full", None))
     dlg = ld.LoginDialog()
     assert "1.2.3" in dlg.lbl_version.text()
-    clicked = []
-    monkeypatch.setattr(ld, "check_for_updates", lambda parent, force=False: clicked.append(force))
-    dlg.btn_check_update.click()
-    assert clicked == [True]
-
-
-def test_check_update_button_reenables_immediately_when_no_thread_started(monkeypatch):
-    # e.g. a concurrent check is already running, or it's a dev build: both
-    # make check_for_updates return None without starting anything.
-    monkeypatch.setattr(ld, "check_for_updates", lambda parent, force=False: None)
-    dlg = ld.LoginDialog()
-    dlg.btn_check_update.click()
-    assert dlg.btn_check_update.isEnabled()
-
-
-def test_check_update_button_disables_while_running_and_reenables(monkeypatch):
-    import threading
-    from PyQt5.QtCore import QThread
-    over = threading.Event()
-
-    class CheckThread(QThread):
-        def run(self):
-            over.wait(5)
-
-    thread = CheckThread()
-
-    def fake_check(parent, force=False):
-        thread.start()
-        return thread
-
-    monkeypatch.setattr(ld, "check_for_updates", fake_check)
-    dlg = ld.LoginDialog()
-    dlg.btn_check_update.click()
-    assert not dlg.btn_check_update.isEnabled()
-    over.set()
-    assert thread.wait(5000)
-    QApplication.instance().processEvents()  # run the queued `finished` callback
-    assert dlg.btn_check_update.isEnabled()
-
-
-def test_check_update_button_returns_when_the_check_is_over_at_once(monkeypatch):
-    """`finished` fires before the dialog can connect to it."""
-    from PyQt5.QtCore import QThread
-
-    class NoopThread(QThread):
-        def run(self):
-            pass
-
-    thread = NoopThread()
-
-    def fake_check(parent, force=False):
-        thread.start()
-        assert thread.wait(5000)
-        return thread
-
-    monkeypatch.setattr(ld, "check_for_updates", fake_check)
-    dlg = ld.LoginDialog()
-    dlg.btn_check_update.click()
-    QApplication.instance().processEvents()
-    assert dlg.btn_check_update.isEnabled()
+    assert set(dlg.findChildren(QPushButton)) == {
+        dlg.btn_sign_in, dlg.btn_new_job, dlg.btn_open_job, dlg.btn_log_out}
 
 
 def test_language_combo_switches_live(monkeypatch, tmp_path):
@@ -479,7 +462,7 @@ def test_job_table_headers_are_translated(monkeypatch, tmp_path):
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path)
     i18n.set_language("en")
     dlg = ld.LoginDialog()
-    assert dlg.tbl_jobs.horizontalHeaderItem(0).text() == i18n.tr("login_col_job")
+    assert dlg.tbl_jobs.horizontalHeaderItem(0).text() == i18n.tr("login_col_inspection")
 
 
 def test_closed_dialog_stops_listening_for_language_changes(monkeypatch, tmp_path):

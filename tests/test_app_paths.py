@@ -86,7 +86,8 @@ def test_frozen_module_constants_use_xdg_data_home_on_linux(tmp_path):
 def test_upload_cli_reuses_config_path():
     from tools import upload_session_cli
     from labeling_tool.ui import dialog_helpers
-    assert upload_session_cli.CONFIG_PATH is dialog_helpers.CONFIG_PATH
+    # it reads config.json through the app's own reader, so from the same path
+    assert upload_session_cli.load_config is dialog_helpers.load_config
 
 
 def test_importing_app_paths_does_not_pull_in_main_window():

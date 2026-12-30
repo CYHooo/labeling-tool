@@ -72,3 +72,16 @@ def test_fetch_dialog_remembers_inspection_names(monkeypatch):
     ])
     dlg._load_sessions()
     assert dlg._session_names == {16: "B1 주차장"}
+
+
+def test_photos_deleted_on_the_server_are_not_counted(tmp_path):
+    """The numbers say what is left to work on: a photo the server no longer
+    has is neither a photo of the job nor an upload."""
+    d = _make_job(tmp_path, 7, photos=5, synced=3)      # p0..p2 uploaded
+    mf = d / "manifest.json"
+    data = json.loads(mf.read_text())
+    data["photos"]["p0.jpg"]["server_missing"] = True   # uploaded, then deleted
+    data["photos"]["p4.jpg"]["server_missing"] = True   # never uploaded
+    mf.write_text(json.dumps(data))
+    [job] = list_local_jobs(tmp_path)
+    assert (job.photo_count, job.synced_count) == (3, 2)

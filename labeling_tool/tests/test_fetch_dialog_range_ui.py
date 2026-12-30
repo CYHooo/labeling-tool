@@ -221,7 +221,6 @@ def test_a_typed_job_with_an_open_range_downloads_from_there_to_the_last(monkeyp
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path / "settings")
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     monkeypatch.setattr(ws_mod, "DEFAULT_DATA_ROOT", tmp_path / "data")
-    monkeypatch.setattr(fd, "save_config", lambda *a: None)
     monkeypatch.setattr(fd, "attach_session_log", lambda *a: None)
     photos = [{"timestamp": 1000 + n, "photoId": n, "reportPhotoNum": n, "pxPerCm": 1.0}
               for n in (1, 2, 3, 4, 5, 6, 8, 9, 12)]
@@ -254,7 +253,6 @@ def _fetch_with(monkeypatch, tmp_path, *, use_range, from_num=5, to_num=7):
     monkeypatch.setattr(i18n, "_settings_home", lambda: tmp_path / "settings")
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     monkeypatch.setattr(ws_mod, "DEFAULT_DATA_ROOT", tmp_path / "data")
-    monkeypatch.setattr(fd, "save_config", lambda *a: None)
     monkeypatch.setattr(fd, "attach_session_log", lambda *a: None)
     photos = [{"timestamp": 1000 + n, "photoId": n, "reportPhotoNum": n, "pxPerCm": 1.0}
               for n in range(1, 11)]
