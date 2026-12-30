@@ -19,6 +19,8 @@ account token is not an output: app.py takes it from `self.user`.
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.parse import urlsplit
+
 from PyQt5 import sip
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
@@ -62,7 +64,7 @@ SIGN_IN_WIDTH = 340
 # Lines kept free under the log-in button for a message. Always there, so a
 # message appearing does not move the button under the pointer, and tall
 # enough for the longest one in every language (test_sign_in.py checks).
-SIGN_IN_MESSAGE_LINES = 3
+SIGN_IN_MESSAGE_LINES = 4
 # Item data roles: the value a column sorts by, and (column 0) the job id.
 SORT_KEY_ROLE = Qt.UserRole
 JOB_ID_ROLE = Qt.UserRole + 1
@@ -219,6 +221,7 @@ class LoginDialog(QDialog):
 
         self.lbl_sign_in_error = QLabel("")
         self.lbl_sign_in_error.setWordWrap(True)
+        self.lbl_sign_in_error.setOpenExternalLinks(True)
         self.lbl_sign_in_error.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         # (+4: the last line's descenders, which lineSpacing() leaves out)
         self.lbl_sign_in_error.setFixedHeight(
@@ -289,7 +292,19 @@ class LoginDialog(QDialog):
         self._sign_in_msg_key, self._sign_in_msg_is_error = key, error
         self.lbl_sign_in_error.setStyleSheet(
             "color: #e06c6c;" if error else "color: #9ea3aa;")
-        self.lbl_sign_in_error.setText(i18n.tr(key) if key else "")
+        self.lbl_sign_in_error.setText(self._sign_in_text(key) if key else "")
+
+    @staticmethod
+    def _sign_in_text(key: str) -> str:
+        """The message, with a link to the web site where the first sign-in
+        is done: an account for this tool only has no other reason to know
+        its address. Our own strings, so rich text is safe."""
+        text = i18n.tr(key)
+        if key != "signin_first_login":
+            return text
+        host = urlsplit(server.SERVER_BASE).netloc
+        return (f'{text}<br><a style="color:#7fb0ff" '
+                f'href="{server.SERVER_BASE}/accounts/login/">{host}</a>')
 
     @staticmethod
     def _save_settings(save, *args) -> None:

@@ -2,6 +2,8 @@
 server is built in. Only a signed-in user on the newest version reaches the
 jobs page, and the sign-in lasts until log-out even when app.py reopens the
 dialog."""
+import re
+
 import pytest
 from PyQt5.QtWidgets import QApplication
 
@@ -569,8 +571,19 @@ def test_no_sign_in_message_is_cut_off(monkeypatch, tmp_path, lang):
     assert label.width() == ld.SIGN_IN_WIDTH
     for key in SIGN_IN_MESSAGES:
         needed = label.fontMetrics().boundingRect(
-            0, 0, label.width(), 1000, Qt.TextWordWrap | Qt.AlignHCenter, i18n.tr(key))
+            0, 0, label.width(), 1000, Qt.TextWordWrap | Qt.AlignHCenter,
+            re.sub("<[^>]+>", "", dlg._sign_in_text(key).replace("<br>", "\n")))
         assert needed.height() <= label.height(), (lang, key, i18n.tr(key))
+
+
+def test_the_first_sign_in_message_links_to_the_web_site():
+    dlg = ld.LoginDialog()
+    dlg._show_sign_in_message("signin_first_login")
+    label = dlg.lbl_sign_in_error
+    assert 'href="https://defect.milespace.co.kr/accounts/login/"' in label.text()
+    assert label.openExternalLinks()
+    dlg._show_sign_in_message("signin_error")
+    assert "<" not in label.text()
 
 
 def test_a_message_does_not_move_the_log_in_button():
