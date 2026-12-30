@@ -10,6 +10,16 @@ os.environ.setdefault("QT_QPA_PLATFORM",
                       "windows" if sys.platform == "win32" else "offscreen")
 os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"] = ""
 
+# Every PyQt5 module a test uses is loaded here, before any window exists.
+# A module first imported later (QtTest inside a test body, as it used to be)
+# is initialised while closed windows of earlier tests wait for the garbage
+# collector, and a collection at that moment crashes inside sip: see
+# test_qt_modules_load_early.py, which also keeps this list complete.
+import PyQt5.QtCore     # noqa: E402,F401
+import PyQt5.QtGui      # noqa: E402,F401
+import PyQt5.QtTest     # noqa: E402,F401
+import PyQt5.QtWidgets  # noqa: E402,F401
+
 
 @pytest.fixture(autouse=True)
 def _reset_i18n_current_language():
