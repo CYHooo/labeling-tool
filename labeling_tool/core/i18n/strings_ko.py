@@ -14,21 +14,19 @@ STRINGS = {
     "cat_spalling":       "박리",
     "btn_brush_on":       "브러시 모드 진입",
     "btn_brush_off":      "브러시 모드 종료",
-    "btn_brush_reset":    "복원",
+    "btn_ai_reset": "AI 결과로 되돌리기",
+    "ai_reset_tip": "이 사진의 라벨링을 AI 검출 결과로 되돌립니다",
+    "ai_reset_done": "AI 검출 결과로 되돌렸습니다.",
+    "ai_reset_same": "이미 AI 검출 결과와 같습니다.",
+    "btn_fill": "채우기",
+    "fill_tip": "닫힌 영역 안을 클릭하면 현재 종류로 채웁니다 ({shortcut})",
+    "fill_area_only": "균열에는 채우기를 사용할 수 없습니다.",
+    "fill_not_closed": "닫힌 영역이 아니어서 채우지 않았습니다.",
     "lbl_brush_size":     "크기 (px)",
     "btn_back_to_jobs": "작업 목록",
-    "brush_hint":
-        "왼쪽 드래그   그리기 (현재 카테고리 채널)\n"
-        "오른쪽 드래그 지우기 (현재 카테고리만)\n"
-        "휠 버튼 드래그 / Ctrl+드래그   화면 이동\n"
-        "휠            확대/축소\n"
-        "이미지 전환 시 Labeling/<mask 이름>에 자동 저장\n"
-        "  R=균열 G=박리",
     "brush_saved":        "마스크 저장 완료 → {p}",
     "brush_no_image":     "이미지가 로드되지 않음",
-    "brush_reset":        "마스크가 로드된 상태로 복원됨",
     "photo_count":        "{n}장",
-    "job_info_head":      "작업 {job} · {count}",
     "list_col_number":    "번호",
     "list_col_file":      "파일 이름",
     "list_col_surface":   "면",
@@ -38,17 +36,17 @@ STRINGS = {
     "group_display":      "표시 · 축척",
     "tool_view":          "보기",
     "tool_brush":         "브러시",
-    "tool_sam":           "SAM",
+    "tool_sam": "AI 자동 선택",
     "tool_bbox":          "보수 구역",
-    "tool_view_hint":     "편집하지 않고 봅니다. 왼쪽 드래그로 이동하고 휠로 확대/축소합니다.",
-    "tool_brush_hint":    "왼쪽 드래그로 그리고, 오른쪽 드래그로 지웁니다.",
-    "tool_sam_hint":      "좌클릭으로 포함, 우클릭으로 제외합니다. Enter 로 확정하면 선택한 카테고리로 기록됩니다. Ctrl+Z 는 마지막 포인트 취소, Esc 는 전체 취소입니다.",
-    "tool_bbox_hint":     "클릭으로 점을 추가하고 Enter 로 확정합니다. Ctrl+Z 는 마지막 점 취소, Esc 는 취소, Del 은 삭제입니다.",
+    "tool_view_tip": "편집하지 않고 사진을 봅니다",
+    "tool_brush_tip": "직접 그리거나 지웁니다 ({shortcut})",
+    "tool_sam_tip": "클릭한 곳의 손상을 AI가 자동으로 선택합니다",
+    "tool_bbox_tip": "보수 구역을 지정합니다 ({shortcut})",
     "btn_open_logs":      "로그 폴더 열기",
     "log_folder_path":    "로그 폴더: {path}",
     "btn_undo":           "실행 취소",
     "btn_redo":           "다시 실행",
-    "list_marks_tip":     "✓ 업로드됨 · ● 수정됨 (업로드 필요)",
+    "list_marks_tip": "✓ 업로드됨 · ● 수정됨 (업로드 필요) · 빨간색 취소선: 서버에서 삭제됨",
     "list_range_label":   "사진 {a} ~ {b} ({n}장)",
     "btn_show_all":       "전체 보기",
     "btn_show_range":     "범위만 보기",
@@ -59,17 +57,28 @@ STRINGS = {
     "group_hint":         "도움말 / 사용법",
     "btn_prev":           "이전 사진",
     "btn_next":           "다음 사진",
-    "btn_save":           "저장",
+    "btn_save": "임시 저장",
+    # One row per line, "topic<TAB>text"; an empty topic continues the row
+    # above (core/window/ui_builder.py build_help_dialog lays them out).
     "hint_text":
-        "브러시  왼쪽=그리기 · 오른쪽=지우기 · 1~9=카테고리\n"
-        "        B=토글 · [ / ]=크기\n"
-        "SAM     좌클릭=포함 · 우클릭=제외 · Enter=확정 · Esc=전체 취소\n"
-        "보수 구역  클릭=점추가 · Enter=확정 · Esc=취소 · Del=삭제\n"
-        "공통    Ctrl+Z=실행 취소 (확정 전 점부터) · Ctrl+Y=다시 실행\n"
-        "측정    알려진 길이 기준의 양 끝을 클릭 (기본 마커변 7cm)\n"
-        "화면    휠 버튼 드래그 / Ctrl+드래그=이동 (보기: 왼쪽 드래그) · 휠=확대/축소\n"
-        "탐색    A / D=이전/다음 · S / Ctrl+S=저장 · 전환 시 자동저장\n"
-        "        L=이미지 목록 접기/펼치기",
+        "보기\t왼쪽 드래그=이동 · 휠=확대/축소\n"
+        "브러시 (B)\t왼쪽 드래그=그리기 · 오른쪽 드래그=지우기\n"
+        "\t1~9=종류 선택 · [ / ]=크기\n"
+        "채우기 (G)\t닫힌 영역 안을 클릭=현재 종류로 채우기 (균열 제외)\n"
+        "\t라벨링된 픽셀이 경계 · 사진 가장자리에 닿는 영역은 채우지 않음\n"
+        "AI 자동 선택\t좌클릭=포함 · 우클릭=제외 · Enter=확정 · Esc=전체 취소\n"
+        "\t확정 전에는 흰 테두리로 표시 · 확정하면 선택한 종류로 기록\n"
+        "보수 구역 (X)\t클릭=점 추가 · Enter=확정 · Esc=취소 · Del=삭제\n"
+        "AI 결과로 되돌리기\t이 사진의 라벨링을 AI 검출 결과로 되돌림 (Ctrl+Z 로 취소)\n"
+        "공통\tCtrl+Z=실행 취소 (확정 전 점부터) · Ctrl+Y=다시 실행\n"
+        "표시\t종류별 표시는 화면에만 적용 (저장·업로드와 무관)\n"
+        "\t숨긴 종류는 편집을 시작하면 다시 표시\n"
+        "수동 측정\t서버에 축척이 없는 사진만: 알려진 길이의 양 끝을 클릭 (마커 변 7cm)\n"
+        "화면\t휠 버튼 드래그 / Ctrl+드래그=이동 · 휠=확대/축소\n"
+        "탐색\tA / D=이전/다음 사진 · S / Ctrl+S=임시 저장 · 전환 시 자동 저장\n"
+        "\tL=이미지 목록 접기/펼치기\n"
+        "목록\t✓ 업로드됨 · ● 수정됨 (업로드 필요)\n"
+        "\t빨간색 취소선=서버에서 삭제된 사진 (보기만 가능)",
     "ready":              "준비 완료",
     "loaded_n_images":    "이미지 {n}장 로드됨",
     "warn_select_first":  "먼저 Origin과 Detected 폴더를 선택하세요",
@@ -80,7 +89,7 @@ STRINGS = {
     "status_template":    "{i}/{n}: {f}  |  편집됨: {edited}",
     "status_edited_yes":  "예",
     "status_edited_no":   "아니오",
-    "status_category_changed": "카테고리 -> {cat}",
+    "status_category_changed": "종류: {cat}",
     "status_error":       "[오류] {error}",
     "btn_bbox_on":           "보수 구역 모드 진입",
     "btn_bbox_off":          "보수 구역 모드 종료",
@@ -102,7 +111,7 @@ STRINGS = {
     # real-time photo delete (v1.0.17)
     "photo_delete_title": "사진 삭제",
     "photo_delete_msg": "{photo} 사진을 서버에서 삭제할까요?\n\n원본 사진과 라벨링 결과가 서버에서 함께 삭제되며 되돌릴 수 없습니다. 공개 페이지와 보고서에도 바로 반영되고, 뒤 사진들의 번호가 하나씩 당겨집니다.",
-    "photo_delete_edits_lost": "이 사진의 저장하지 않은 수정 내용도 함께 사라집니다.",
+    "photo_delete_edits_lost": "이 사진에서 아직 업로드하지 않은 수정 내용은 서버에 반영되지 않습니다.",
     "photo_delete_btn": "삭제",
     "photo_delete_btn_cancel": "취소",
     "photo_deleting_status": "{photo} 사진을 삭제하는 중…",
@@ -114,35 +123,32 @@ STRINGS = {
     "close_delete_running_msg": "사진 삭제가 끝난 뒤에 닫아 주세요.",
     "upload_surface_summary": "촬영면 변경 {n}장",
     "upload_skipped_summary": "서버에 없는 사진 {n}장 (업로드에서 제외)",
-    "server_missing_label":  "서버에 없음",
     "server_missing_tip":    "서버에서 삭제된 사진입니다. 볼 수만 있고 수정할 수 없습니다.",
     "photo_refresh_failed":  "사진 번호를 새로 받지 못했습니다. 작업을 다시 가져오면 맞춰집니다.",
     "measure_dialog_title":  "수동 축척",
     "measure_dialog_label":  "측정한 선분의 실제 길이 (cm):",
-    "measure_hint":          "알려진 길이 기준(기본 ArUco 마커 변 7cm)의 양 끝을 클릭하세요",
     "measure_done":          "수동 축척 설정됨: {scale} mm/px",
     "bbox_need_more_clicks": "최소 2개 점 필요",
     "bbox_no_scale":         "축척 없음, 15cm 여백 계산 불가",
     "btn_show_highlight":    "하이라이트",
     "btn_show_repair15":     "15cm 경계",
-    "btn_sam":         "SAM 분할",
+    "class_toggle_tip": "「{cat}」 표시 (화면에만 적용)",
+    "btn_sam": "AI 자동 선택",
     "btn_sam_commit":  "확정",
     "btn_sam_cancel":  "취소",
     "btn_sam_undo":    "포인트 취소",
-    "sam_device_gpu":  "SAM: GPU({name})",
-    "sam_device_cpu":  "SAM: CPU",
-    "sam_device_checking": "SAM: CPU (그래픽 카드 확인 중…)",
-    "sam_undone":      "마지막 SAM 포인트를 취소했습니다.",
-    "sam_redone":      "SAM 포인트를 다시 추가했습니다.",
-    "sam_hint":        "좌클릭=포함, 우클릭=제외; Enter=확정(선택한 카테고리로 기록); Ctrl+Z=마지막 포인트 취소; Esc=전체 취소",
-    "sam_committed_to": "확정하지 않은 SAM 영역을 「{cat}」(으)로 기록했습니다.",
-    "sam_auto_committed": "확정하지 않은 SAM 영역을 선택한 카테고리로 기록했습니다.",
+    "sam_device_gpu": "AI 자동 선택: GPU({name})",
+    "sam_device_cpu": "AI 자동 선택: CPU",
+    "sam_device_checking": "AI 자동 선택: CPU (그래픽 카드 확인 중…)",
+    "sam_undone": "마지막 포인트를 취소했습니다.",
+    "sam_redone": "포인트를 다시 추가했습니다.",
+    "sam_committed_to": "확정하지 않은 선택 영역을 「{cat}」(으)로 기록했습니다.",
+    "sam_auto_committed": "확정하지 않은 선택 영역을 선택한 종류로 기록했습니다.",
     "bbox_auto_committed": "확정하지 않은 보수 구역을 확정했습니다.",
     "bbox_auto_dropped": "축척이 없어 확정하지 않은 보수 구역 점을 버렸습니다.",
-    "sam_committed":   "SAM 영역을 선택한 카테고리로 기록했습니다.",
-    "sam_failed":
-        "SAM 실행에 실패했습니다. 브러시를 사용하세요. 자세한 내용은 로그를 확인하세요.",
-    "sam_unavailable": "SAM 사용 불가 (onnxruntime 또는 models/sam/*.onnx 없음).",
+    "sam_committed": "선택 영역을 선택한 종류로 기록했습니다.",
+    "sam_failed": "AI 자동 선택에 실패했습니다. 브러시를 사용하세요. 자세한 내용은 로그를 확인하세요.",
+    "sam_unavailable": "AI 자동 선택을 사용할 수 없습니다 (onnxruntime 또는 models/sam/*.onnx 없음).",
 
     # --- fetch/progress (shared, used across future screens too) ---
     "fetch_progress": "다운로드 {done}/{total}",
@@ -287,8 +293,8 @@ STRINGS = {
     "update_mac_restart_msg":          "업데이트가 설치되었습니다. 프로그램을 다시 열어 주세요.",
 
     # --- viewer main window (labeling_tool/ui/main_window.py) ---
-    "vmw_btn_upload":                  "EC2 업로드",
-    "class_unknown_on_upload": "서버에 없는 카테고리({ids})는 마스크에만 남기고 면적은 보내지 않았습니다.",
+    "vmw_btn_upload": "저장 및 업로드",
+    "class_unknown_on_upload": "서버에 없는 종류({ids})는 마스크에만 남기고 면적은 보내지 않았습니다.",
     "class_unknown": "#{id}",
     "vmw_offline_title":               "오프라인",
     "vmw_offline_msg":                 "서버에 로그인되어 있지 않아 업로드할 수 없습니다. 작업 목록에서 로그아웃한 뒤 다시 로그인하세요.",
@@ -303,8 +309,8 @@ STRINGS = {
     "vmw_phase_prepare":               "준비",
     "vmw_phase_upload":                "업로드",
     "vmw_progress_format":             "{phase} %v/%m",
-    "vmw_status_upload_starting":      "EC2 업로드 준비… (0/{total})",
-    "vmw_status_progress":             "EC2 {phase} 중… ({done}/{total})",
+    "vmw_status_upload_starting": "업로드 준비… (0/{total})",
+    "vmw_status_progress": "{phase} 중… ({done}/{total})",
     "vmw_upload_failed":               "업로드 실패",
     "vmw_status_no_items":             "업로드할 항목이 없습니다",
     "vmw_status_done":                 "업로드 완료: {count}건 (서버 확인 완료)",
@@ -332,16 +338,16 @@ STRINGS = {
     "vmw_partial_msg_footer":          "\n자세한 로그: {log_path}\n\n다시 업로드하세요.",
 
     # damage class picker (brush / SAM pages)
-    "lbl_class": "카테고리",
-    "class_add_unavailable": "카테고리 추가는 서버 연결이 필요합니다.",
-    "class_add_tip": "카테고리 추가",
-    "class_add_unsupported": "서버가 카테고리 추가를 지원하지 않습니다 (서버 업데이트 필요).",
-    "class_add_title": "카테고리 추가",
+    "lbl_class": "종류",
+    "class_add_unavailable": "종류 추가는 서버 연결이 필요합니다.",
+    "class_add_tip": "종류 추가",
+    "class_add_unsupported": "서버가 종류 추가를 지원하지 않습니다 (서버 업데이트 필요).",
+    "class_add_title": "종류 추가",
     "class_add_name": "이름",
     "class_add_name_hint": "예: 백태, 누수",
     "class_add_color": "색상",
     "class_add_ok": "추가",
     "class_add_cancel": "취소",
-    "class_add_failed": "카테고리를 추가하지 못했습니다.\n{error}",
-    "class_add_full": "카테고리를 더 추가할 수 없습니다 (최대 252개).",
+    "class_add_failed": "종류를 추가하지 못했습니다.\n{error}",
+    "class_add_full": "종류를 더 추가할 수 없습니다 (최대 252개).",
 }

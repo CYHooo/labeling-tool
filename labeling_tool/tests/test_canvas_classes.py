@@ -116,15 +116,13 @@ def test_undo_restores_a_user_class_stroke():
     assert c.redo() and c.layers[3].any()
 
 
-def test_undo_after_reset_brings_a_user_class_back():
+def test_undo_after_going_back_to_the_ai_result_brings_a_user_class_back():
     c = _canvas()
     c.brush_mode = True
     c.current_class_id = 3
     _stroke(c, 20, 50, 80, 50)
     drawn = c.layers[3].copy()
-    before = c.snapshot()
-    c.set_image_layers(np.zeros((100, 100, 3), np.uint8), {})    # 복원: no class 3
-    c.record_external_change(before)
+    assert c.replace_layers({})              # the AI result has no class 3
     assert not c.layers[3].any()
     assert c.undo()
     assert (c.layers[3] == drawn).all()

@@ -50,11 +50,11 @@ def test_no_folder_pickers_or_language_selector(tmp_path, monkeypatch):
         win.close()
 
 
-def test_list_items_show_job_and_photo_number_then_file_name(tmp_path, monkeypatch):
+def test_list_items_show_the_photo_number_then_the_file_name(tmp_path, monkeypatch):
     win = _make_window(tmp_path, monkeypatch)
     try:
         rows = [win.file_list.item(i) for i in range(win.file_list.count())]
-        assert [r.text() for r in rows] == ["45-1", "45-2", "45-3"]
+        assert [r.text() for r in rows] == ["1", "2", "3"]
         assert [r.data(ui_builder.SECONDARY_TEXT_ROLE) for r in rows] == list(_FILES)
         assert [r.toolTip() for r in rows] == list(_FILES)
     finally:
@@ -77,7 +77,7 @@ def test_selecting_a_row_still_opens_that_file(tmp_path, monkeypatch):
         win.file_list.setCurrentRow(2)
         assert win.image_files[win.current_idx] == "stitched_300.jpg"
         win.go_prev()
-        assert win.file_list.currentItem().text() == "45-2"
+        assert win.file_list.currentItem().text() == "2"
         assert win.image_files[win.current_idx] == "stitched_200.jpg"
     finally:
         win.close()
@@ -116,7 +116,7 @@ def test_the_id_is_painted_in_its_status_colour_and_white_when_selected(tmp_path
         view = win.file_list
         assert isinstance(view.itemDelegate(), ui_builder.TwoPartItemDelegate)
         view.item(1).setForeground(QBrush(QColor(120, 220, 120)))     # "labeled"
-        id_width = 60                                                  # "45-2" + margin
+        id_width = 60                                                  # the number + margin
 
         def green(c):
             return c.green() > 180 and c.red() < 160 and c.blue() < 160
@@ -156,14 +156,14 @@ def test_painting_a_row_leaves_the_shared_option_font_alone(tmp_path, monkeypatc
 
 
 def test_file_names_start_in_one_column(tmp_path, monkeypatch):
-    files = tuple(f"stitched_{n:03d}.jpg" for n in range(1, 12))   # 45-1 … 45-11
+    files = tuple(f"stitched_{n:03d}.jpg" for n in range(1, 12))   # 1 … 11
     win = _make_window(tmp_path, monkeypatch, files=files, manifest_files=files)
     try:
         from PyQt5.QtGui import QFontMetrics
         metrics = QFontMetrics(win.file_list.font())
-        # not simply "45-11": in the macOS font a 1 is narrower than a 0
+        # not simply "11": in the macOS font a 1 is narrower than a 0
         ids = [win.file_list.item(i).text() for i in range(win.file_list.count())]
-        assert "45-11" in ids
+        assert "11" in ids
         widest = max(map(metrics.horizontalAdvance, ids + [win._list_header.labels()[0]]))
         assert win.file_list.itemDelegate()._primary_width == widest
     finally:

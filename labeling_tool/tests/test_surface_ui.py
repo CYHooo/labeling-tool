@@ -307,23 +307,8 @@ def test_the_header_columns_make_room_for_the_surface_column():
         box.close()
 
 
-def test_a_row_not_on_the_server_is_grey_not_red():
-    view = _list(rows=(("45-1", "stitched_100.jpg", "벽", False, True),))
-    try:
-        delegate = view.itemDelegate()
-        delegate.surface_width = 30
-        delegate.delete_width = 20
-        view.item(0).setData(ui_builder.SERVER_MISSING_ROLE, True)
-        view.setCurrentRow(-1)
-        view.clearSelection()
-        view.viewport().update()
-        _settle()
-        assert _red_pixels(view, 0) == 0          # not drawn as a delete
-    finally:
-        view.close()
-
-
-def test_the_missing_label_takes_the_delete_label_slot(monkeypatch):
+def test_a_row_not_on_the_server_is_red_and_struck_through(monkeypatch):
+    # with or without a trash column, and with no label after the name
     drawn = []
     real = ui_builder.layout_pending_row
 
@@ -331,40 +316,20 @@ def test_the_missing_label_takes_the_delete_label_slot(monkeypatch):
         drawn.append(label)
         return real(nm, lm, name, label, width)
     monkeypatch.setattr(ui_builder, "layout_pending_row", spy)
-    view = _list(rows=(("45-1", "stitched_100.jpg", "벽", False, False),))
-    try:
-        delegate = view.itemDelegate()
-        delegate.delete_width = 20
-        view.item(0).setData(ui_builder.SERVER_MISSING_ROLE, True)
-        view.viewport().repaint()
-        _settle()
-        assert i18n.tr("server_missing_label") in drawn
-    finally:
-        view.close()
-
-
-def test_the_missing_label_shows_without_a_trash_column(monkeypatch):
-    # The Viewer list has no trash column since deleting photos was taken
-    # out (2026-10-15); "서버에 없음" must still be drawn.
-    drawn = []
-    real = ui_builder.layout_pending_row
-
-    def spy(nm, lm, name, label, width):
-        drawn.append(label)
-        return real(nm, lm, name, label, width)
-    monkeypatch.setattr(ui_builder, "layout_pending_row", spy)
-    view = _list(rows=(("45-1", "stitched_100.jpg", "벽", False, True),))
-    try:
-        delegate = view.itemDelegate()
-        delegate.surface_width = 30
-        assert delegate.delete_width == 0
-        view.item(0).setData(ui_builder.SERVER_MISSING_ROLE, True)
-        view.setCurrentRow(-1)
-        view.clearSelection()
-        view.viewport().repaint()
-        _settle()
-        # (Windows may paint the row twice)
-        assert set(drawn) == {i18n.tr("server_missing_label")}   # never "삭제 예정"
-        assert _red_pixels(view, 0) == 0
-    finally:
-        view.close()
+    for delete_width in (0, 20):
+        view = _list(rows=(("1", "stitched_100.jpg", "벽", False, True),
+                           ("2", "stitched_200.jpg", "벽", False, False)))
+        try:
+            delegate = view.itemDelegate()
+            delegate.surface_width = 30
+            delegate.delete_width = delete_width
+            view.item(0).setData(ui_builder.SERVER_MISSING_ROLE, True)
+            view.setCurrentRow(-1)
+            view.clearSelection()
+            view.viewport().repaint()
+            _settle()
+            assert _red_pixels(view, 0) > 20, delete_width
+            assert _red_pixels(view, 1) == 0, delete_width
+            assert drawn == []                      # never "삭제 중…"
+        finally:
+            view.close()

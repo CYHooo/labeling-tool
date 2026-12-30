@@ -9,21 +9,19 @@ STRINGS = {
     "cat_spalling":       "Spalling",
     "btn_brush_on":       "Enter Brush Mode",
     "btn_brush_off":      "Exit Brush Mode",
-    "btn_brush_reset":    "Reset",
+    "btn_ai_reset": "Back to AI result",
+    "ai_reset_tip": "Put this photo's labels back to what the AI detected",
+    "ai_reset_done": "Back to the AI result.",
+    "ai_reset_same": "Already the same as the AI result.",
+    "btn_fill": "Fill",
+    "fill_tip": "Click inside a closed region to fill it with the current type ({shortcut})",
+    "fill_area_only": "Fill cannot be used for cracks.",
+    "fill_not_closed": "The region is not closed; nothing was filled.",
     "lbl_brush_size":     "Size (px)",
     "btn_back_to_jobs": "Job list",
-    "brush_hint":
-        "Left drag    Paint (writes current category channel)\n"
-        "Right drag   Erase (current category only)\n"
-        "Middle-drag / Ctrl+drag    Pan view\n"
-        "Wheel        Zoom\n"
-        "Auto-saves to Labeling/<mask name> on image switch\n"
-        "  R = crack, G = spalling",
     "brush_saved":        "Mask saved -> {p}",
     "brush_no_image":     "No image loaded",
-    "brush_reset":        "Mask reset to loaded mask",
     "photo_count":        "Photos: {n}",
-    "job_info_head":      "Job {job} · {count}",
     "list_col_number":    "No.",
     "list_col_file":      "File name",
     "list_col_surface":   "Side",
@@ -33,17 +31,17 @@ STRINGS = {
     "group_display":      "Display · Scale",
     "tool_view":          "View",
     "tool_brush":         "Brush",
-    "tool_sam":           "SAM",
+    "tool_sam": "AI select",
     "tool_bbox":          "Repair area",
-    "tool_view_hint":     "View only, no editing. Left-drag to pan, wheel to zoom.",
-    "tool_brush_hint":    "Left-drag to draw, right-drag to erase.",
-    "tool_sam_hint":      "Left-click includes, right-click excludes. Enter confirms it as the chosen category; Ctrl+Z undoes the last point, Esc clears all.",
-    "tool_bbox_hint":     "Click to add points, Enter to confirm. Ctrl+Z undoes the last point, Esc cancels, Del deletes.",
+    "tool_view_tip": "Look at the photo without editing",
+    "tool_brush_tip": "Draw or erase by hand ({shortcut})",
+    "tool_sam_tip": "Click a damage and the AI selects it",
+    "tool_bbox_tip": "Mark repair areas ({shortcut})",
     "btn_open_logs":      "Open log folder",
     "log_folder_path":    "Log folder: {path}",
     "btn_undo":           "Undo",
     "btn_redo":           "Redo",
-    "list_marks_tip":     "✓ uploaded · ● edited (needs upload)",
+    "list_marks_tip": "✓ uploaded · ● edited (needs upload) · red, struck through: deleted on the server",
     "list_range_label":   "Photos {a} ~ {b} ({n})",
     "btn_show_all":       "Show all",
     "btn_show_range":     "Range only",
@@ -54,17 +52,28 @@ STRINGS = {
     "group_hint":         "Help / Usage",
     "btn_prev":           "Previous",
     "btn_next":           "Next",
-    "btn_save":           "Save",
+    "btn_save": "Save draft",
+    # One row per line, "topic<TAB>text"; an empty topic continues the row
+    # above (core/window/ui_builder.py build_help_dialog lays them out).
     "hint_text":
-        "Brush   L-drag paint · R-drag erase · 1-9 category\n"
-        "        B toggle · [ / ] size\n"
-        "SAM     L-click include · R-click exclude · Enter confirm · Esc clear all\n"
-        "Repair  click add point · Enter confirm · Esc cancel · Del delete\n"
-        "Common  Ctrl+Z undo (unconfirmed points first) · Ctrl+Y redo\n"
-        "Measure click the two ends of a known-length reference\n"
-        "View    middle-drag / Ctrl+drag pan (View tool: left-drag) · wheel zoom\n"
-        "Nav     A / D prev/next · S / Ctrl+S save · auto-save on switch\n"
-        "        L collapse/expand the image list",
+        "View\tleft-drag pan · wheel zoom\n"
+        "Brush (B)\tleft-drag paint · right-drag erase\n"
+        "\t1-9 pick a type · [ / ] size\n"
+        "Fill (G)\tclick inside a closed region: fill it with the current type (not cracks)\n"
+        "\tevery labelled pixel is a border · a region touching the photo's edge is not filled\n"
+        "AI select\tleft-click include · right-click exclude · Enter confirm · Esc clear all\n"
+        "\twhite outline until confirmed · then recorded as the chosen type\n"
+        "Repair area (X)\tclick add point · Enter confirm · Esc cancel · Del delete\n"
+        "Back to AI result\tputs this photo's labels back to what the AI detected (Ctrl+Z undoes it)\n"
+        "Common\tCtrl+Z undo (unconfirmed points first) · Ctrl+Y redo\n"
+        "Display\tthe per-type switches change the view only (not what is saved or uploaded)\n"
+        "\ta hidden type shows again when you start editing it\n"
+        "Measure\tonly for photos without a server scale: click both ends of a known length (7 cm marker side)\n"
+        "Screen\tmiddle-drag / Ctrl+drag pan · wheel zoom\n"
+        "Navigate\tA / D previous/next · S / Ctrl+S save draft · auto-save on switch\n"
+        "\tL collapse/expand the image list\n"
+        "List\t✓ uploaded · ● edited (needs upload)\n"
+        "\tred, struck through: deleted on the server (view only)",
     "ready":              "Ready",
     "loaded_n_images":    "Loaded {n} images",
     "warn_select_first":  "Please select Origin and Detected folders first",
@@ -75,7 +84,7 @@ STRINGS = {
     "status_template":    "{i}/{n}: {f}  |  edited: {edited}",
     "status_edited_yes":  "yes",
     "status_edited_no":   "no",
-    "status_category_changed": "Category -> {cat}",
+    "status_category_changed": "Type: {cat}",
     "status_error":       "[Error] {error}",
     "btn_bbox_on":           "Enter Repair Area Mode",
     "btn_bbox_off":          "Exit Repair Area Mode",
@@ -97,7 +106,7 @@ STRINGS = {
     # real-time photo delete (v1.0.17)
     "photo_delete_title": "Delete photo",
     "photo_delete_msg": "Delete photo {photo} on the server?\n\nThe original photo and its labels are deleted on the server for good. Public pages and reports change at once, and the photos after it move up one number.",
-    "photo_delete_edits_lost": "Unsaved changes to this photo are lost too.",
+    "photo_delete_edits_lost": "Changes to this photo that are not uploaded yet will not reach the server.",
     "photo_delete_btn": "Delete",
     "photo_delete_btn_cancel": "Cancel",
     "photo_deleting_status": "Deleting photo {photo}…",
@@ -109,35 +118,32 @@ STRINGS = {
     "close_delete_running_msg": "Close the window after the photo is deleted.",
     "upload_surface_summary": "{n} surfaces changed",
     "upload_skipped_summary": "Not on the server, left out: {n}",
-    "server_missing_label":  "Not on server",
     "server_missing_tip":    "This photo was deleted on the server; it can be viewed but not edited",
     "photo_refresh_failed":  "Could not refresh photo numbers; fetching the job again updates them.",
     "measure_dialog_title":  "Manual Scale",
     "measure_dialog_label":  "Real length of the measured segment (cm):",
-    "measure_hint":          "Click the two ends of a known-length reference (default 7 cm marker side)",
     "measure_done":          "Manual scale set: {scale} mm/px",
     "bbox_need_more_clicks": "Need at least 2 clicks",
     "bbox_no_scale":         "No scale; cannot compute 15cm padding",
     "btn_show_highlight":    "Highlight",
     "btn_show_repair15":     "15cm boundary",
-    "btn_sam":         "SAM segment",
+    "class_toggle_tip": "Show \"{cat}\" (display only)",
+    "btn_sam": "AI select",
     "btn_sam_commit":  "Confirm",
     "btn_sam_cancel":  "Cancel",
     "btn_sam_undo":    "Undo point",
-    "sam_device_gpu":  "SAM: GPU ({name})",
-    "sam_device_cpu":  "SAM: CPU",
-    "sam_device_checking": "SAM: CPU (checking the graphics card…)",
-    "sam_undone":      "Last SAM point undone.",
-    "sam_redone":      "SAM point restored.",
-    "sam_hint":        "Left-click = include, right-click = exclude; Enter confirms (writes the chosen category); Ctrl+Z undoes the last point; Esc clears all.",
-    "sam_committed_to": "Unconfirmed SAM selection recorded as \"{cat}\".",
-    "sam_auto_committed": "Unconfirmed SAM selection recorded as the chosen category.",
+    "sam_device_gpu": "AI select: GPU ({name})",
+    "sam_device_cpu": "AI select: CPU",
+    "sam_device_checking": "AI select: CPU (checking the graphics card…)",
+    "sam_undone": "Last point undone.",
+    "sam_redone": "Point restored.",
+    "sam_committed_to": "Unconfirmed selection recorded as \"{cat}\".",
+    "sam_auto_committed": "Unconfirmed selection recorded as the chosen type.",
     "bbox_auto_committed": "Unconfirmed repair area confirmed.",
     "bbox_auto_dropped": "No scale: unconfirmed repair-area points dropped.",
-    "sam_committed":   "SAM region recorded as the chosen category.",
-    "sam_failed":
-        "SAM failed; use the brush instead. See the log for details.",
-    "sam_unavailable": "SAM unavailable (onnxruntime or models/sam/*.onnx missing).",
+    "sam_committed": "Selection recorded as the chosen type.",
+    "sam_failed": "AI select failed; use the brush instead. See the log for details.",
+    "sam_unavailable": "AI select unavailable (onnxruntime or models/sam/*.onnx missing).",
 
     # --- fetch/progress (shared, used across future screens too) ---
     "fetch_progress": "Downloaded {done}/{total}",
@@ -283,8 +289,8 @@ STRINGS = {
     "update_mac_restart_msg":          "The update is installed. Please open the app again.",
 
     # --- viewer main window (labeling_tool/ui/main_window.py) ---
-    "vmw_btn_upload":                  "Upload to EC2",
-    "class_unknown_on_upload": "Categories unknown to the server ({ids}) stay in the mask; their areas were not sent.",
+    "vmw_btn_upload": "Save and upload",
+    "class_unknown_on_upload": "Types unknown to the server ({ids}) stay in the mask; their areas were not sent.",
     "class_unknown": "#{id}",
     "vmw_offline_title":               "Offline",
     "vmw_offline_msg":                 "Not signed in to the server, so nothing can be uploaded. Go back to the job list, log out and log in again.",
@@ -299,8 +305,8 @@ STRINGS = {
     "vmw_phase_prepare":               "Preparing",
     "vmw_phase_upload":                "Uploading",
     "vmw_progress_format":             "{phase} %v/%m",
-    "vmw_status_upload_starting":      "Preparing EC2 upload... (0/{total})",
-    "vmw_status_progress":             "EC2 {phase}... ({done}/{total})",
+    "vmw_status_upload_starting": "Preparing upload... (0/{total})",
+    "vmw_status_progress": "{phase}... ({done}/{total})",
     "vmw_upload_failed":               "Upload failed",
     "vmw_status_no_items":             "Nothing to upload",
     "vmw_status_done":
@@ -334,16 +340,16 @@ STRINGS = {
         "\nDetailed log: {log_path}\n\nPlease upload again.",
 
     # damage class picker (brush / SAM pages)
-    "lbl_class": "Category",
-    "class_add_unavailable": "Adding a category needs the server.",
-    "class_add_tip": "Add a category",
-    "class_add_unsupported": "The server cannot add categories yet (server update needed).",
-    "class_add_title": "Add a category",
+    "lbl_class": "Type",
+    "class_add_unavailable": "Adding a type needs the server.",
+    "class_add_tip": "Add a type",
+    "class_add_unsupported": "The server cannot add types yet (server update needed).",
+    "class_add_title": "Add a type",
     "class_add_name": "Name",
     "class_add_name_hint": "e.g. efflorescence, leak",
     "class_add_color": "Color",
     "class_add_ok": "Add",
     "class_add_cancel": "Cancel",
-    "class_add_failed": "Could not add the category.\n{error}",
-    "class_add_full": "No more categories can be added (252 at most).",
+    "class_add_failed": "Could not add the type.\n{error}",
+    "class_add_full": "No more types can be added (252 at most).",
 }
