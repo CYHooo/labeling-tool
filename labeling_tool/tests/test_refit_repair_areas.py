@@ -148,8 +148,13 @@ def test_two_quick_saves_end_with_the_second_mask(win):
     assert _saved(win) == 3
 
 
-def test_a_restored_mask_asks_for_no_fit(win):
+def test_going_back_to_the_ai_result_fits_the_areas_of_the_ai_mask(win):
+    # it is an edit like a stroke: saved on leaving, areas fitted to it
     _draw(win)
-    win._on_brush_reset(); _settle()
+    win._on_brush_save(); _settle()
+    assert _saved(win) == 2
+    win._on_ai_reset()
     win.go_next(); _settle()
-    assert not (win.output_dir / mask_store.bbox_name(A)).exists()
+    assert _saved(win) == 1
+    win.go_prev(); _settle()
+    assert len(win.canvas.bbox_interaction.boxes) == 1

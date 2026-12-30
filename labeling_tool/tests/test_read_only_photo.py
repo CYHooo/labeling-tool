@@ -169,7 +169,7 @@ def test_shortcuts_and_handlers_change_nothing(make_win):
     win._toggle_mode_shortcut(win._btn_bbox_toggle)
     assert not win.canvas.brush_mode and not win.canvas.bbox_mode
     for action in (win._on_undo, win._on_redo, win._on_confirm, win._on_escape,
-                   win._on_bbox_delete, win._on_brush_reset, win._on_brush_save):
+                   win._on_bbox_delete, win._on_ai_reset, win._on_brush_save):
         action()
     _settle()
     assert _same(before, _state(win))

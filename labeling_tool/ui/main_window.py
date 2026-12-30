@@ -1,7 +1,7 @@
 """MainWindow subclass wired to a Viewer API Workspace + Manifest.
 
 Reuses all core labeling behavior; adds session directory injection and a
-single "Upload to EC2" action that uploads edited photos.
+single "save and upload" action that uploads edited photos.
 """
 
 from __future__ import annotations
@@ -330,7 +330,7 @@ class ViewerMainWindow(CoreMainWindow):
         btn = getattr(self, "_btn_sam_toggle", None)
         if btn is not None and not available:
             btn.setEnabled(False)
-            self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
+        self._refresh_tool_tips()            # says why the tool is off
         self._refresh_tools()
 
     # ------------------------------------------------------------ range view
@@ -511,6 +511,14 @@ class ViewerMainWindow(CoreMainWindow):
         if px > 0:
             return px, "server", None        # server PPM; no ArUco overlay/detection
         return super()._resolve_scale(filename, origin)
+
+    def _can_measure_scale(self, filename: str) -> bool:
+        """Only a photo the server gave no scale: without one it could not
+        be uploaded. Where the server has a scale it is not to be changed
+        (a value measured before this rule stays in effect)."""
+        entry = (self._manifest.photos.get(filename)
+                 if self._manifest is not None else None)
+        return entry is None or not (entry.px_per_cm and float(entry.px_per_cm) > 0)
 
     def _edited_filenames(self) -> list[str]:
         """Photos with a saved edited mask in Labeling/ -- of those listed

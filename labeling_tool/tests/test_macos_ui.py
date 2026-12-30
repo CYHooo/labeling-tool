@@ -61,7 +61,8 @@ def test_the_tables_do_name_pc_keys():
     # guards the two walks below against passing on an empty haystack
     for code in i18n.LANGUAGES:
         hits = [k for k, v in i18n.TRANSLATIONS[code].items() if PC_KEY.search(v)]
-        assert len(hits) >= 5, code
+        # (few are left since the how-to lines moved into the help text)
+        assert len(hits) >= 1, code
 
 
 def test_no_string_names_a_pc_key_on_macos(macos, tmp_path, monkeypatch):
@@ -168,8 +169,8 @@ def test_monospace_text_asks_for_menlo_on_macos_only():
     plain = styles.platform_fonts(styles.STYLESHEET_TEMPLATE, macos=False)
     mac = styles.platform_fonts(styles.STYLESHEET_TEMPLATE, macos=True)
     assert plain == styles.STYLESHEET_TEMPLATE
-    assert "Menlo" not in plain and plain.count("font-family: monospace;") == 2
-    assert mac.count("font-family: Menlo, monospace;") == 2
+    assert "Menlo" not in plain and plain.count("font-family: monospace;") == 1
+    assert mac.count("font-family: Menlo, monospace;") == 1
     assert not re.search(r"font-family:\s*monospace", mac)
     assert mac.replace("Menlo, ", "") == plain     # nothing else differs
 

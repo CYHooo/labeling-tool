@@ -34,7 +34,7 @@ from labeling_tool.core.window.styles import STYLESHEET
 from labeling_tool.core.window.ui_builder import (
     LIST_COLUMN_MAX_WIDTH, LIST_COLUMN_MIN_WIDTH, LIST_COLUMN_SHORTCUT,
     LIST_COLUMN_STRIP_WIDTH, MARK_ROLE, SECONDARY_TEXT_ROLE, TwoPartItemDelegate,
-    build_help_dialog, build_list_column, build_side_panel,
+    build_help_dialog, build_list_column, build_side_panel, help_table_html,
 )
 from labeling_tool.core.window.shortcuts import register_shortcuts
 
@@ -147,8 +147,7 @@ class MainWindow(QMainWindow):
         self._btn_help.setToolTip(self.tr_("group_hint"))
         self._btn_back_to_jobs.setText(self.tr_("btn_back_to_jobs"))
         self._refresh_list_column_tips()
-        if not self._btn_sam_toggle.isEnabled():
-            self._tool_picker.setToolToolTip(2, self.tr_("sam_unavailable"))
+        self._refresh_tool_tips()
 
         self._grp_list.setTitle(self.tr_("group_list"))
         self._refresh_list_header()
@@ -158,9 +157,6 @@ class MainWindow(QMainWindow):
         self._grp_tools.setTitle(self.tr_("group_tools"))
         for idx, key in enumerate(("tool_view", "tool_brush", "tool_sam", "tool_bbox")):
             self._tool_picker.setToolText(idx, self.tr_(key))
-        for title, title_key, hint, hint_key in self._tool_texts:
-            title.setText(self.tr_(title_key))
-            hint.setText(self.tr_(hint_key))
         self._refresh_class_pickers()
 
         self._grp_display.setTitle(self.tr_("group_display"))
@@ -180,7 +176,8 @@ class MainWindow(QMainWindow):
             else self.tr_("btn_bbox_on"))
         self._btn_sam_toggle.setText(self.tr_("btn_sam"))
         self._lbl_brush_size.setText(self.tr_("lbl_brush_size"))
-        self._btn_brush_reset.setText(self.tr_("btn_brush_reset"))
+        self._btn_fill.setText(self.tr_("btn_fill"))
+        self._btn_ai_reset.setText(self.tr_("btn_ai_reset"))
         self._btn_undo.setText(self.tr_("btn_undo"))
         self._btn_redo.setText(self.tr_("btn_redo"))
         self._btn_sam_commit.setText(self.tr_("btn_sam_commit"))
@@ -190,7 +187,7 @@ class MainWindow(QMainWindow):
         help_dialog = getattr(self, "_help_dialog", None)
         if help_dialog is not None:
             help_dialog.setWindowTitle(self.tr_("group_hint"))
-            self._lbl_hint.setText(self.tr_("hint_text"))
+            self._lbl_hint.setText(help_table_html(self.tr_("hint_text")))
             self._btn_open_logs.setText(self.tr_("btn_open_logs"))
 
         if self.current_idx >= 0:
@@ -246,6 +243,20 @@ class MainWindow(QMainWindow):
                                     self.file_list.font())
         self._list_header.update()
         self.file_list.viewport().update()
+
+    def _refresh_tool_tips(self):
+        """One short line per tool button; how to use a tool is in the "?"
+        dialog. A tool that cannot be used says why instead."""
+        tips = [self.tr_("tool_view_tip"),
+                self.tr_("tool_brush_tip", shortcut="B"),
+                self.tr_("tool_sam_tip"),
+                self.tr_("tool_bbox_tip", shortcut="X")]
+        if not self._btn_sam_toggle.isEnabled():
+            tips[2] = self.tr_("sam_unavailable")
+        for idx, tip in enumerate(tips):
+            self._tool_picker.setToolToolTip(idx, tip)
+        self._btn_fill.setToolTip(self.tr_("fill_tip", shortcut="G"))
+        self._btn_ai_reset.setToolTip(self.tr_("ai_reset_tip"))
 
     def _refresh_nav_tooltips(self):
         # previous / next are icon-only: the tooltip names them too
@@ -351,6 +362,7 @@ class MainWindow(QMainWindow):
         self.canvas.set_read_only(locked)
         for widget in (self._tool_picker, self.btn_save, self._btn_measure):
             widget.setEnabled(not locked)
+        self._refresh_ai_reset()
 
     def _on_photo_saved(self, filename: str) -> None:
         """A changed photo was written to disk. Overridable."""
@@ -378,6 +390,7 @@ class MainWindow(QMainWindow):
             # The release may never reach the brush: close the open stroke
             # so it is undoable and class switching is not locked.
             self.canvas.finish_brush_stroke()
+            self._btn_fill.setChecked(False)     # the fill switch is the brush's
         self.canvas.brush_mode = bool(checked)
         self._btn_brush_toggle.setText(
             self.tr_("btn_brush_off") if checked else self.tr_("btn_brush_on"))
@@ -399,8 +412,11 @@ class MainWindow(QMainWindow):
             self.tr_("btn_measure_cancel") if checked
             else self.tr_("btn_measure"))
         self.canvas.set_measure_mode(bool(checked))
-        if checked:
-            self.status.showMessage(self.tr_("measure_hint"))
+
+    def _can_measure_scale(self, filename: str) -> bool:
+        """Whether this photo's scale may be measured by hand. Overridable
+        (the Viewer window: only where the server gave no scale)."""
+        return True
 
     def _on_measure_completed(self, pixel_dist: float):
         """Two points clicked: ask the real length and set px/cm manually."""
@@ -444,24 +460,73 @@ class MainWindow(QMainWindow):
         """Bump brush size from the [/ ] shortcuts; spinbox clamps the range."""
         self._spn_brush_size.setValue(self._spn_brush_size.value() + delta)
 
-    def _on_brush_reset(self):
-        """Reload the detected mask for the current image, discarding edits."""
-        if self.canvas.read_only:
+    # ------------------------------------------------------------------
+    # Fill (a switch within the brush tool; key G)
+    # ------------------------------------------------------------------
+    def _on_fill_toggle(self, checked: bool):
+        self.canvas.set_fill_mode(bool(checked))
+
+    def _refresh_fill(self):
+        """The fill switch works for area classes only: a crack is a line.
+        Changing to the crack ends it."""
+        usable = self.class_registry.is_area(self.canvas.current_class_id)
+        if not usable:
+            self._btn_fill.setChecked(False)
+        self._btn_fill.setEnabled(usable)
+
+    def _toggle_fill_shortcut(self):
+        """G: the fill switch, entering the brush tool first if needed."""
+        if self.canvas.read_only or not self._btn_brush_toggle.isEnabled():
             return
-        if self.current_idx < 0:
-            self.status.showMessage(self.tr_("brush_no_image"))
+        if not self.class_registry.is_area(self.canvas.current_class_id):
+            self.status.showMessage(self.tr_("fill_area_only"))
             return
-        filename = self.image_files[self.current_idx]
-        before = self.canvas.snapshot()
-        # Reloading starts a fresh history (earlier strokes cannot be undone
-        # past a reset); the reset itself is recorded, so Ctrl+Z brings the
-        # discarded edits back.
-        self._show_image(self.current_idx, force_reload=True)
-        self.canvas.record_external_change(before)
-        self._refit_wanted.discard(filename)
-        self._edited.pop(filename, None)
-        self._refresh_list_colors()
-        self.status.showMessage(self.tr_("brush_reset"))
+        if not self.canvas.brush_mode:
+            self._btn_brush_toggle.setChecked(True)
+        self._btn_fill.toggle()
+
+    def _on_fill_refused(self, key: str):
+        self.status.showMessage(self.tr_(key))
+
+    # ------------------------------------------------------------------
+    # Back to the AI result
+    # ------------------------------------------------------------------
+    def _ai_mask_path(self, filename: str) -> Path | None:
+        """The detected (AI) mask of a photo, whatever was saved over it
+        in Labeling/; None when the photo has no AI result."""
+        if self.detected_dir is None:
+            return None
+        return mask_store.resolve_display_mask(
+            labeling_dir=None, detected_dir=self.detected_dir,
+            origin_filename=filename)[0]
+
+    def _refresh_ai_reset(self):
+        """The button works only where there is an AI result to go back to,
+        and never on a photo that may only be looked at."""
+        usable = (0 <= self.current_idx < len(self.image_files)
+                  and not self.canvas.read_only
+                  and self._ai_mask_path(self.image_files[self.current_idx]) is not None)
+        self._btn_ai_reset.setEnabled(usable)
+
+    def _on_ai_reset(self):
+        """Put the AI's detected mask back in place of this photo's labels.
+        One edit like any other: Ctrl+Z undoes it, the photo needs saving
+        (and uploading) again, and its repair areas are fitted anew."""
+        if self.canvas.read_only or not 0 <= self.current_idx < len(self.image_files):
+            return
+        path = self._ai_mask_path(self.image_files[self.current_idx])
+        if path is None:
+            return
+        import cv2 as _cv2
+        from labeling_tool.core.mask_codec import decode_layers
+        raw = _cv2.imread(str(path), _cv2.IMREAD_UNCHANGED)
+        if raw is None:                  # unreadable: keep what is on screen
+            self.status.showMessage(self.tr_("status_error", error=str(path)))
+            return
+        # mask_edited (from the canvas) marks the photo edited and its
+        # repair areas to refit, as for a stroke
+        changed = self.canvas.replace_layers(decode_layers(raw, mask_path=str(path)))
+        self.status.showMessage(self.tr_("ai_reset_done" if changed else "ai_reset_same"))
 
     # ------------------------------------------------------------------
     # Undo / redo (mask edits on the current image)
@@ -622,6 +687,13 @@ class MainWindow(QMainWindow):
             self.canvas.current_class_id = cur
         entries = [(c.class_id, reg.display_name(c.class_id, self.tr_), c.rgb)
                    for c in reg.classes()]
+        # A class that left the list has no switch to show it again.
+        self.canvas.hidden_classes &= set(reg.ids())
+        self._class_toggles.set_classes(
+            entries, self.canvas.hidden_classes,
+            lambda name: self.tr_("class_toggle_tip", cat=name))
+        self.canvas.update()
+        self._refresh_fill()
         # Ids found in a photo but unknown to the registry are not listed:
         # they cannot be chosen and only show grey on the canvas.
         ok, tip = self._can_add_class()
@@ -647,6 +719,7 @@ class MainWindow(QMainWindow):
         committed = self.canvas.leave_sam_class(cid)
         self.canvas.current_class_id = cid
         self._show_current_class()
+        self._refresh_fill()
         self.canvas.update()
         message = self.tr_("status_category_changed",
                            cat=reg.display_name(cid, self.tr_))
@@ -803,6 +876,14 @@ class MainWindow(QMainWindow):
             self._edited[filename] = True
             self._refresh_list_colors()
 
+    def _on_class_toggled(self, cid: int, shown: bool):
+        """A class's visibility switch: what the canvas draws, nothing else."""
+        self.canvas.set_class_visible(cid, shown)
+
+    def _on_class_shown(self, cid: int):
+        """An edit of a hidden class made the canvas show it again."""
+        self._class_toggles.set_checked(cid, True)
+
     def _on_toggle_highlight(self, checked: bool):
         self.canvas.show_highlight = bool(checked)
         self.canvas.update()
@@ -885,8 +966,6 @@ class MainWindow(QMainWindow):
         self._btn_sam_commit.setEnabled(bool(checked))
         self._btn_sam_cancel.setEnabled(bool(checked))
         self._btn_sam_undo.setEnabled(bool(checked))
-        if checked:
-            self.status.showMessage(self.tr_("sam_hint"))
 
     def _on_sam_commit(self):
         if self.canvas.commit_sam():
@@ -940,7 +1019,10 @@ class MainWindow(QMainWindow):
         side_panel = build_side_panel(self)
         self.canvas.history_changed.connect(self._refresh_undo_buttons)
         self.canvas.sam_notice.connect(self._on_sam_notice)
+        self.canvas.fill_refused.connect(self._on_fill_refused)
+        self.canvas.class_shown.connect(self._on_class_shown)
         self._refresh_nav_tooltips()
+        self._refresh_tool_tips()
         self._refresh_list_column_tips()
         self._refresh_tools()
 
@@ -1161,6 +1243,8 @@ class MainWindow(QMainWindow):
         if (not force_reload) and self.current_idx >= 0 and self.current_idx != idx:
             notice = self._confirm_pending_edits()
             self._save_all_artifacts(silent=True, only_if_edited=True)
+        if self.current_idx != idx:
+            self._btn_fill.setChecked(False)     # a fill switch ends with its photo
 
         filename = self.image_files[idx]
         origin_path = str(self.origin_dir / filename)
@@ -1219,6 +1303,12 @@ class MainWindow(QMainWindow):
         self.current_scale_source = source
         self.canvas.set_bbox_padding_px(scale * 15.0 if scale else 0.0)
         self._refresh_scale_label()
+        # The scale is read only; measuring by hand is offered only where
+        # nothing else gives one. A value measured earlier (above) stays.
+        measurable = self._can_measure_scale(filename)
+        if not measurable:
+            self._btn_measure.setChecked(False)
+        self._btn_measure.setVisible(measurable)
         self._btn_bbox_toggle.setEnabled(scale is not None)
         self._refresh_tools()
 
@@ -1249,6 +1339,7 @@ class MainWindow(QMainWindow):
             self._bbox_edited.pop(filename, None)
 
         self._refresh_list_colors()
+        self._refresh_ai_reset()
         self._update_status_for_current()
         if self.canvas.read_only:
             self.status.showMessage(self.tr_("server_missing_tip"))
