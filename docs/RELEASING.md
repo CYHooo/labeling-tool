@@ -1,9 +1,130 @@
 # 发布流程
 
-**所有检测都在本地完成，CI 只负责构建和发布。**
+**打包一次，直接发布：先手动构建「候选版本」，全部通过后再打 tag；tag 只负责把这次构建发布出去。**
 
-以前每一轮 CI 需要 18–25 分钟，检测失败就要修复后再跑一轮，一个小版本常常要花几个小时。
-现在 CI 只在推送版本 tag 时运行，也就是只做发布这一件事。
+三个工作流各做一件事：
+
+| 工作流 | 什么时候运行 | 做什么 | 会发布吗 |
+|---|---|---|---|
+| `test.yml` | 推送到 `main`（只改文档时不跑）、手动 | 在 Windows、Ubuntu、macOS 上并行跑测试，不打包 | 不会 |
+| `release.yml`（手动，填 `version`） | 发布前手动运行 | 按正式版本号和发布级压缩构建三个平台的安装包（候选版本），产物保留 7 天 | 不会 |
+| `release.yml`（推送 tag） | `git push origin v<版本>` | 找到同一提交、同一版本的候选就直接发布它；找不到就照旧完整构建后发布 | **会** |
+
+以前所有问题都要等推了 tag 才暴露：v0.2.26 因为 GitHub 没有空闲的 Mac 机器重跑了 3 次，从推 tag 到发布用了约 90 分钟；
+v0.2.27 因为 Mac 任务两次失败，打了 3 次 tag。现在这些等待和失败都发生在**打 tag 之前**。
+
+## 现在怎么发布（一步一步）
+
+下面以 `0.2.28` 为例。Windows / Linux 的本地完整验证（见后面的章节）仍然建议在改动较大时先跑一遍，但不再是每次发布的必经步骤。
+
+1. **合并到 `main` 并推送，等测试变绿。** 推送后 `test.yml` 自动运行（预计约 5 分钟）：
+
+   ```bash
+   gh run list --workflow test.yml --limit 1          # 看最新一次的状态
+   gh run view <run id> --json status,conclusion
+   ```
+
+   只改了文档的推送不会触发；需要时手动运行：`gh workflow run test.yml --ref main`。
+   如果这次改了 `builder.Dockerfile`、`deb.py`、`layers.py` 或锁文件，同时确认 `builder` 工作流也是绿的。
+
+2. **写好韩语更新说明**，保存为 `notes.txt`（写法见下面「发布步骤」第 3 步），先在本地检查一次：
+
+   ```bash
+   python packaging/release_notes.py check notes.txt
+   ```
+
+   这一步**还不要打 tag**。
+
+3. **构建候选版本。** 在要发布的那个提交上手动运行，`version` 只能是数字和点：
+
+   ```bash
+   gh workflow run release.yml --ref main -f version=0.2.28
+   gh run list --workflow release.yml --event workflow_dispatch --limit 1   # 找到 run id
+   gh run view <run id> --json status,conclusion,headSha
+   ```
+
+   这次运行与 tag 的构建完全相同（文件名、`build-info.json` 里的版本号、发布级压缩、大小上限检查），
+   只是**不发布任何东西**，产物作为 Artifacts 保留 7 天。通常 12–15 分钟。
+
+   - **Mac 没有空闲机器**：`macos-arm64` 或 `tests (macos-arm64)` 等了 15 分钟后显示 cancelled，提示
+     “not acquired by Runner”。这与代码无关，重跑失败的任务即可，其它平台已经构建好的产物不会重做：
+
+     ```bash
+     gh run rerun <run id> --failed
+     ```
+
+     可以重复多次，直到整次运行变绿。此时还没有 tag，用户不受任何影响。
+   - **Mac 测试偶发失败**：同一条命令。测试和打包现在是两个任务，只会重跑测试任务（约 3 分钟），dmg 不会重新构建。
+   - **真的有问题**：修复、提交、推送，然后从第 1 步重新开始。候选版本必须和 tag 是**同一个提交**，旧的候选自动作废。
+
+4. **核对候选版本。** 在这次运行的日志里核对 `runtime id`（见「发布步骤」第 2、6 步）。
+   需要时可以从 Artifacts 下载安装包到真机上试（`LM_LabelingTool-v0.2.28`、`LM_LabelingTool-Linux-v0.2.28`、
+   `LM_LabelingTool-macos-arm64-v0.2.28`）。
+
+5. **在同一个提交上打 tag 并推送。**
+
+   ```bash
+   git tag -a v0.2.28 --cleanup=whitespace -F notes.txt <候选版本的提交，即上面的 headSha>
+   git push origin v0.2.28
+   ```
+
+   tag 的运行里，第一个任务 `plan` 检查韩语说明并查找候选版本；找到后三个构建任务显示为 skipped，
+   `release` 任务下载候选版本的产物，核对版本号、提交和校验和，然后发布。**从推送到发布约 2 分钟。**
+
+6. **确认。** `plan` 任务的日志里应当有一行 `run <id> is a green candidate of v0.2.28 at <提交>: publishing its packages`。
+
+   ```bash
+   gh release view v0.2.28
+   ```
+
+### tag 会走哪条路
+
+由 `packaging/candidate.py` 决定，规则只有一个方向：**任何一点不确定，都按以前的方式完整构建。**
+
+| 情况 | tag 的运行 |
+|---|---|
+| 有一次手动运行：同一提交、同一 `version`、整次运行成功、三个安装包产物都未过期 | 跳过构建，发布候选版本（约 2 分钟） |
+| 没有做过候选构建 | 完整构建（12–15 分钟），和以前一样 |
+| 候选构建之后 `main` 又有了新提交，tag 打在新提交上 | 完整构建 |
+| 候选的 `version` 与 tag 不同（例如候选是 0.2.27） | 完整构建 |
+| 候选运行失败、被取消或还在运行中 | 完整构建 |
+| 候选产物已过期（超过 7 天，或剩余不足 1 小时）或缺少任何一个 | 完整构建 |
+| 那次运行不是本仓库的手动运行（tag 推送、其它工作流、fork） | 完整构建 |
+| 查询 GitHub 接口出错、超时或返回内容异常 | 完整构建 |
+| tag 注释不是韩语，或 tag 名不是 `v<数字和点>` | `plan` 在一分钟内失败，不构建也不发布 |
+
+无论走哪条路，`release` 任务在发布前都会再核对一遍下载到的文件：恰好三个平台的产物、文件名属于这个版本、
+每个文件与校验和一致、两个 update zip 里记录的版本号和提交与 tag 一致。之后才是原有的五个文件与
+`SHA256SUMS.txt` 检查、先传草稿再公开。
+
+几点说明：
+
+- **想强制完整构建**：先删除候选运行（`gh run delete <run id>`），再推送 tag。
+- **tag 注释写错了**（`plan` 失败）：此时什么都没发布。改好后重打并强制推送同名 tag
+  （`git tag -f -a v0.2.28 --cleanup=whitespace -F notes.txt <同一提交>`，`git push -f origin v0.2.28`），候选版本仍然有效。
+- **`release` 任务本身失败**（例如下载产物时网络出错）：`gh run rerun <run id> --failed` 只重跑它。草稿没有公开之前，
+  用户看不到这个版本。
+- **不做候选构建直接推 tag 也可以**，流程和以前完全一样；只是 Mac 没有机器时要在 tag 之后等。
+- **手动运行永远不会发布**，即使是在 tag 上手动运行（`--ref v0.2.28`）。只有推送 tag 才发布。
+
+## 推送 `main` 时的测试（test.yml）
+
+三个任务并行，互不依赖，都按各平台的锁文件安装依赖（pip 下载缓存按锁文件计算）：
+
+| 任务 | Runner | 怎么跑 |
+|---|---|---|
+| `windows` | `windows-latest` | `python packaging/ci/test_each_file.py`：每个测试文件一个独立进程，4 个并行 |
+| `linux` | `ubuntu-22.04` | 同上（`QT_QPA_PLATFORM=offscreen`） |
+| `macos` | `macos-15` | `bash packaging/ci/macos-build.sh --tests-only`，与发布时的 Mac 测试任务是同一条命令 |
+
+- Windows 上测试用的是真实的窗口系统（不是 offscreen），所以先把 runner 的屏幕调到 1920×1080；
+  整套测试只有在「每个文件一个进程」时才通过过，所以不要改回单进程。
+- **卡住的测试**：单个测试超过 120 秒会被 pytest 结束并打印它的名字和各线程的堆栈；整个文件超过 10 分钟没有结束
+  会被结束并报出文件名和最后开始的测试。失败的文件会作为注解显示在运行页面上，不用翻日志。
+- 对同一分支的新推送会取消还在跑的旧测试（只取消 `test` 自己）。`release.yml` 和 `macos.yml` 没有任何
+  并发设置，**没有任何东西会取消一次发布**。
+- Mac 没有空闲机器时 `macos` 任务同样会在 15 分钟后 cancelled：`gh run rerun <run id> --failed`。
+- 本地也能用同一个脚本：`QT_QPA_PLATFORM=offscreen python packaging/ci/test_each_file.py --jobs 8`。
 
 ## 一次性准备（Windows）
 
@@ -56,8 +177,8 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
      `diag\runtime-manifest-*.txt` 对比找出原因。
 
 3. **写韩语的 annotated tag 注释。** Release 页面的“更新内容”直接取自 tag 注释，
-   而且是韩语用户看的，所以**注释必须是韩语**。CI 的 `build-linux` job 里的 Version 步骤会检查：
-   注释里含汉字，或没有任何韩文字母，都会直接失败。
+   而且是韩语用户看的，所以**注释必须是韩语**。tag 运行的第一个任务 `plan` 会检查（无论之后是发布候选版本
+   还是完整构建）：注释里含汉字，或没有任何韩文字母，都会在一分钟内失败，此时还没有构建或发布任何东西。
 
    ```bash
    git tag -a v0.2.0   # 编辑器里写韩语说明；或 git tag -a v0.2.0 -m "<韩语说明>"
@@ -69,22 +190,24 @@ venv 里不能有多余的包：PyInstaller 会把它们一起打包进去，run
    `- 릴리스 페이지 간소화`、`- ~ 기능 추가`、`- ~ 오류 수정`。标题自己写（如 `## 주요 변경 사항`）。
    注释里的 `#` 开头的行会被 git 默认删掉，打 tag 时用 `git tag -a v0.2.0 --cleanup=whitespace -F notes.txt`。
 
-4. **先演练一次。** 手动运行工作流，用发布级压缩和资产大小上限检查把整条流水线跑一遍，但不发布：
+4. **先构建候选版本。** 手动运行工作流并填上版本号，按正式版本号、发布级压缩和资产大小上限把三个平台都构建出来，但不发布：
 
    ```bash
-   gh workflow run release.yml -f release_compression=true
+   gh workflow run release.yml --ref main -f version=0.2.0
    ```
 
-   演练只上传构建产物，不创建 Release（见下面「CI 的手动运行」）。绿了再进入下一步。
+   候选版本只上传构建产物（保留 7 天），不创建 Release。绿了再进入下一步；完整的操作步骤见上面
+   「现在怎么发布（一步一步）」。
 
-5. **推送 tag。** 版本号只来自 tag（写入 `build-info.json`），代码里不需要改：
+5. **推送 tag。** 版本号只来自 tag 或候选构建时填的 `version`（写入 `build-info.json`），代码里不需要改：
 
    ```bash
    git push origin v0.2.0
    ```
 
-   CI 流程：安装依赖（有 pip 缓存）→ 构建 → 自检 → 编译 Setup / 打 deb → 生成 update zip 与
-   `SHA256SUMS.txt` → 校验产物齐全 → 发布到 GitHub Release。
+   有候选版本时，tag 只做检查和发布（约 2 分钟）。没有候选版本时走完整的 CI 流程：安装依赖（有 pip 缓存）
+   → 构建 → 自检 → 编译 Setup / 打 deb → 生成 update zip 与 `SHA256SUMS.txt` → 校验产物齐全 →
+   发布到 GitHub Release。下面两条说的是构建时的复用，候选构建和完整构建都一样：
 
    - **Windows**：上一个 Release 的 `update-...-windows.zip` 带有相同的 runtime id 时，直接复用上一版的
      Setup（`packaging/reuse_full.py`，先按它原来的校验和验证，再以本版本的文件名重新发布），省去重新压缩。
@@ -286,32 +409,47 @@ sudo dpkg -i lm-labeling-tool_<版本>_amd64.deb
 `.github/workflows/macos.yml` 构建 Apple Silicon 的 dmg（v0.2.25 起不再支持 Intel），本身**不发布任何东西**。`release.yml` 把它作为 `build-macos` 任务调用，
 所以正式包和测试包走的是同一套步骤；三个平台全部成功才会发布。
 
+它有两个并行的任务，**都通过才算成功**：
+
+| 任务 | 显示名 | 内容 |
+|---|---|---|
+| `build-macos` | `macos-arm64` | 构建、签名、自检、生成 dmg、从 dmg 启动、更新往返（`macos-build.sh --skip-tests`） |
+| `test-macos` | `tests (macos-arm64)` | 测试套件（`macos-build.sh --tests-only`），安装的依赖与打包任务完全相同 |
+
+以前测试和 PyInstaller 在同一台 3 核机器上同时跑，测试偶发失败就要把没有问题的安装包也重新构建一遍。
+现在 `gh run rerun <run id> --failed` 只重跑失败的那个任务：测试失败时不会重新打包，打包任务产出的 dmg 保持不变。
+
 | 架构 | Runner | 锁文件 | 产物 |
 |---|---|---|---|
 | Apple Silicon | `macos-15` | `packaging/build-lock-macos-arm64.txt` | `LM_LabelingTool-v<版本>-macos14-arm64.dmg` |
 
 ### 怎么运行
 
-- 打版本 tag（或手动运行 `release`）时自动运行。tag 构建使用正式版本号。
+- 手动运行 `release`（包括候选构建）或推送没有候选版本的 tag 时自动运行。tag 构建和候选构建使用正式版本号。
 - 只要测试包时手动运行：Actions 页面选择 `macos` → Run workflow，或 `gh workflow run macos.yml --ref <分支>`。
   版本号是 `dev-<commit 前 7 位>`，程序把它当作开发版本，不会检查更新。
 - `macos-arm64` 等了 15 分钟后显示 cancelled，提示 “not acquired by Runner”：GitHub 没有空闲的机器，与代码无关。
-  用 `gh run rerun <run id> --failed` 只重跑失败的任务；在此之前不会发布。
+  用 `gh run rerun <run id> --failed` 只重跑失败的任务；在此之前不会发布。先做候选构建的话，这个等待发生在打 tag 之前。
 
 运行结束后，在该次运行页面底部的 Artifacts 里有两类文件：
 
 - `LM_LabelingTool-macos-<架构>-dev-<sha>`：dmg 和 `SHA256SUMS.txt`。
-- `macos-diag-macos-<架构>-dev-<sha>`：测试日志、已安装的包列表、二进制检查结果、启动日志，以及登录界面的截图
+- `macos-diag-macos-<架构>-dev-<sha>`：已安装的包列表、二进制检查结果、启动日志，以及登录界面的截图
   `sign-in-macos-<架构>.png`（runner 没有屏幕会话时没有截图）。
+- `macos-tests-macos-<架构>`：测试任务的完整 pytest 日志（同样的内容也直接打印在任务日志里）。
 
 ### 构建脚本做了什么
 
 所有步骤都在 `packaging/ci/macos-build.sh` 里，CI 只是调用它。在自己的 Mac 上也是同一条命令
-（需要 Python 3.12 和 Xcode 命令行工具）：
+（需要 Python 3.12 和 Xcode 命令行工具），不带参数时**测试和打包都做**：
 
 ```bash
 LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
+bash packaging/ci/macos-build.sh --tests-only      # 只跑测试，不打包（不需要 LT_VERSION，不会删除已有的 out/）
+LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh --skip-tests   # 只打包
 ```
+
+CI 的两个任务分别用后两种方式运行。下面是不带参数时的顺序：
 
 1. 新建 venv。先按锁文件把所有包下载成 **macOS 14 可用的 wheel**，再只从这个目录安装。原因：macOS 15 上的
    pip 会优先选最新的 wheel，装进去之后程序在较旧的 macOS 上可能起不来。
@@ -351,6 +489,13 @@ pip download --no-deps --only-binary=:all: --python-version 3.12 \
 
 ## CI 的手动运行
 
-在 Actions 页面（或 `gh workflow run release.yml`）手动运行 `release`，Windows 和 Linux 默认用快速压缩构建（macOS 总是一样），
-只上传构建产物、不发布。勾选 `release_compression`（命令行 `-f release_compression=true`）后，会像真正的
-发布那样使用发布级压缩并强制检查资产大小上限——仍然不发布。**打 tag 之前先这样演练一次。**
+在 Actions 页面（或 `gh workflow run release.yml`）手动运行 `release`，**永远不会发布**，只上传构建产物。三种用法：
+
+| 输入 | 版本号 | 压缩 | 产物保留 | 用途 |
+|---|---|---|---|---|
+| 不填 | `dev-<sha>`（Linux 为 `0.0.0-dev-<sha>`） | 快速 | 3 天 | 测试包 |
+| `-f release_compression=true` | 同上 | 发布级，检查大小上限 | 3 天 | 只想量一下发布级压缩后的大小 |
+| `-f version=0.2.28` | `0.2.28` | 发布级，检查大小上限 | 7 天 | **候选版本**：之后在同一提交上推送 `v0.2.28` 就发布这次构建 |
+
+`version` 只能是数字和点；其它写法（`v0.2.28`、`0.2.28-rc1`）会在第一个任务 `plan` 里直接失败。
+**打 tag 之前先构建候选版本**，步骤见最上面的「现在怎么发布（一步一步）」。

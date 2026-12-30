@@ -136,9 +136,10 @@ open(path, "wb").write(struct.pack("<8I", 0xFEEDFACF, cpu, 0, 6, 1, len(command)
 """
 
 
-def _dry_run(tmp_path, arch, **fake):
+def _dry_run(tmp_path, arch, *args, **fake):
     """Copy the script into a scratch repo whose tools are stand-ins and run
-    it. Returns (CompletedProcess, scratch repo, call log lines)."""
+    it with `args`. Returns (CompletedProcess, scratch repo, call log lines).
+    A fake value of None removes that variable from the environment."""
     repo, bin_dir, home = tmp_path / "repo", tmp_path / "bin", tmp_path / "home"
     (repo / "packaging" / "ci").mkdir(parents=True)
     (bin_dir / "site").mkdir(parents=True)
@@ -166,8 +167,10 @@ def _dry_run(tmp_path, arch, **fake):
                FAKE_BIN=str(bin_dir), FAKE_LOG=str(log), REAL_PYTHON=sys.executable,
                # set in the caller's shell on purpose: the launch must drop it
                QT_QPA_PLATFORM="offscreen")
-    env.update({k: str(v) for k, v in fake.items()})
-    result = subprocess.run(["bash", str(repo / "packaging" / "ci" / "macos-build.sh")],
+    env.update({k: str(v) for k, v in fake.items() if v is not None})
+    for name in (k for k, v in fake.items() if v is None):
+        env.pop(name, None)
+    result = subprocess.run(["bash", str(repo / "packaging" / "ci" / "macos-build.sh"), *args],
                             capture_output=True, text=True, timeout=90, env=env)
     calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     return result, repo, calls
@@ -274,3 +277,78 @@ def test_a_wheel_for_a_newer_macos_stops_the_build_before_anything_is_installed(
     assert result.returncode == 1
     assert "is built for macOS 15, newer than 14.0" in result.stderr
     assert not any("pip install" in c or "PyInstaller" in c for c in calls)
+
+
+# ---- the two halves, as the workflow's two jobs run them ---------------------
+# macos.yml tests and packages in separate jobs: a failed test job is re-run
+# on its own (`gh run rerun --failed`) without building the package again.
+# Without an argument the script still does both, for a developer's Mac.
+
+PACKAGING = ("-m PyInstaller", "codesign", "hdiutil")
+
+
+def test_tests_only_installs_the_lock_runs_the_suite_and_packages_nothing(tmp_path):
+    result, repo, calls = _dry_run(tmp_path, "arm64", "--tests-only")
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    # the same environment the package is built from
+    _in_order(calls, "-m venv", "-m pip download", "-m pip install --no-index", "-m pip check", "-m pytest")
+    download = next(c for c in calls if "pip download" in c)
+    assert "--platform macosx_14_0_arm64" in download and "build-lock-macos-arm64.txt" in download
+    assert not any(word in c for c in calls for word in PACKAGING), calls
+    assert not (repo / "out").exists() and not (repo / "dist").exists()
+    # the whole log is in the job's output, not only its tail: this job has nothing else to show
+    assert "pytest -m pytest tests labeling_tool/tests -v" in result.stdout
+    assert "the test suite passed" in result.stdout
+    assert {"pytest-macos-arm64.log", "pip-freeze-macos-arm64.txt"} <= {p.name for p in (repo / "diag").iterdir()}
+
+
+def test_tests_only_fails_with_the_suite(tmp_path):
+    result, repo, calls = _dry_run(tmp_path, "arm64", "--tests-only", FAKE_PYTEST_CODE=1)
+    assert result.returncode == 1
+    assert "the test suite failed with exit code 1" in result.stderr
+    assert "The dmg was written" not in result.stderr
+    assert not any(word in c for c in calls for word in PACKAGING)
+
+
+def test_tests_only_needs_no_version(tmp_path):
+    result, repo, calls = _dry_run(tmp_path, "arm64", "--tests-only", LT_VERSION=None, LT_COMMIT=None)
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_tests_only_keeps_a_package_that_is_already_there(tmp_path):
+    """On a developer's Mac: testing again must not delete the dmg just built."""
+    out = tmp_path / "repo" / "out"
+    out.mkdir(parents=True)
+    (out / "kept.dmg").write_text("x")
+    result, repo, calls = _dry_run(tmp_path, "arm64", "--tests-only")
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert (out / "kept.dmg").read_text() == "x"
+
+
+def test_skip_tests_packages_without_running_the_suite(tmp_path):
+    result, repo, calls = _dry_run(tmp_path, "arm64", "--skip-tests", FAKE_PYTEST_CODE=1)
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    assert not any("-m pytest" in c for c in calls)
+    dmg = repo / "out" / "LM_LabelingTool-vdev-abc1234-macos14-arm64.dmg"
+    assert sorted(p.name for p in (repo / "out").iterdir()) == [dmg.name, "SHA256SUMS.txt"]
+    # every packaging check still ran
+    _in_order(calls, "-m PyInstaller", "codesign --force --deep -s -", "hdiutil create",
+              "hdiutil attach -nobrowse -readonly", "hdiutil detach")
+    assert sum("codesign --verify" in c for c in calls) == 5
+    assert "update round trip: replaced" in result.stdout
+    # and the summary does not claim the tests passed
+    assert "the test suite was not run (--skip-tests)" in result.stdout
+    assert "all packaging checks passed" in result.stdout
+    assert "pytest-macos-arm64.log" not in {p.name for p in (repo / "diag").iterdir()}
+
+
+def test_skip_tests_still_fails_on_a_packaging_problem(tmp_path):
+    result, repo, calls = _dry_run(tmp_path, "arm64", "--skip-tests", FAKE_LAUNCH_DIES=1)
+    assert result.returncode == 1 and "did not stay open" in result.stderr
+
+
+@pytest.mark.parametrize("args", [("--no-tests",), ("--tests-only", "--skip-tests"), ("tests",)])
+def test_an_unknown_argument_is_refused_before_anything_runs(tmp_path, args):
+    result, repo, calls = _dry_run(tmp_path, "arm64", *args)
+    assert result.returncode == 2 and "usage:" in result.stderr
+    assert calls == [] and not (repo / "out").exists()

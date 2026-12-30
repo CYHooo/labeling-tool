@@ -6,21 +6,38 @@
 # the dmgs together with the Windows and Linux packages, so a release is
 # built by exactly the steps a test build is.
 #
-# Everything a build does is packaging/ci/macos-build.sh, so the same
-# command works on a developer's Mac:
+# Two jobs, side by side, and a release needs both:
+#   * build-macos: build, sign, selftest, dmg, launch from the dmg, update
+#     round trip   (packaging/ci/macos-build.sh --skip-tests)
+#   * test-macos: the test suite, from the same locked environment
+#     (packaging/ci/macos-build.sh --tests-only)
+# They used to be one job. The suite then ran beside PyInstaller on a 3-core
+# machine, and a test that failed now and then cost a whole rebuild of a
+# package that was fine. Now `gh run rerun <run id> --failed` re-runs only
+# the job that failed: a red test job does not rebuild the package, and the
+# package job's dmg stays.
+#
+# On a developer's Mac one command still does both:
 #   LT_VERSION=dev-local LT_COMMIT=local bash packaging/ci/macos-build.sh
 #
-# The script writes the dmg before it reports the test suite, the binary
-# audit and the launch check. A run can therefore be red and still carry a
-# dmg worth trying -- read the "Summary" group of the build step first. A
-# red run never reaches a release.
+# The script writes the dmg before it reports the binary audit and the
+# launch check. A run can therefore be red and still carry a dmg worth
+# trying -- read the "Summary" group of the build step first. A red run
+# never reaches a release.
 #
-# Triggers: by hand (a test build), or called by release.yml.
+# Triggers: by hand (a test build), or called by release.yml -- which passes
+# `version` when it builds a release candidate (see release.yml).
 name: macos
 
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      version:
+        description: "Release version without the v (digits and dots), or empty for a tag / dev build"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -53,13 +70,24 @@ jobs:
           cache-dependency-path: packaging/build-lock-${{ matrix.platform }}.txt
 
       - name: Version
+        env:
+          # Through the environment, never pasted into the script.
+          LT_INPUT_VERSION: ${{ inputs.version }}
         run: |
-          # A tag is a release (release.yml calls this workflow on one).
-          # Anything else is "dev-<sha>", which the app treats as a
-          # development build that does not look for updates.
+          # A release candidate (release.yml run by hand with `version`) is
+          # named and stamped exactly as the tag's build would be, so the
+          # tag can publish it. A tag is a release (release.yml calls this
+          # workflow on one). Anything else is "dev-<sha>", which the app
+          # treats as a development build that does not look for updates.
           short="${GITHUB_SHA:0:7}"
           version="dev-$short"
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+          if [ -n "${LT_INPUT_VERSION:-}" ]; then
+            if ! [[ "$LT_INPUT_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+              echo "version '$LT_INPUT_VERSION' is not numbers and dots" >&2
+              exit 1
+            fi
+            version="v$LT_INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
               echo "tag '$GITHUB_REF_NAME' is not v<numbers and dots>" >&2
               exit 1
@@ -69,11 +97,11 @@ jobs:
           echo "LT_VERSION=$version" >> "$GITHUB_ENV"
           echo "LT_COMMIT=$short" >> "$GITHUB_ENV"
 
-      - name: Build, sign, test and package
+      - name: Build, sign and package
         # The script bounds each of its own waits; this is the ceiling over
         # all of them.
         timeout-minutes: 80
-        run: bash packaging/ci/macos-build.sh
+        run: bash packaging/ci/macos-build.sh --skip-tests
 
       - name: Upload the dmg and its checksum
         # Also after a failure the script only reported at the end.
@@ -85,6 +113,7 @@ jobs:
           if-no-files-found: error
           # A dmg is already compressed.
           compression-level: 0
+          # Also how long a release candidate can wait for its tag.
           retention-days: 7
           overwrite: true     # a re-run after a failure that still uploaded
 
@@ -100,3 +129,46 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           overwrite: true     # a re-run after a failure that still uploaded
+
+  # No `needs`: it starts with the package job, and each is re-run alone.
+  test-macos:
+    name: tests (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          # The same key as the package job: one download serves both.
+          cache: pip
+          cache-dependency-path: packaging/build-lock-${{ matrix.platform }}.txt
+
+      - name: Test suite
+        # A hung test ends itself after 120 s and is named in the log; the
+        # script stops the whole suite at 30 minutes.
+        timeout-minutes: 40
+        run: bash packaging/ci/macos-build.sh --tests-only
+
+      # The full pytest log and the installed package list. Not named
+      # LM_LabelingTool-*: the release job publishes everything that is.
+      - name: Upload the test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-tests-${{ matrix.platform }}
+          path: diag/*
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true     # a re-run of this job alone
