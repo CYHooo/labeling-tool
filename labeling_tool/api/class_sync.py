@@ -11,7 +11,7 @@ import requests
 
 from labeling_tool.api.errors import ViewerApiError
 from labeling_tool.core.classes import (
-    MAX_NAME_LEN, NAME_LANGS, PRIMARY_LANG, ClassRegistry, LabelClass, load_cached,
+    CRACK_ID, SPALLING_ID, MAX_NAME_LEN, NAME_LANGS, PRIMARY_LANG, ClassRegistry, LabelClass, load_cached,
     parse_class, parse_classes, save_cached,
 )
 from labeling_tool.logging_setup import vlog
@@ -48,6 +48,37 @@ def sync_classes(client, base_url: str, root=None) -> tuple[ClassRegistry, str]:
     except OSError as e:
         vlog().warning("class cache not written: %s", e)
     return registry, SYNC_OK
+
+
+def registry_for_upload(client, fallback: ClassRegistry, root=None) -> ClassRegistry:
+    """The classes the server knows right now, asked once more before an
+    upload: classes may have been added on other PCs since the list was
+    read, and classAreas with an id the server does not know is refused
+    (400) for the whole batch.
+
+    ok: the server's list. unsupported (no class API): built-ins only, so
+    classes of a stale cache are reported as unknown instead of sent.
+    Only offline keeps `fallback`."""
+    if client is None or not hasattr(client, "list_classes"):
+        return fallback
+    synced, status = sync_classes(client, getattr(client, "base_url", ""), root)
+    return fallback if status == SYNC_OFFLINE else synced
+
+
+def split_class_layers(layers: dict, registry: ClassRegistry) -> tuple[dict, list[int]]:
+    """The layers of ids 3 and up: ({id: layer} the server knows, [ids it
+    does not]). Retired classes are known: their areas are still sent, or
+    registering would wipe what the server has for the photo. Unknown ids
+    stay in the mask file only."""
+    known, unknown = {}, []
+    for cid, layer in layers.items():
+        if cid in (CRACK_ID, SPALLING_ID):
+            continue
+        if cid in registry:
+            known[cid] = layer
+        else:
+            unknown.append(cid)
+    return known, sorted(unknown)
 
 
 def clean_names(names: dict) -> dict:
