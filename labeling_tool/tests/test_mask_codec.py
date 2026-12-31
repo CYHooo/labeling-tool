@@ -122,3 +122,28 @@ def test_load_origin_and_layers_reads_user_class_from_disk(tmp_path):
     origin, layers = load_origin_and_layers(str(tmp_path / "a.png"), str(tmp_path / "m.png"))
     assert origin.shape == (4, 4, 3) and layers[5][2, 2] == 255
     assert load_origin_and_layers(str(tmp_path / "a.png"), None)[1] == {}
+
+
+@pytest.mark.parametrize("channels", [3, 4])
+def test_a_label_map_saved_with_colour_channels_is_still_one(channels):
+    """The server and the web page decide by the pixels (grey, at most 254);
+    read as red / green here, 1 and 2 and 5 all became crack AND spalling."""
+    label = np.array([[0, 1], [2, 5]], np.uint8)
+    raw = np.dstack([label] * 3 + [np.full_like(label, 255)] * (channels - 3))
+    layers = decode_layers(raw)
+    assert sorted(layers) == [1, 2, 5]
+    for cid in layers:
+        assert np.array_equal(layers[cid] > 0, label == cid)
+    crack, spalling = decode_mask(raw)
+    assert np.array_equal(crack > 0, label == 1) and np.array_equal(spalling > 0, label == 2)
+
+
+def test_the_old_red_and_green_masks_read_as_before():
+    raw = np.zeros((2, 3, 3), np.uint8)
+    raw[0, 0, 2] = 200                        # red: crack
+    raw[0, 1, 1] = 200                        # green: spalling
+    raw[1, 2] = 255                           # white counted as both
+    layers = decode_layers(raw)
+    assert sorted(layers) == [1, 2]
+    assert np.argwhere(layers[1]).tolist() == [[0, 0], [1, 2]]
+    assert np.argwhere(layers[2]).tolist() == [[0, 1], [1, 2]]

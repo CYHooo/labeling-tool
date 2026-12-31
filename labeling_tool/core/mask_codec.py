@@ -36,9 +36,22 @@ def encode_layers(layers: dict) -> np.ndarray:
     return out
 
 
+def _flat_label_map(raw: np.ndarray) -> np.ndarray:
+    """A label map saved with colour channels (every pixel grey, no value
+    above MAX_CLASS_ID) as its one channel; every other image as it is. The
+    server and the web viewer tell label maps the same way."""
+    if raw.ndim == 3 and raw.shape[2] >= 3:
+        first = raw[..., 0]
+        if (int(first.max()) <= MAX_CLASS_ID and np.array_equal(first, raw[..., 1])
+                and np.array_equal(first, raw[..., 2])):
+            return first
+    return raw
+
+
 def decode_layers(raw: np.ndarray, *, mask_path: str | None = None) -> dict:
     """Decode a mask image into {class id: 0/255 layer}. Crack and spalling
     layers are always present; other ids only when their pixels are."""
+    raw = _flat_label_map(raw)
     if raw.ndim == 3:
         return {CRACK_ID: (raw[..., 2] > 0).astype(np.uint8) * 255,
                 SPALLING_ID: (raw[..., 1] > 0).astype(np.uint8) * 255}
@@ -69,6 +82,7 @@ def decode_mask(raw: np.ndarray, *, mask_path: str | None = None
                 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Two-layer form of decode_layers: (crack, spalling). A legacy binary
     mask gives None for the class it does not hold, as before."""
+    raw = _flat_label_map(raw)
     layers = decode_layers(raw, mask_path=mask_path)
     if raw.ndim != 3 and int(raw.max()) > MAX_CLASS_ID:
         if _is_spalling_name(mask_path):
