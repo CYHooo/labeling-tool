@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 from PyQt5.QtCore import Qt
+from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
 from labeling_tool.core import classes as C
@@ -12,7 +13,7 @@ from labeling_tool.core.window import ui_builder
 from labeling_tool.session import mask_store
 from labeling_tool.tests.test_class_names import LISTING
 from labeling_tool.tests.test_tool_panel import (   # noqa: F401 - make_win is a fixture
-    BBOX, BRUSH, SAM, SIZE, VIEW, _FILES, _click, _key, _settle, make_win,
+    BBOX, BRUSH, SAM, SIZE, VIEW, _FILES, _click, _settle, make_win,
 )
 
 _app = QApplication.instance() or QApplication([])
@@ -37,6 +38,14 @@ SEEDED_NAMES = {
     "en": ["Crack", "Spalling", "Efflorescence", "Water leakage", "Exposed rebar",
            "Tile detachment"],
 }
+
+
+def _key(win, key):
+    # Spelled out here (not imported): CI finds the files that press keys by
+    # their text and runs them one at a time on Windows.
+    win.activateWindow()
+    QTest.keyClick(win.canvas, key)
+    QApplication.processEvents()
 
 
 def _picker_names(picker):
