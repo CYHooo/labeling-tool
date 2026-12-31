@@ -630,7 +630,8 @@ def test_the_workflow_uploads_the_dmg_its_checksum_and_the_diagnostics():
     assert dmg["with"]["name"] == "LM_LabelingTool-${{ matrix.platform }}-${{ env.LT_VERSION }}"
     assert dmg["with"]["compression-level"] == 0
     # both survive a failure the script only reports at the end
-    assert "!cancelled()" in dmg["if"] and "hashFiles('out/*.dmg') != ''" in dmg["if"]
+    assert "!cancelled()" in dmg["if"] and "env.LT_DMG_READY == '1'" in dmg["if"]
+    assert 'echo "LT_DMG_READY=1" >> "$GITHUB_ENV"' in _script()
     assert "!cancelled()" in diag["if"]
     for upload in uploads:
         assert 0 < upload["with"]["retention-days"] <= 14
