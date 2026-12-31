@@ -51,8 +51,9 @@ class ClassPicker(QWidget):
         self.add_button.clicked.connect(self.addRequested)
 
     def set_classes(self, entries, current: int, disabled=frozenset()) -> None:
-        """entries: (class id, shown name, rgb) in list order. The first
-        nine carry their number key; ids in `disabled` are listed greyed."""
+        """entries: (class id, shown name, rgb) of the classes that can be
+        chosen, in list order. The first nine carry their number key; ids
+        in `disabled` are listed greyed."""
         self.combo.blockSignals(True)
         try:
             self.combo.clear()
@@ -75,8 +76,10 @@ class ClassPicker(QWidget):
     def current_class(self) -> int:
         return int(self.combo.currentData())
 
-    def set_add_enabled(self, enabled: bool, tip: str) -> None:
-        self.add_button.setEnabled(enabled)
+    def set_add_visible(self, visible: bool, tip: str = "") -> None:
+        """The "+" is there only for an account the server lets add a
+        class; a button that can never work is not shown at all."""
+        self.add_button.setVisible(visible)
         self.add_button.setToolTip(tip)
 
     def retranslate(self, label: str) -> None:

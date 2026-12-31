@@ -352,3 +352,14 @@ def test_an_unknown_argument_is_refused_before_anything_runs(tmp_path, args):
     result, repo, calls = _dry_run(tmp_path, "arm64", *args)
     assert result.returncode == 2 and "usage:" in result.stderr
     assert calls == [] and not (repo / "out").exists()
+
+
+@pytest.mark.parametrize("fake, code, ready", [
+    ({}, 0, True), ({"FAKE_LAUNCH_DIES": 1}, 1, True), ({"FAKE_SELFTEST_CODE": 1}, 1, False)])
+def test_the_workflow_is_told_when_there_is_a_package(tmp_path, fake, code, ready):
+    """It uploads the dmg also when a later check failed, and nothing when
+    the build stopped before the dmg was complete."""
+    env_file = tmp_path / "github-env"
+    result, _repo, _calls = _dry_run(tmp_path, "arm64", GITHUB_ENV=env_file, **fake)
+    assert result.returncode == code, result.stdout[-2000:] + result.stderr[-2000:]
+    assert ("LT_DMG_READY=1" in (env_file.read_text() if env_file.exists() else "")) is ready

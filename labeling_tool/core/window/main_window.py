@@ -677,36 +677,67 @@ class MainWindow(QMainWindow):
         self._refresh_class_pickers()
 
     def _refresh_class_pickers(self) -> None:
-        """Rebuild both class pickers from class_registry (names follow the
-        language, so this also runs on retranslate)."""
+        """Rebuild both class pickers and the switches from class_registry
+        (names follow the language, so this also runs on retranslate)."""
         if not hasattr(self, "_class_picker_brush"):
             return                      # called while the panel is being built
         reg = self.class_registry
         cur = self.canvas.current_class_id
-        if cur not in reg:
-            cur = SPALLING_ID if self.canvas.sam_mode else CRACK_ID
+        notice = None
+        if not reg.is_selectable(cur):
+            # The current class was retired (or is gone). Spalling is an
+            # area like every added class, so fill and the area model of
+            # the AI selection stay valid. An unconfirmed selection was
+            # made for the old class: it is dropped, not written elsewhere.
+            if reg.is_retired(cur):
+                notice = self.tr_("class_retired_switched",
+                                  cat=reg.display_name(cur, self.tr_),
+                                  to=reg.display_name(SPALLING_ID, self.tr_))
+            self.canvas.cancel_sam()
+            cur = SPALLING_ID
             self.canvas.current_class_id = cur
         entries = [(c.class_id, reg.display_name(c.class_id, self.tr_), c.rgb)
                    for c in reg.classes()]
         # A class that left the list has no switch to show it again.
-        self.canvas.hidden_classes &= set(reg.ids())
-        self._class_toggles.set_classes(
-            entries, self.canvas.hidden_classes,
-            lambda name: self.tr_("class_toggle_tip", cat=name))
+        self.canvas.hidden_classes &= set(reg.known_ids())
+        self._refresh_class_toggles(force=True)
         self.canvas.update()
         self._refresh_fill()
-        # Ids found in a photo but unknown to the registry are not listed:
-        # they cannot be chosen and only show grey on the canvas.
+        # Retired classes and ids unknown to the registry are not listed:
+        # they cannot be chosen. Number keys follow this list, so they skip
+        # them as well.
         ok, tip = self._can_add_class()
         for picker in (self._class_picker_brush, self._class_picker_sam):
             picker.set_classes(entries, cur)
-            picker.set_add_enabled(ok, tip)
+            picker.set_add_visible(ok, tip)
             picker.retranslate(self.tr_("lbl_class"))
+        if notice:
+            self.status.showMessage(notice)
+
+    def _refresh_class_toggles(self, force: bool = False) -> None:
+        """One switch per class in use, plus the retired classes this photo
+        has: those keep their name and colour here and on the canvas.
+        Runs for every photo and edit, so it only rebuilds on a change."""
+        if not hasattr(self, "_class_toggles"):
+            return
+        reg = self.class_registry
+        shown = [c for c in reg.all_classes()
+                 if not c.retired or c.class_id in self.canvas.layers]
+        key = tuple(c.class_id for c in shown)
+        if not force and key == getattr(self, "_toggle_ids", None):
+            return
+        self._toggle_ids = key
+        self._class_toggles.set_classes(
+            [(c.class_id, reg.display_name(c.class_id, self.tr_), c.rgb) for c in shown],
+            self.canvas.hidden_classes,
+            lambda cid, name: self.tr_(
+                "class_toggle_tip_retired" if reg.is_retired(cid) else "class_toggle_tip",
+                cat=name))
 
     def _set_current_class(self, cid: int) -> None:
         """Make `cid` the class the brush and SAM write (pickers, keys 1-9)."""
         reg = self.class_registry
-        if cid not in reg:
+        if not reg.is_selectable(cid):
             return
         if self.canvas._brushing:
             # A layer created mid-stroke would come after the stroke's undo
@@ -748,8 +779,9 @@ class MainWindow(QMainWindow):
             self._set_current_class(classes[i].class_id)
 
     def _can_add_class(self) -> tuple[bool, str]:
-        """Whether "+" works, and its tooltip. Adding needs the server."""
-        return False, self.tr_("class_add_unavailable")
+        """Whether "+" is shown, and its tooltip. Adding needs the server
+        and its permission (the Viewer window asks)."""
+        return False, ""
 
     def _on_add_class(self) -> None:
         """Adding needs the server (the Viewer window implements it)."""
@@ -1026,6 +1058,9 @@ class MainWindow(QMainWindow):
         list_column = build_list_column(self)
         side_panel = build_side_panel(self)
         self.canvas.history_changed.connect(self._refresh_undo_buttons)
+        # Undoing "back to the AI result" can bring a retired class's
+        # layer back, and with it the class's switch.
+        self.canvas.history_changed.connect(lambda: self._refresh_class_toggles())
         self.canvas.sam_notice.connect(self._on_sam_notice)
         self.canvas.fill_refused.connect(self._on_fill_refused)
         self.canvas.class_shown.connect(self._on_class_shown)
@@ -1271,6 +1306,7 @@ class MainWindow(QMainWindow):
         self.current_idx = idx
         self._apply_read_only()
         self.canvas.set_image_layers(origin, layers)
+        self._refresh_class_toggles()
 
         # ----- derived-mask overlays (read saved files; else clear) -----
         import cv2 as _cv2_load

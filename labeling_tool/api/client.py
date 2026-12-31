@@ -308,20 +308,25 @@ class ViewerApiClient:
                     len(out), (time.perf_counter() - t) * 1000)
         return out
 
-    # ---- damage classes (API v1.0.16 V5 / V6) ------------------------
+    # ---- damage classes -----------------------------------------
     # Short timeout: the labeling window syncs on open and must not hang
     # when the server is unreachable (the cached list is used instead).
     CLASSES_TIMEOUT = (5, 10)
 
     def list_classes(self) -> dict:
+        """{classes, retired, canAdd}; a server without the class API
+        answers 404 (ViewerApiError)."""
         url = f"{self.base_url}/api/viewer/classes/"
         resp = self._get(url, timeout=self.CLASSES_TIMEOUT)
         self._raise_for_error(resp)
         return resp.json()
 
-    def add_class(self, name: str, color: str) -> dict:
+    def add_class(self, names: dict, color: str) -> tuple[dict, bool]:
+        """Add a class named {"ko", "en", "zh"} (Korean required). Returns
+        (the class, created): 201 is a new class, 200 the existing one that
+        already has one of these names in any language."""
         url = f"{self.base_url}/api/viewer/classes/"
-        resp = self._post(url, json={"name": name, "color": color},
-                            timeout=self.CLASSES_TIMEOUT)
+        resp = self._post(url, json={"names": names, "color": color},
+                          timeout=self.CLASSES_TIMEOUT)
         self._raise_for_error(resp)
-        return resp.json()
+        return resp.json(), resp.status_code == 201

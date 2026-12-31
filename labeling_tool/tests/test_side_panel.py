@@ -739,8 +739,8 @@ def test_the_add_button_needs_the_server(tmp_path, monkeypatch):
     try:
         win._tool_picker.setCurrentIndex(BRUSH)
         QApplication.processEvents()
-        btn = win._class_picker_brush.add_button
-        assert not btn.isEnabled() and btn.toolTip()
+        # no server, no "+": a button that cannot work is not shown
+        assert win._class_picker_brush.add_button.isHidden()
     finally:
         win.close()
 

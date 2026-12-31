@@ -486,6 +486,9 @@ print("build info reads back as", info)' "$app/Contents/Resources" "$version"
     (cd "$out" && shasum -a 256 "$dmg_name" > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
     cat "$out/SHA256SUMS.txt"
     ls -l "$out"
+    # Tells the workflow there is a package to upload, also when a check
+    # reported below fails the run.
+    [ -z "${GITHUB_ENV:-}" ] || echo "LT_DMG_READY=1" >> "$GITHUB_ENV"
 
     if [ "$MODE" = "all" ]; then
         step "Test suite result"

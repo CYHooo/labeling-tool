@@ -105,7 +105,10 @@ jobs:
 
       - name: Upload the dmg and its checksum
         # Also after a failure the script only reported at the end.
-        if: ${{ !cancelled() && hashFiles('out/*.dmg') != '' }}
+        # (Set by the script. hashFiles('out/*.dmg') used to be asked here: it
+        # hashes the whole 400 MB, ran into GitHub's 120 s limit once and
+        # failed the finished v0.2.28 package.)
+        if: ${{ !cancelled() && env.LT_DMG_READY == '1' }}
         uses: actions/upload-artifact@v4
         with:
           name: LM_LabelingTool-${{ matrix.platform }}-${{ env.LT_VERSION }}
