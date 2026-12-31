@@ -84,7 +84,6 @@ The right panel holds, from the top, "Display · Scale", "Edit tools", and "Save
 
 **Types** are crack, spalling and the types registered on the server (efflorescence, water leakage, exposed rebar, tile detachment and so on). The server numbers the types, so a number means the same on every PC and in every language; only the name follows the language of the screen (Korean, English, Chinese), and the Korean name is shown where a type has no name in that language. Every type except the crack is an area: Brush, Fill, AI select, repair areas and the upload work for it exactly as for spalling.
 
-- **Adding a type**: signed in with an account that may add types (staff, administrators), a "+" appears next to the type list. Enter the Korean name (required: it is the official name), the English and Chinese names (optional) and a colour. If a type with the same name already exists in any language, no new one is made and the existing type is selected. Without the permission or without a connection to the server there is no "+".
 - **Retired types**: a type retired on the server can no longer be chosen. What was labelled with it stays on the photo with its name and colour, and is kept as it is when saving and uploading.
 
 | Feature | What it does |
