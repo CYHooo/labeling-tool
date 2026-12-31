@@ -51,9 +51,11 @@ class AddClassDialog(QDialog):
         self._update_ok()
         self.name_edits[PRIMARY_LANG].setFocus()
         # The language can change while this is open (another window's
-        # language box); the main window disconnects the same way.
+        # language box); the main window disconnects the same way. A method
+        # and not a lambda: PyQt no longer calls a method of a destroyed
+        # dialog, while a lambda would run and touch it.
         self._lang_conn = language_manager().languageChanged.connect(
-            lambda _code: self._retranslate())
+            self._on_language_changed_elsewhere)
 
     def names(self) -> dict:
         """{"ko", "en", "zh"}: trimmed, "" where nothing was entered."""
@@ -67,6 +69,9 @@ class AddClassDialog(QDialog):
             language_manager().languageChanged.disconnect(self._lang_conn)
             self._lang_conn = None
         super().done(result)
+
+    def _on_language_changed_elsewhere(self, _code: str) -> None:
+        self._retranslate()
 
     def _retranslate(self) -> None:
         tr = self._tr

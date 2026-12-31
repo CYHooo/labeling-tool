@@ -426,3 +426,24 @@ def test_wait_cursor_only_during_the_request(tmp_path, monkeypatch, error):
         assert QApplication.overrideCursor() is None
     finally:
         win.close()
+
+
+def test_a_dialog_destroyed_without_closing_no_longer_follows_the_language(monkeypatch):
+    """Its parent can be destroyed while it is open. PyQt ends the program
+    when a slot raises, as one touching a destroyed dialog does (a Mac test
+    run died of it)."""
+    import sys
+
+    from PyQt5 import sip
+
+    from labeling_tool.core import i18n
+    from labeling_tool.ui.add_class_dialog import AddClassDialog
+    raised = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: raised.append(a[1]))
+    manager = i18n.language_manager()
+    before = manager.receivers(manager.languageChanged)
+    dialog = AddClassDialog("#FF0000", i18n.tr)
+    assert manager.receivers(manager.languageChanged) == before + 1
+    sip.delete(dialog)
+    manager.languageChanged.emit("en")
+    assert raised == []
