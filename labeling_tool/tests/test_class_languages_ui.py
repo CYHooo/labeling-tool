@@ -139,8 +139,11 @@ def test_the_seeded_classes_fit_the_narrowest_panel(make_win, can_add):
             assert not scroll.verticalScrollBar().isVisible(), where
             assert not scroll.horizontalScrollBar().isVisible(), where
             assert scroll.widget().minimumSizeHint().width() <= scroll.viewport().width(), where
-            # six classes are three rows: the switches do not scroll either
+            # six classes are three rows: the switches do not scroll either,
+            # and no row is cut off at the bottom of their box
             assert not toggles.verticalScrollBar().isVisible(), where
+            assert max(b.geometry().bottom() for b in toggles.boxes()) < \
+                toggles.viewport().height(), where
         # Korean and Chinese names are readable in full. Two columns of the
         # narrowest panel hold about 110 px of name, less than the longest
         # English ones need: those are cut with "…" (never widening the

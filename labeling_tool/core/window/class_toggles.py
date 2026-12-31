@@ -83,8 +83,9 @@ class ClassToggles(QScrollArea):
             box.toggled.connect(lambda on, cid=int(cid): self.toggled.emit(cid, on))
             self._grid.addWidget(box, i // COLUMNS, i % COLUMNS)
             self._boxes[int(cid)] = box
-        self._fit_height()
+        # names first: a box without its text is less tall than a row
         self._elide_names()
+        self._fit_height()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
