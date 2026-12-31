@@ -247,8 +247,7 @@ def test_the_add_category_button_follows_the_dark_theme():
     assert QApplication.instance() is not None
     picker = ClassPicker("Category")
     picker.setStyleSheet(STYLESHEET)
-    for enabled in (True, False):
-        picker.set_add_enabled(enabled, "")
-        img = picker.add_button.grab().toImage()
-        assert img.pixelColor(img.width() // 2, 4).lightness() < 90, enabled
+    picker.set_add_visible(True, "")
+    img = picker.add_button.grab().toImage()
+    assert img.pixelColor(img.width() // 2, 4).lightness() < 90
     picker.deleteLater()

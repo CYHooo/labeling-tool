@@ -25,7 +25,7 @@ from labeling_tool.core.bbox import load_bboxes, load_scale
 from labeling_tool.session import naming
 from labeling_tool.annotation_payload import build_annotation_item
 from labeling_tool.api.uploader import upload_session
-from labeling_tool.api.class_sync import SYNC_OFFLINE, sync_classes
+from labeling_tool.api.class_sync import registry_for_upload, split_class_layers
 from labeling_tool.core.classes import ClassRegistry, CRACK_ID, SPALLING_ID
 from labeling_tool.logging_setup import vlog
 from labeling_tool.ui.derived_mask_worker import wait_for_derived
@@ -61,17 +61,8 @@ class UploadWorker(QThread):
         ldir = Path(self._labeling_dir)
         hdir = ldir.parent / "HighLight"
         rdir = ldir.parent / "Repair15"
-        # Classes added on other PCs since this window opened: ask once more,
-        # so only ids the server knows go into classAreas (unknown -> 400).
-        registry = self._class_registry
-        if self._client is not None and hasattr(self._client, "list_classes"):
-            synced, status = sync_classes(
-                self._client, getattr(self._client, "base_url", ""))
-            # ok: the server's list; unsupported (no V5): built-ins only, so
-            # stale cached classes are reported as unknown instead of sent.
-            # Only offline keeps the registry the window passed in.
-            if status != SYNC_OFFLINE:
-                registry = synced
+        # Only ids the server knows go into classAreas (unknown -> 400).
+        registry = registry_for_upload(self._client, self._class_registry)
         unknown: set[int] = set()
         # Uploading right after drawing: the highlight / 15 cm images of the
         # save just made are still being written.
@@ -92,14 +83,8 @@ class UploadWorker(QThread):
             layers = (decode_layers(raw, mask_path=str(mask_path))
                       if raw is not None else {})
             crack, spall = layers.get(CRACK_ID), layers.get(SPALLING_ID)
-            extra = {}
-            for cid, layer in layers.items():
-                if cid in (CRACK_ID, SPALLING_ID):
-                    continue
-                if cid in registry:
-                    extra[cid] = layer
-                else:
-                    unknown.add(cid)
+            extra, not_known = split_class_layers(layers, registry)
+            unknown.update(not_known)
             boxes = load_bboxes(ldir / mask_store.bbox_name(fn))
             measured = load_scale(ldir / mask_store.bbox_name(fn))
             px = measured if measured else (spec.get("px_per_cm") or 0.0)

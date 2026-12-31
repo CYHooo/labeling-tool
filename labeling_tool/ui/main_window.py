@@ -251,26 +251,30 @@ class ViewerMainWindow(CoreMainWindow):
             ClassSyncRunnable(self._client, base, self._class_sync_signals))
 
     def _can_add_class(self) -> tuple[bool, str]:
-        from labeling_tool.api.class_sync import SYNC_OK, SYNC_UNSUPPORTED
-        if self._client is None:
-            return False, self.tr_("class_add_unavailable")
-        if self._class_sync_status == SYNC_UNSUPPORTED:
-            return False, self.tr_("class_add_unsupported")
-        if self._class_sync_status != SYNC_OK:
-            return False, self.tr_("class_add_unavailable")
-        return True, self.tr_("class_add_tip")
+        """"+" is shown only when the server just said this account may
+        add a class. Offline, signed in with a key only, without the
+        permission, or on a server that does not say: no "+"."""
+        from labeling_tool.api.class_sync import SYNC_OK
+        ok = (self._client is not None and self._class_sync_status == SYNC_OK
+              and self.class_registry.can_add)
+        return ok, (self.tr_("class_add_tip") if ok else "")
 
-    def _ask_new_class(self) -> tuple[str, str] | None:
+    def _ask_new_class(self) -> tuple[dict, str] | None:
+        """The names ({"ko", "en", "zh"}) and colour of a new class, or
+        None when the user cancelled."""
         from labeling_tool.core.classes import pick_color
         from labeling_tool.ui.add_class_dialog import AddClassDialog
         dlg = AddClassDialog(pick_color(self.class_registry), self.tr_, self)
-        if dlg.exec_() != dlg.Accepted:
-            return None
-        return dlg.name(), dlg.color()
+        try:
+            if dlg.exec_() != dlg.Accepted:
+                return None
+            return dlg.names(), dlg.color()
+        finally:
+            dlg.deleteLater()
 
     def _on_add_class(self) -> None:
         import requests
-        from labeling_tool.api.class_sync import add_class_and_cache
+        from labeling_tool.api.class_sync import add_class_and_cache, add_refusal_key
         from labeling_tool.api.errors import ViewerApiError
         ok, _tip = self._can_add_class()
         if not ok:
@@ -278,38 +282,59 @@ class ViewerMainWindow(CoreMainWindow):
         answer = self._ask_new_class()
         if answer is None:
             return
-        name, color = answer
-        # The V6 call blocks the UI briefly: show that something is happening,
+        names, color = answer
+        # The request blocks the UI briefly: show that something is happening,
         # and give the normal cursor back before any message box.
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
-                registry, cls = add_class_and_cache(
+                registry, cls, created = add_class_and_cache(
                     self._client, self._class_base_url(), self.class_registry,
-                    name, color)
+                    names, color)
             finally:
                 QApplication.restoreOverrideCursor()
         except (ViewerApiError, requests.RequestException, ValueError) as e:
-            key = ("class_add_full" if getattr(e, "code", "") == "CLASS_LIMIT_EXCEEDED"
-                   else "class_add_failed")
-            # (the add dialog never sends an empty name)
-            QMessageBox.warning(self, self.tr_("class_add_title"),
-                                self.tr_(key, error=user_message(e, self.tr_)))
+            key = add_refusal_key(e)
+            if key == "class_add_no_permission":
+                # The permission was taken away since the list was read:
+                # the "+" goes, as it would on the next start.
+                self._apply_class_registry(
+                    self.class_registry.with_can_add(False), self._class_sync_status)
+            # A refusal with a reason of its own is said plainly; anything
+            # else (an expired sign-in, no network) in the usual words.
+            text = (self.tr_(key) if key
+                    else self.tr_("class_add_failed", error=user_message(e, self.tr_)))
+            QMessageBox.warning(self, self.tr_("class_add_title"), text)
             return
         self._added_class_ids.add(cls.class_id)
         self._apply_class_registry(registry, self._class_sync_status)
         self._set_current_class(cls.class_id)
+        if not created:
+            # Another name of an existing class (in any language): the
+            # user gets that class, and is told it is not a new one.
+            QMessageBox.information(
+                self, self.tr_("class_add_title"),
+                self.tr_("class_add_exists",
+                         cat=self.class_registry.display_name(cls.class_id, self.tr_)))
 
     def _on_class_sync_done(self, registry, status: str) -> None:
         """Apply the sync result.
 
         ok: the server's list, plus classes added in this window since the
         sync started (the result may arrive after a local add).
-        unsupported: the server has no V5, so built-in classes only.
+        unsupported: the server has no class API, so built-in classes only.
         offline: what sync_classes returned (the cache), plus this session's
         additions.
         """
         from labeling_tool.api.class_sync import SYNC_UNSUPPORTED
+        if sip.isdeleted(self):
+            return                      # closed while waiting (see below)
+        if self.canvas._brushing:
+            # The result may retire the class being drawn with: changing it
+            # under a stroke would split the stroke's undo step. Wait for
+            # the stroke to end.
+            QTimer.singleShot(100, lambda: self._on_class_sync_done(registry, status))
+            return
         merged = registry
         if status != SYNC_UNSUPPORTED:
             for cls in self.class_registry.user_classes():
